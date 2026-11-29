@@ -14,7 +14,7 @@ public final class AccountManagerWindow extends AccountDialog {
     private final BalanceService balances;
     private final Runnable beforeChange;
     private final JPasswordField input = new JPasswordField();
-    private final JButton save = button("保存", "account-admin-save"), clear = button("清除密钥", "account-admin-clear");
+    private final JButton save = button("保存", "account-admin-save"), clear = button("清除密钥", "account-admin-clear"), refresh = button("刷新状态", "account-admin-refresh");
     private CompletableFuture<?> pending;
     private long epoch;
     private boolean closed, saving;
@@ -25,12 +25,13 @@ public final class AccountManagerWindow extends AccountDialog {
         addRow(label("OpenAI Admin API key")); field(input, "account-admin-key"); addRow(input);
         addRow(label(balances.persistsOpenAiAdminKey() ? "保存到 macOS 钥匙串，之后查询时自动读取。" : "当前系统仅在本次运行中使用。"));
         addRow(label("已保存的密钥不回填；只在更换时输入。"));
-        addRow(actions(save, clear)); addRow(status);
+        addRow(actions(save, clear, refresh)); addRow(status);
         input.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent event) { updateSave(); }
             public void removeUpdate(DocumentEvent event) { updateSave(); }
             public void changedUpdate(DocumentEvent event) { updateSave(); }
         });
+        refresh.addActionListener(event -> refreshState());
         save.addActionListener(event -> change(false)); clear.addActionListener(event -> change(true));
         input.addActionListener(event -> change(false));
         updateSave(); finishLayout(near); refreshState();
@@ -44,6 +45,8 @@ public final class AccountManagerWindow extends AccountDialog {
         finally { Arrays.fill(value, '\0'); }
     }
     private void refreshState() {
+        if (closed || saving) return;
+        if (pending != null) pending.cancel(true);
         long ticket = ++epoch;
         status.setText("正在确认保存状态…");
         CompletableFuture<AdminKeyState> operation;
@@ -70,7 +73,7 @@ public final class AccountManagerWindow extends AccountDialog {
         if (!remove && key.isBlank()) return;
         input.setText("");
         if (pending != null) pending.cancel(true);
-        long ticket = ++epoch; saving = true; input.setEnabled(false); clear.setEnabled(false); updateSave();
+        long ticket = ++epoch; saving = true; input.setEnabled(false); clear.setEnabled(false); refresh.setEnabled(false); updateSave();
         beforeChange.run(); status.setText(remove ? "正在清除…" : "正在保存…");
         CompletableFuture<Void> operation;
         try { operation = remove ? balances.clearOpenAiAdminKeyAsync() : balances.configureOpenAiAdminKeyAsync(key); }
@@ -78,7 +81,7 @@ public final class AccountManagerWindow extends AccountDialog {
         pending = operation;
         operation.whenComplete((ignored, error) -> SwingUtilities.invokeLater(() -> {
             if (closed || ticket != epoch) return;
-            pending = null; saving = false; input.setEnabled(true); clear.setEnabled(true); updateSave();
+            pending = null; saving = false; input.setEnabled(true); clear.setEnabled(true); refresh.setEnabled(true); updateSave();
             if (error != null) status.setText(AccountQueries.message(AccountQueries.unwrap(error)));
             else refreshState();
         }));

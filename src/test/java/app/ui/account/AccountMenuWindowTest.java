@@ -21,7 +21,13 @@ class AccountMenuWindowTest {
         var service=new AccountFixtures();var spoken=new LinkedBlockingQueue<String>();var speech=AccountQueriesTest.speech(spoken,new LinkedBlockingQueue<>());var created=new AtomicInteger();
         PetWindow pet=edt(()->{
             var owner=PetWindow.startupSmokeWindow(()->{created.incrementAndGet();return WorkbenchWindow.startupSmokeWindow(speech);},service);
-            var field=PetWindow.class.getDeclaredField("speechController");field.setAccessible(true);field.set(owner,speech);owner.setVisible(true);return owner;
+            var field=PetWindow.class.getDeclaredField("speechController");field.setAccessible(true);field.set(owner,speech);
+            var character=(app.character.CharacterController)field(owner,"characterController");
+            speech.setSpeechLifecycleListener(new app.service.SpeechLifecycleListener(){
+                public void onSpeechStarted(){character.setTalking(true);}
+                public void onSpeechFinished(){character.setTalking(false);}
+            });
+            owner.setVisible(true);return owner;
         });
         try {
             edt(()->{
@@ -32,8 +38,12 @@ class AccountMenuWindowTest {
                 menu.setVisible(false);named(menu,"account-management",JMenuItem.class).doClick();return null;
             });
             assertEquals(0,created.get());assertEquals(0,service.queries.get());assertNull(spoken.poll(100,TimeUnit.MILLISECONDS));
-            edt(()->{for(Window window:Window.getWindows())if(window instanceof AccountManagerWindow)window.dispose();var menu=(JPopupMenu)field(pet,"popupMenu");named(menu,"account-costs",JMenuItem.class).doClick();return null;});
+            var gate=new CompletableFuture<app.billing.BalanceReport>();service.responses.add(gate);
+            edt(()->{for(Window window:Window.getWindows())if(window instanceof AccountManagerWindow)window.dispose();var menu=(JPopupMenu)field(pet,"popupMenu");named(menu,"account-costs",JMenuItem.class).doClick();assertFalse(named(menu,"account-costs",JMenuItem.class).isEnabled());return null;});
+            var character=edt(()->(app.character.CharacterController)field(pet,"characterController"));
+            await(()->character.state()==app.character.CharacterState.THINKING);gate.complete(service.report());
             String costs=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(costs);assertTrue(costs.contains("0.1美元"));assertFalse(costs.contains("8.9"));assertEquals(0,created.get());
+            await(()->character.state()==app.character.CharacterState.TALKING);
             edt(()->{var menu=(JPopupMenu)field(pet,"popupMenu");named(menu,"account-balance",JMenuItem.class).doClick();return null;});
             String balance=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(balance);assertTrue(balance.contains("8.9美元"));assertFalse(balance.contains("0.1美元"));assertEquals(0,created.get());
             edt(()->{pet.openWorkbenchWindow();return null;});
@@ -43,7 +53,7 @@ class AccountMenuWindowTest {
             assertNotNull(spoken.poll(5,TimeUnit.SECONDS));
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("0.1美元")));
             edt(()->{workbench.setVisible(false);return null;});assertEquals(0,service.closes.get());
-            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true dockedMenu=true workbenchClean=true");
+            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true");
         }finally{edt(()->{pet.dispose();return null;});speech.close();}
         assertEquals(1,service.closes.get());
     }

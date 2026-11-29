@@ -32,6 +32,7 @@ public final class PersistentAdminRestartProbe {
                     input.setText("synthetic-replacement-check");assertTrue(save.isEnabled());input.setText("");input.postActionEvent();assertFalse(save.isEnabled());return null;
                 });
                 var report=balances.query().get(6,TimeUnit.SECONDS);assertTrue(report.costSpeechText().contains("1.2美元"));
+                assertFalse(fixture.requests().isEmpty());
                 assertTrue(fixture.requests().stream().allMatch(request->request.headers().firstValue("Authorization").orElse("").equals("Bearer synthetic-admin-restart-only")));
                 if(args[0].equals("restore")) {
                     edt(()->{named(window,"account-admin-clear",JButton.class).doClick();return null;});

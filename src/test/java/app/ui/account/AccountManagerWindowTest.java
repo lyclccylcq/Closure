@@ -39,6 +39,16 @@ class AccountManagerWindowTest {
             await(()->edt(()->named(failed,"account-status",JLabel.class).getText().contains("稍后")));
             edt(()->{assertEquals(0,named(failed,"account-admin-key",JPasswordField.class).getPassword().length);return null;});
         }finally{edt(()->{failed.dispose();return null;});}
-        System.out.println("CLOSURE_ACCOUNT_MANAGER_NATIVE_PASS separate=true noQuery=true noSpeech=true noPrefill=true saved=true clear=true blankGuard=true staleState=true safeFailure=true");
+        service.key="synthetic-retry-existing";
+        service.stateGate=CompletableFuture.failedFuture(new app.billing.BalanceException("钥匙串暂时无法读取，请解锁后重试。",app.billing.BalanceException.Action.ACCESS_OPENAI_ADMIN));
+        var locked=edt(()->{var dialog=new AccountManagerWindow(null,service,()->{});dialog.setVisible(true);return dialog;});
+        try {
+            await(()->edt(()->named(locked,"account-status",JLabel.class).getText().contains("钥匙串")));
+            edt(()->{assertEquals(0,named(locked,"account-admin-key",JPasswordField.class).getPassword().length);named(locked,"account-admin-refresh",JButton.class).doClick();return null;});
+            await(()->edt(()->named(locked,"account-status",JLabel.class).getText().contains("已保存")));
+            assertEquals("synthetic-retry-existing",service.key);assertEquals(0,service.queries.get());
+            edt(()->{snapshot(locked,"account-management-saved");return null;});
+        }finally{edt(()->{locked.dispose();return null;});}
+        System.out.println("CLOSURE_ACCOUNT_MANAGER_NATIVE_PASS separate=true noQuery=true noSpeech=true noPrefill=true saved=true clear=true blankGuard=true staleState=true safeFailure=true accessRetry=true");
     }
 }

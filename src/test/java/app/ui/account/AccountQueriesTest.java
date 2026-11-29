@@ -52,6 +52,21 @@ class AccountQueriesTest {
         try { assertThrows(ExecutionException.class,()->edt(queries::balance).get(3,TimeUnit.SECONDS)); assertTrue(bubbles.getLast().contains("账户管理")); assertFalse(bubbles.getLast().contains("0.0")); }
         finally { edt(() -> { queries.close();return null; }); }
     }
+    @Test void lowAndEmptyFundingUseTheCharacterVoiceProfiles() throws Exception {
+        var service=new AccountFixtures();service.funds=new java.math.BigDecimal("4.99");
+        var teasing=new VoiceProfile("teasing",Path.of("unused.wav"),"示例","zh");
+        var serious=new VoiceProfile("serious",Path.of("unused.wav"),"示例","zh");
+        var used=new LinkedBlockingQueue<VoiceProfile>();
+        var speech=new ChatSpeechController(new AssistantSpeechService(){
+            public CompletableFuture<Void> speak(String text,VoiceProfile profile){used.add(profile);return CompletableFuture.completedFuture(null);}
+            public void stop(){}
+        },new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,new VoiceProfile("neutral",Path.of("unused.wav"),"示例","zh"),SpeechEmotion.TEASING,teasing,SpeechEmotion.SERIOUS,serious),message->{},true),true,message->{});
+        var queries=edt(()->new AccountQueries(service,()->speech,CharacterActivityListener.NONE,value->{},value->{}));
+        try {
+            edt(queries::balance).get(3,TimeUnit.SECONDS);assertSame(teasing,used.poll(3,TimeUnit.SECONDS));
+            service.funds=java.math.BigDecimal.ZERO;edt(queries::balance).get(3,TimeUnit.SECONDS);assertSame(serious,used.poll(3,TimeUnit.SECONDS));
+        }finally{edt(()->{queries.close();return null;});speech.close();}
+    }
     static ChatSpeechController speech(BlockingQueue<String> spoken, BlockingQueue<CompletableFuture<Void>> audio) {
         var registry = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,new VoiceProfile("fixture",Path.of("unused.wav"),"示例","zh")), message -> {},true);
         return new ChatSpeechController(new AssistantSpeechService() {
