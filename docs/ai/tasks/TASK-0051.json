@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0051",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Voice-only workbench account reports and avatar-free user bubbles",
+  "objective": "Remove the visible ledger, keep click-to-query speech and actionable errors; remove all chat user avatars/names and style content-sized user bubbles with translucent purple-gray chamfers and soft glow.",
+  "architecture": [
+    "Codex direct implementation in an isolated managed worktree; do not invoke Claude.",
+    "WorkbenchPetDock keeps the shared model, accessible click/keyboard query, busy cursor and transient errors; remove title, persistent summary and normal report/progress text in workbench mode. Desktop reports remain unchanged.",
+    "AccountQueries supports a separate error presentation callback, defaulting to existing bubble behavior for compatibility. Workbench successful/progress reports are voice-only; no billing/provider/key storage changes.",
+    "MessageBubble is shared by standalone/workbench chats: user rows have no avatar or name gutter; assistant rows keep their identity. Labels measure naturally and wrap within the conversation column. Shared CSS and a fixed-corner Region shape implement the reference without importing fonts or new image assets.",
+    "Preserve simplified Chinese fonts, one-decimal account speech, low-funds lines, sound ownership, right-side reserved space, sessions and pet-only startup.",
+    "Select only related query/report presentation, chat appearance/layout, docking and startup checks from exact base/head. No full tests or real model/account/TTS calls."
+  ],
+  "non_goals": [
+    "No changes to account API credentials/persistence/funding calculation, model assets, fonts, prompts, paid services or unrelated workflows."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/AccountQueries.java",
+    "src/main/java/app/ui/account/PetAccountMenus.java",
+    "src/main/java/app/ui/chat/MessageBubble.java",
+    "src/main/java/app/ui/chat/WorkbenchPetDock.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/resources/ui/workbench.css",
+    "src/main/resources/ui/message-bubbles.css",
+    "src/test/java/app/ui/account/AccountQueriesTest.java",
+    "src/test/java/app/ui/account/AccountMenuWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/ChatTypographyLayoutTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Workbench has no visible ledger title, numeric summary or normal account report/progress text; model click still reports costs/funding once via shared speech. Errors remain actionable.",
+      "verification": "Native click and account fixture assertions plus controller error routing tests and actual screenshot."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "User messages have no avatar or name in all chat modes and use translucent purple-gray cut corners and soft glow like the reference.",
+      "verification": "Both mode native node/shape/style/snapshot checks; assistant identity remains."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Short user bubbles fit content, long/multiline and streamed edits wrap/resize correctly; fonts and reserved model column remain correct.",
+      "verification": "Related typography/layout, session/window and real-model docking regressions."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "No duplicate query or stale/closed result interference; existing separate account management and desktop query behavior preserved.",
+      "verification": "Account unit/native lifecycle checks and original pet-only entry smoke."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Exact related checks, complete technical review, current PR/main CI and scoped delivery pass before updating the existing launcher.",
+      "verification": "Bound scope/log hashes, same merge/review tree, exact source install, asset preservation audit and offline launcher proof."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Account balance remains an estimate after manual synchronization. No paid integration verification; speech fixtures are silent.",
+    "Reference bubble shape is rendered natively to preserve CJK fonts and dynamic text sizing."
+  ],
+  "rollback": "Revert this task merge; existing runtime configuration, Keychain, funding records and local models/theme assets are unchanged.",
+  "review_budget": {
+    "max_diff_bytes": 130000
+  }
+}
