@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0046",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "按改动影响选择测试并统一 CI 与交付范围",
+  "objective": "落实用户新增测试规则：开发、CI 和交付只运行与本次改动相关的检查，停止默认全量测试与无关窗口回归。",
+  "architecture": [
+    "Codex direct implementation；从实际交付 main cbeb705dd9ffeacdb9c2404557d5c6a870b8dcf6 建立独立副本。保留原工作区、未提交任务和正式配置。",
+    "用户于 2026-11-29 明确更新测试策略，优先于旧 AGENTS/Skill 中的固定全量清单。新增受控选择器根据精确 base/head 的变更路径映射 Java、Python 与原生窗口测试，输出选择原因；未知运行代码路径必须补映射，不回退全量。",
+    "模块映射将账单、对话、语音、天气、提醒、字体/工作台与人物动画分开；文档改动不触发应用测试。公共依赖变更按依赖影响判定；旧 Spine/gdx 删除只关联人物模型及启动。",
+    "受信配置只允许固定选择器阶段与 diff 检查 argv，删除默认全量 Maven 与 Python discover 命令。任务 Spec 可声明需要的阶段；选择器不解释任意 shell 或 Spec 命令。",
+    "调度器绑定状态中的 base/head 到检查环境。CI 明确检出 PR head 或 main 实际合并提交，使用同一选择器。合并树必须与受审树一致，交付只构建并执行有关运行检查，重用受审提交和 CI 的单元测试证据。",
+    "保留原有精确 SHA 审查、CI、新 ready 检查、合并授权与源码完整性门禁；原生窗口只在相应模块改动且本机支持时运行，CI 不访问真实模型/API/TTS/钥匙串。",
+    "本任务仅修改测试工作流，不更改产品或模型；只运行选择器与调度器相关 Python 测试和契约检查，不执行 Java/窗口全量验证。下一独立任务据新规则清理已归档的旧模型。"
+  ],
+  "non_goals": [
+    "本任务不改人物模型代码/美术、不执行全量 Java 或所有 Python 模块、不重跑账单/语音/字体等无关窗口、不改变私有配置或引入真实服务调用。"
+  ],
+  "allowed_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".agents/skills/closure-workflow/SKILL.md",
+    "README.md",
+    "docs/ai/automation.md",
+    "docs/ai/test-scope.md",
+    "docs/ai/templates/task.spec.json",
+    "scripts/check_affected.py",
+    "scripts/ai_dispatch.py",
+    "scripts/ai_dispatch_config.json",
+    "scripts/tests/test_check_affected.py",
+    "scripts/tests/test_ai_dispatch.py",
+    ".github/workflows/ai-workflow.yml"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "变更路径产生可解释且有限的相关测试计划，账单修改不选择人物/字体，文档不选择应用测试，模型仅选择对应运行检查；未知运行路径不自动全量。",
+      "verification": "选择器单元测试覆盖代表路径、删除、重命名两端、依赖变化、空改动、未知路径、引用和安全 argv。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "宿主、PR CI、main CI 与交付使用同一基线范围和选择器，不保留默认全量回归；合并后只做有关构建/运行项。",
+      "verification": "工作流配置策略测试、调度器相关测试证明显式 base/head、精确检出与合并树守卫；CI 和原始计划日志记录真实选择。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "新测试规则写入开发入口、Skill、文档、模板及可信配置，保留原有权限/复核/合并门禁。",
+      "verification": "审阅全部规则与配置差异，检查历史 Spec 不被改写、无任意命令扩权，技术审查与交付不冒充用户验收。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "本次工作流修改只运行相关工作流测试，完成当前提交及 main CI；产品源码和正式运行数据保持完整。",
+      "verification": "按范围的 Python 测试与静态契约、精确提交合并和 scoped delivery 日志；确认 Java/本机窗口列表为空、产品目录未改。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "git diff --check",
+      "required": true
+    }
+  ],
+  "risks": [
+    "选择映射需要随新模块补充；未识别的运行代码变更会明确失败，由 Codex 补映射，不静默少测或运行全量。",
+    "同一模块可能需要多个集成检查，范围以代码依赖和行为影响解释；不得为了节省时间跳过相关测试。"
+  ],
+  "rollback": "回退本任务合并；测试策略仍以用户当前指令为准，不因回退自动恢复全量执行。",
+  "review_budget": {
+    "max_diff_bytes": 180000
+  }
+}

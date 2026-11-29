@@ -221,3 +221,7 @@ docs                         配置、设计、评估与开发记录
 本项目为非官方、非商业的同人学习与技术研究项目，与《明日方舟》官方及鹰角网络无关联。角色形象、美术与语音相关权利归各自权利方，使用社区音源不等于取得其商业授权。
 
 Spine 资源来自固定版本的 [Ark-Models](https://github.com/isHarryh/Ark-Models/tree/b799ffe8ee30bbb1b04f3c551234edfab8d5549a/models/4228_closur)，运行时为 Spine 3.8。素材来源、原始声明和运行时许可链接见 [Spine 说明](docs/character/spine-upgrade.md)。当前 Spine Editor 许可证持有状态尚未确认，使用与分发需按对应许可处理；本仓库不把预览通过视为许可已解决。
+
+## 开发测试范围
+
+开发、CI、交付共用按改动路径选择的测试计划，禁止默认全量回归。先运行 `python3 scripts/check_affected.py plan` 查看原因，再执行相关阶段；合并后仅做有关构建/运行项。[测试范围规则](docs/ai/test-scope.md)

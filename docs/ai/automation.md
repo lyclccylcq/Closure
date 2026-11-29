@@ -1,4 +1,6 @@
 # Codex 自动调度、CI、合并与交付
+> 测试规则（用户于 2026-11-29 更新）：开发、CI 和合并交付只运行与本次改动相关的测试。先生成并说明影响范围，使用 `scripts/check_affected.py` 的精确 base/head 计划；禁止默认全量 Maven、全目录 unittest discover 或无关原生窗口回归。未知运行路径须补映射并解释关联，不能静默少测或回退全量。合并树与受审树一致时沿用受审提交及 CI 的单测证据，交付仅构建并运行有关运行项。新提交、失败或实际未覆盖的影响才追加检查。
+
 
 > 临时执行模式（用户于 2026-11-23 指定）：近期由 Codex 直接实现和修复，不调用 Claude。下文的 Claude doctor/start/repair 步骤暂不执行；Codex 创建版本化 Spec，在独立副本实现，运行可信检查并生成真实 report/packet/review，继续使用适用的发布、CI、合并和交付门禁。证据应明确记录 `Codex direct implementation`，不伪造 Claude 回执或用户验收。恢复 Claude 模式须由用户明确要求。
 
@@ -14,7 +16,7 @@
 4. 当前 Codex 对稳定 packet 集中复核，写真实 PASS / REVISE / BLOCKED。REVISE 自动修复并重建包，不能沿用旧提交结论。
 5. PASS 后发布草稿 PR；Codex 主动执行 finalize，等待当前 head 的必要 CI。失败自动交回修复并要求新的技术审查。
 6. 草稿转 ready 后等待新一轮必要检查实例，避免新检查尚未注册时误用旧绿灯。所有门禁通过后，按授权合并精确受审 SHA，不绕过远端规则。
-7. 合并不是完成：核对实际 merge commit 的 main push CI，并在干净交付副本运行冻结的测试、构建与启动检查。只有 COMPLETE 才向用户交付项目和启动方式。
+7. 合并不是完成：核对实际 merge commit 的 main push CI 和受审源码树，在干净交付副本执行本次范围内的构建/运行项。只有 COMPLETE 才向用户交付项目和启动方式。
 
 当前 Codex 就是 GPT 规划者和复核者；调度器不启动额外 GPT API 或递归 Codex 进程。Claude 不给自己的实现填写 GPT PASS，也不负责合并。
 
@@ -67,9 +69,7 @@ CI 反馈至少包含当前完整 head 与必要诊断：
     "check_timeout_seconds": 900,
     "poll_interval_seconds": 10,
     "delivery_checks": [
-      "./mvnw -B -Djava.awt.headless=true test",
-      "./mvnw -B -DskipTests package",
-      "python3 scripts/verify_startup.py"
+      "python3 scripts/check_affected.py delivery"
     ]
   }
 }

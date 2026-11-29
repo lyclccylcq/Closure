@@ -229,6 +229,13 @@ def clean_env():
             and key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
 
 
+def check_env(state, workspace):
+    env = {key: value for key, value in clean_env().items() if not key.startswith("CLOSURE_")}
+    env["CLOSURE_TEST_BASE"] = state["base_sha"]
+    env["CLOSURE_TEST_HEAD"] = snapshot("HEAD", workspace)
+    return env
+
+
 def schema(spec):
     return {"type": "object", "additionalProperties": False,
             "required": ["status", "summary", "acceptance", "risks"], "properties": {
@@ -297,13 +304,18 @@ def implement(state, feedback=""):
             {row["id"] for row in spec["acceptance_criteria"]}, "Claude acceptance")
         need(all(row["status"] == "PASS" for row in acceptance.values()), "Claude has unresolved acceptance criteria")
         current(state, clean=False)
-        changed(state, spec)
+        paths = changed(state, spec)
+        if paths:
+            git(state["workspace"], "add", "--", *paths)
+            git(state["workspace"], "commit", "-m", "Implement " + spec["task_id"] + " (attempt " + str(state["round"]) + ")")
+        state["head_sha"] = snapshot("HEAD", state["workspace"])
+        save(state)
         checks = []
         artifacts = []
         failures = []
         for check in spec["checks"]:
             argv = config["allowed_checks"][check["command"]]
-            code, out, err = run(argv, state["workspace"], state["timeout"], env=clean_env())
+            code, out, err = run(argv, state["workspace"], state["timeout"], env=check_env(state, state["workspace"]))
             logfile = folder / "checks" / (check["id"] + ".log")
             write(logfile, out + b"\n" + err)
             artifacts.append({"id": check["id"], "path": str(logfile), "sha256": workflow.digest(logfile.read_bytes())})
@@ -311,17 +323,12 @@ def implement(state, feedback=""):
                            "evidence": str(logfile) + "; exit=" + str(code) + "; sha256=" + workflow.digest(logfile.read_bytes())})
             if code != 0 and check["required"]:
                 failures.append(check["id"] + " (" + check["command"] + "):\n" + (out + err)[-8000:].decode(errors="replace"))
-        current(state, clean=False)
-        paths = changed(state, spec)
+        current(state)
         if failures:
             feedback = "Required host checks failed. Fix the complete batch:\n" + "\n".join(failures)
             state["last_failure"] = "required checks failed; see round logs"
             save(state)
             continue
-        if paths:
-            git(state["workspace"], "add", "--", *paths)
-            git(state["workspace"], "commit", "-m", "Implement " + spec["task_id"] + " (attempt " + str(state["round"]) + ")")
-        state["head_sha"] = snapshot("HEAD", state["workspace"])
         report = {"schema_version": 1, "task_id": spec["task_id"], "spec_version": spec["spec_version"],
                   "head_sha": state["head_sha"], "acceptance": answer["acceptance"], "checks": checks,
                   "deviations": [], "risks": answer["risks"], "rollback": spec["rollback"]}
@@ -618,11 +625,13 @@ def verify_delivery_checkout(state, delivery, merge_sha):
     actual = snapshot("HEAD", delivery)
     code, branch, _ = run(["git", "symbolic-ref", "--quiet", "HEAD"], delivery)
     changes = git(delivery, "status", "--porcelain", "-z", "--untracked-files=all")
-    if actual != merge_sha or code == 0 or changes:
+    same_tree = git(delivery, "rev-parse", actual + "^{tree}") == git(delivery, "rev-parse", state["head_sha"] + "^{tree}")
+    if actual != merge_sha or code == 0 or changes or not same_tree:
         state.update(status="DELIVERY_FAILED", reason="delivery checkout changed from the reviewed merged commit",
                      delivery_guard={"expected_head": merge_sha, "actual_head": actual,
                          "attached_branch": branch.decode(errors="replace").strip() if code == 0 else None,
-                         "changes": changes.decode(errors="replace").replace("\x00", "\n")[:4000]})
+                         "changes": changes.decode(errors="replace").replace("\x00", "\n")[:4000],
+                         "reviewed_tree_matches": same_tree})
         save(state)
         return False
     return True
@@ -638,7 +647,7 @@ def delivery_validation(state, repository, policy, config):
     if not verify_delivery_checkout(state, delivery, merge_sha): return state
     results = []
     for index, command in enumerate(policy["delivery_checks"], 1):
-        code, out, err = run(config["allowed_checks"][command], delivery, state["timeout"], env=clean_env())
+        code, out, err = run(config["allowed_checks"][command], delivery, state["timeout"], env=check_env(state, delivery))
         logfile = Path(state["run_dir"]) / "delivery-checks" / (str(index) + ".log")
         write(logfile, out + b"\n" + err)
         results.append({"command": command, "status": "PASS" if code == 0 else "FAIL", "exit_code": code,

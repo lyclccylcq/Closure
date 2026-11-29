@@ -2,40 +2,30 @@
   "schema_version": 1,
   "implementation_executor": "codex",
   "allowed_checks": {
-    "python3 scripts/ai_workflow.py validate": [
+    "python3 scripts/check_affected.py contract": [
       "python3",
-      "scripts/ai_workflow.py",
-      "validate"
+      "scripts/check_affected.py",
+      "contract"
     ],
-    "python3 -m unittest discover -s scripts/tests -v": [
+    "python3 scripts/check_affected.py unit": [
       "python3",
-      "-m",
-      "unittest",
-      "discover",
-      "-s",
-      "scripts/tests",
-      "-v"
+      "scripts/check_affected.py",
+      "unit"
     ],
-    "./mvnw -B -Djava.awt.headless=true test": [
-      "./mvnw",
-      "-B",
-      "-Djava.awt.headless=true",
-      "test"
+    "python3 scripts/check_affected.py runtime": [
+      "python3",
+      "scripts/check_affected.py",
+      "runtime"
+    ],
+    "python3 scripts/check_affected.py delivery": [
+      "python3",
+      "scripts/check_affected.py",
+      "delivery"
     ],
     "git diff --check": [
       "git",
       "diff",
       "--check"
-    ],
-    "./mvnw -B -DskipTests package": [
-      "./mvnw",
-      "-B",
-      "-DskipTests",
-      "package"
-    ],
-    "python3 scripts/verify_startup.py": [
-      "python3",
-      "scripts/verify_startup.py"
     ]
   },
   "completion_policy": {
@@ -49,9 +39,13 @@
     "check_timeout_seconds": 900,
     "poll_interval_seconds": 10,
     "delivery_checks": [
-      "./mvnw -B -Djava.awt.headless=true test",
-      "./mvnw -B -DskipTests package",
-      "python3 scripts/verify_startup.py"
+      "python3 scripts/check_affected.py delivery"
     ]
+  },
+  "test_policy": {
+    "selection": "changed-paths",
+    "full_suite_requires_explicit_user_request": true,
+    "unknown_runtime_paths": "require-mapping",
+    "delivery": "build-and-affected-runtime-only"
   }
 }

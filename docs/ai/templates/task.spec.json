@@ -25,7 +25,17 @@
   "checks": [
     {
       "id": "CHECK-1",
-      "command": "./mvnw -B -Djava.awt.headless=true test",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
       "required": true
     }
   ],
