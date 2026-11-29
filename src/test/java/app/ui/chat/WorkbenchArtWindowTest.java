@@ -15,8 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import javax.imageio.ImageIO;
 import java.nio.file.*;
-import java.time.Instant;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import static app.ui.chat.ChatWindowLifecycleTest.*;
@@ -60,19 +58,16 @@ class WorkbenchArtWindowTest {
             // Use the already installed frame, without constructing a second renderer.
             var frame=app.character.animation.sprite.SpriteModel.local().frame("idle",0);
             swing(()->{window.showPetFrame(frame);return null;});
-            var now=Instant.parse("2026-11-29T04:00:00Z");
-            var report=new app.billing.BalanceReport("OpenAI",List.of(new app.billing.BalanceReport.Line("今日费用",new BigDecimal("0.123"),"USD",false,app.billing.BalanceReport.Kind.COST)),"",now,null,new app.billing.BalanceReport.Funding(new BigDecimal("8.945"),now));
-            window.showAccountReport(report);
             fx(()->{
                 var view=(WorkbenchView)((JFXPanel)window.getContentPane()).getScene().getRoot();
                 view.applyCss();view.layout();
-                assertEquals("今日消耗 0.1 USD\n估算余额 8.9 USD",((Label)view.lookup("#workbench-account-summary")).getText());
+                assertNull(view.lookup("#workbench-account-summary")); assertNull(view.lookup("#workbench-account-title"));
                 assertNotNull(((ImageView)view.lookup("#workbench-mascot")).getImage());
                 Path output=Path.of("target/workbench-art");Files.createDirectories(output);
                 ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),"png",output.resolve("workbench-ledger.png").toFile());
                 return null;
             });
-            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true soundsToggle=true silentAudioDecode=true accountSummary=true");
+            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true soundsToggle=true silentAudioDecode=true voiceOnlyCompanion=true");
         } finally { swing(()->{window.dispose();return null;}); }
     }
 }

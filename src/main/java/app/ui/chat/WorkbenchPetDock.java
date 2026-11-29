@@ -21,7 +21,7 @@ import java.util.function.BiConsumer;
 /** The shared renderer is an account companion in the workbench, not a second desktop pet. */
 final class WorkbenchPetDock extends VBox {
     private final ImageView image = new ImageView();
-    private final Label bubble = new Label(), title = new Label("API 账本"), summary = new Label("点击汇报消耗和余额");
+    private final Label bubble = new Label();
     private final ScrollPane message = new ScrollPane(bubble);
     private final PauseTransition hideBubble = new PauseTransition(Duration.seconds(12));
     private WritableImage pixels;
@@ -30,9 +30,6 @@ final class WorkbenchPetDock extends VBox {
     WorkbenchPetDock(Runnable query, BiConsumer<Integer, Integer> menu) {
         super(6); setId("workbench-pet-dock"); getStyleClass().add("workbench-account-companion");
         setAlignment(Pos.BOTTOM_CENTER); setMinWidth(196); setPrefWidth(196); setMaxWidth(196); setMaxHeight(Region.USE_PREF_SIZE);
-        title.setGraphic(WorkbenchTheme.accountIcon(false)); title.setId("workbench-account-title"); title.getStyleClass().add("workbench-account-title");
-        summary.setId("workbench-account-summary"); summary.getStyleClass().add("workbench-account-summary");
-        summary.setWrapText(true); summary.setMaxWidth(188);
         image.setId("workbench-mascot"); image.getProperties().put("source", "desktop-model");
         image.setFitWidth(180); image.setFitHeight(180); image.setPreserveRatio(true);
         image.setCursor(javafx.scene.Cursor.HAND); image.setFocusTraversable(true);
@@ -52,12 +49,15 @@ final class WorkbenchPetDock extends VBox {
         message.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED); message.setPrefViewportHeight(90); message.setMaxHeight(120);
         message.getStyleClass().add("workbench-account-bubble-scroll"); message.setVisible(false); message.managedProperty().bind(message.visibleProperty());
         StackPane portrait = new StackPane(image); portrait.setMinSize(180,180); portrait.setMaxSize(180,180);
-        getChildren().addAll(message,title,summary,portrait);
+        getChildren().addAll(message,portrait);
         hideBubble.setOnFinished(event -> hideBubble());
     }
     void showFrame(BufferedImage frame) { pixels = SwingFXUtils.toFXImage(frame, pixels); image.setImage(pixels); }
-    void setBusy(boolean value) { busy = value; title.setGraphic(WorkbenchTheme.accountIcon(value)); title.setText(value ? "核对账本…" : "API 账本"); image.setCursor(value ? javafx.scene.Cursor.WAIT : javafx.scene.Cursor.HAND); }
-    void showReport(app.billing.BalanceReport report) { summary.setText(report.accountSummaryText()); }
+    void setBusy(boolean value) {
+        busy = value;
+        image.setCursor(value ? javafx.scene.Cursor.WAIT : javafx.scene.Cursor.HAND);
+        image.setAccessibleText(value ? "正在查询消耗与余额" : "查询并汇报今日消耗与估算余额");
+    }
     void showBubble(String text, Duration duration) {
         bubble.setText(text); bubble.setVisible(true); message.setVisible(true); message.setVvalue(0);
         hideBubble.stop(); hideBubble.setDuration(duration == null ? Duration.seconds(12) : duration); hideBubble.playFromStart();

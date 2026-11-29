@@ -1139,8 +1139,9 @@ public class PetWindow extends JFrame {
         });
         popupMenu.add(returnToDesktopItem);
         accountMenus = new PetAccountMenus(this, accountConnections, () -> speechController, characterController,
-                text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)),
-                () -> { if (!disposing && workbenchDocked && workbenchWindow != null) workbenchWindow.accountFeedback(); });
+                text -> { if (!workbenchDocked) showSpeechBubble(text, javafx.util.Duration.seconds(12)); },
+                () -> { if (!disposing && workbenchDocked && workbenchWindow != null) workbenchWindow.accountFeedback(); },
+                text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)));
         popupMenu.addSeparator();
         popupMenu.add(accountMenus.managementItem());
         popupMenu.add(accountMenus.queryMenu());
@@ -1280,13 +1281,12 @@ public class PetWindow extends JFrame {
     private void queryWorkbenchAccount(WorkbenchWindow window, Supplier<CompletableFuture<app.billing.BalanceReport>> query) {
         if (disposing || !workbenchDocked || workbenchWindow != window || accountMenus == null
                 || (workbenchAccountRequest != null && !workbenchAccountRequest.isDone())) return;
-        window.setAccountBusy(true);
+        window.hidePetBubble(); window.setAccountBusy(true);
         CompletableFuture<app.billing.BalanceReport> request = query.get();
         workbenchAccountRequest = request;
         request.whenComplete((report, error) -> SwingUtilities.invokeLater(() -> {
             if (disposing || workbenchWindow != window || workbenchAccountRequest != request) return;
             workbenchAccountRequest = null; window.setAccountBusy(false);
-            if (error == null && report != null && workbenchDocked) window.showAccountReport(report);
         }));
     }
 

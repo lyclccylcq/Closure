@@ -13,6 +13,13 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_shared_user_bubble_style_maps_to_chat_layout_without_account_backends(self):
+        scope=checks.select(["src/main/java/app/ui/chat/MessageBubble.java","src/main/resources/ui/message-bubbles.css"])
+        self.assertEqual(scope["groups"],["chat-ui"])
+        self.assertEqual(scope["native"],["ChatTypographyLayoutTest","ChatWindowLifecycleTest"])
+        self.assertEqual(scope["java"],[])
+        self.assertTrue(scope["build"])
+
     def test_workbench_art_and_query_changes_do_not_repeat_keychain_or_provider_suites(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchTheme.java", "src/main/java/app/ui/account/AccountQueries.java",
                                "scripts/import_workbench_assets.py"])

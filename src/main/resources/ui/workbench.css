@@ -243,14 +243,6 @@
     -fx-background-color: #131224;
 }
 
-.workbench-user-message {
-    -fx-background-color: #302448;
-    -fx-background-radius: 8;
-    -fx-border-color: #5b487a;
-    -fx-border-radius: 8;
-    -fx-padding: 9 12 9 12;
-    -fx-text-fill: #f2e7ff;
-}
 
 .workbench-assistant-message {
     -fx-padding: 6 10 8 0;
@@ -393,13 +385,6 @@
 }
 .workbench-composer-surface:focus-within { -fx-border-color: #35e0d099; }
 .workbench-composer-input { -fx-background-color: transparent; -fx-control-inner-background: #1d1b2c; -fx-caret-color: #35e0d0; }
-.workbench-user-message {
-    -fx-background-color: linear-gradient(to bottom, #35264b, #2a233e);
-    -fx-background-radius: 11;
-    -fx-border-radius: 11;
-    -fx-border-color: #68517d;
-}
-.workbench-account-title { -fx-text-fill: #8fe9f0; -fx-font-size: 12px; -fx-font-weight: bold; }
 .workbench-account-summary { -fx-text-fill: #c7bde2; -fx-font-size: 12px; -fx-alignment: center; }
 .workbench-pet-bubble { -fx-background-color: #262039; -fx-border-color: #74608f; -fx-font-size: 12px; }
 .workbench-account-bubble-scroll, .workbench-account-bubble-scroll > .viewport {

@@ -1,0 +1,9 @@
+.user-message-bubble {
+    -fx-background-color: linear-gradient(to bottom, #484056dc, #3d354bdc);
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-padding: 11 16;
+    -fx-text-fill: #eee8f6;
+    -fx-effect: dropshadow(gaussian, #b98fea40, 18, 0.08, 0, 0);
+}
