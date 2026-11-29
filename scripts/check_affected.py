@@ -13,6 +13,9 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "AccountMenuWindowTest": "nativeAccountMenuTest",
+    "AccountManagerWindowTest": "nativeAccountManagerTest",
+    "AccountFundsWindowTest": "nativeAccountFundsTest",
     "PetSpeechBubbleWindowTest": "nativeSpeechBubbleTest",
     "MainStartupWindowTest": "nativeMainStartupTest",
     "NewModelWindowTest": "nativeSpriteTest",
@@ -29,6 +32,12 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "account": (["app/ui/account/AccountQueriesTest.java", "app/billing/RuntimeBalanceServiceTest.java",
+                 "app/billing/PersistentAdminServiceTest.java", "app/billing/OpenAiFundsTest.java"], [],
+                ["AccountMenuWindowTest", "AccountManagerWindowTest", "AccountFundsWindowTest", "PersistentAdminRestartWindowTest"]),
+    "funds-format": (["app/billing/BalanceReportTest.java"], [], ["AccountMenuWindowTest"]),
+    "pet-window": (["app/character/CharacterControllerTest.java", "app/character/DesktopRoamingControllerTest.java"], [],
+                   ["MainStartupWindowTest", "PetWorkbenchDockTest", "AccountMenuWindowTest"]),
     "speech-bubble": ([], [], ["PetSpeechBubbleWindowTest"]),
     "workflow": ([], ["test_check_affected", "test_ai_dispatch", "test_ai_workflow"], []),
     "selection": ([], ["test_check_affected"], []),
@@ -39,8 +48,8 @@ GROUPS = {
     "launcher": ([], ["test_launch_desktop", "test_startup"], ["MainStartupWindowTest"]),
     "import": ([], ["test_pet_model_import"], []),
     "billing": (["app/billing/*Test.java"], [],
-                ["WorkbenchBalanceWindowTest", "OpenAiAdminWindowTest", "FundsSyncWindowTest",
-                 "PersistentAdminWindowTest", "PersistentAdminRestartWindowTest", "MacOsKeychainNativeTest"]),
+                ["AccountMenuWindowTest", "AccountManagerWindowTest", "AccountFundsWindowTest",
+                 "PersistentAdminRestartWindowTest", "MacOsKeychainNativeTest"]),
     "weather": (["app/weather/*Test.java"], [], ["StartupGreetingWindowTest"]),
     "reminder": (["app/reminder/*Test.java"], [], []),
     "ai": (["app/ai/*Test.java", "app/service/ChatService*Test.java",
@@ -165,6 +174,16 @@ def groups_for(path, dependency_delta=None):
                 return {group}, []
         raise ScopeError("Script needs an affected-test mapping: " + path)
     if path.startswith("src/"):
+        if Path(path).name in {"WorkbenchBalancePane.java", "WorkbenchBalanceWindowTest.java", "OpenAiAdminWindowTest.java",
+                               "FundsSyncWindowTest.java", "PersistentAdminWindowTest.java", "PersistentAdminRestartWindowTest.java",
+                               "PersistentAdminRestartProbe.java"}:
+            return {"account"}, []
+        if "/ui/account/" in path:
+            return {"account"}, []
+        if path in {"src/main/java/app/billing/BalanceReport.java", "src/test/java/app/billing/BalanceReportTest.java"}:
+            return {"funds-format"}, []
+        if path == "src/main/java/app/ui/PetWindow.java":
+            return {"pet-window", "startup"}, []
         if path in {"src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
                     "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"}:
             return {"speech-bubble"}, []
@@ -243,7 +262,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

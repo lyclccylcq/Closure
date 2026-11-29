@@ -13,6 +13,17 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_account_menus_use_account_and_window_checks_without_animation_decoding_or_voice_providers(self):
+        scope = checks.select(["src/main/java/app/ui/PetWindow.java", "src/main/java/app/ui/account/PetAccountMenus.java",
+                               "src/main/java/app/billing/BalanceReport.java"])
+        self.assertIn("AccountMenuWindowTest", scope["native"])
+        self.assertIn("AccountManagerWindowTest", scope["native"])
+        self.assertIn("PersistentAdminRestartWindowTest", scope["native"])
+        self.assertIn("app.billing.BalanceReportTest", scope["java"])
+        self.assertFalse(any("animation.sprite" in name or ".voice." in name or ".weather." in name for name in scope["java"]))
+        self.assertNotIn("StartupGreetingWindowTest", scope["native"])
+        self.assertNotIn("MacOsKeychainNativeTest", scope["native"])
+
     def test_desktop_bubble_changes_only_select_its_native_layout_check(self):
         scope = checks.select(["src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
                                "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"])
@@ -25,8 +36,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_billing_changes_exclude_model_weather_and_font_windows(self):
         scope = checks.select(["src/main/java/app/billing/MacOsAdminKeyStore.java",
-                               "src/main/java/app/ui/chat/WorkbenchBalancePane.java"])
-        self.assertEqual(scope["groups"], ["billing"])
+                               "src/main/java/app/ui/account/AccountManagerWindow.java"])
+        self.assertEqual(scope["groups"], ["account", "billing"])
         self.assertIn("app.billing.MacOsAdminKeyStoreTest", scope["java"])
         self.assertIn("PersistentAdminRestartWindowTest", scope["native"])
         self.assertNotIn("NewModelWindowTest", scope["native"])
