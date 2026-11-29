@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "PetSpeechBubbleWindowTest": "nativeSpeechBubbleTest",
     "MainStartupWindowTest": "nativeMainStartupTest",
     "NewModelWindowTest": "nativeSpriteTest",
     "PetWorkbenchDockTest": "nativeDockTest",
@@ -28,6 +29,7 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "speech-bubble": ([], [], ["PetSpeechBubbleWindowTest"]),
     "workflow": ([], ["test_check_affected", "test_ai_dispatch", "test_ai_workflow"], []),
     "selection": ([], ["test_check_affected"], []),
     "dispatch": ([], ["test_ai_dispatch", "test_check_affected"], []),
@@ -163,6 +165,9 @@ def groups_for(path, dependency_delta=None):
                 return {group}, []
         raise ScopeError("Script needs an affected-test mapping: " + path)
     if path.startswith("src/"):
+        if path in {"src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
+                    "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"}:
+            return {"speech-bubble"}, []
         if any(value in path for value in ["/billing/", "WorkbenchBalance", "OpenAiAdmin", "FundsSync", "PersistentAdmin", "OpenAiFunds"]):
             return {"billing"}, []
         if "/character/" in path or "/ui/pet/" in path or "/animations/" in path:
@@ -238,7 +243,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),
