@@ -58,7 +58,7 @@ public final class PetAccountMenus implements AutoCloseable {
     public void cancel(java.util.concurrent.CompletableFuture<app.billing.BalanceReport> request) {
         if (controller != null && request != null) controller.cancel(request);
     }
-    public JPopupMenu workbenchPopup(Runnable overviewAction) {
+    public JPopupMenu workbenchPopup(Consumer<Supplier<java.util.concurrent.CompletableFuture<app.billing.BalanceReport>>> query) {
         if (workbenchPopup == null) {
             workbenchPopup = new JPopupMenu(); workbenchPopup.setName("workbench-account-popup");
             JMenuItem overview = new JMenuItem("查询消耗与余额"); overview.setName("account-overview");
@@ -66,8 +66,8 @@ public final class PetAccountMenus implements AutoCloseable {
             JMenuItem remaining = new JMenuItem("查询余额"); remaining.setName("account-balance");
             JMenuItem calibrate = new JMenuItem("同步余额…"); calibrate.setName("account-sync");
             JMenuItem manage = new JMenuItem("账户管理…"); manage.setName("account-management");
-            overview.addActionListener(event -> overviewAction.run()); daily.addActionListener(event -> controller().costs());
-            remaining.addActionListener(event -> controller().balance()); calibrate.addActionListener(event -> openSync());
+            overview.addActionListener(event -> query.accept(this::overview)); daily.addActionListener(event -> query.accept(controller()::costs));
+            remaining.addActionListener(event -> query.accept(controller()::balance)); calibrate.addActionListener(event -> openSync());
             manage.addActionListener(event -> openManager());
             queryItems.addAll(java.util.List.of(overview, daily, remaining, calibrate));
             for (JMenuItem item : queryItems) item.setEnabled(!busy);

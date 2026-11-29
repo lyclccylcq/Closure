@@ -68,7 +68,7 @@ class AccountMenuWindowTest {
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("0.1美元")));
             var late=new CompletableFuture<app.billing.BalanceReport>() { public boolean cancel(boolean value) { return false; } };
             service.responses.add(late);int baseline=service.queries.get();
-            clickModel(workbench);await(()->service.queries.get()==baseline+1);
+            edt(()->{named((JPopupMenu)field(pet,"workbenchAccountMenu"),"account-costs",JMenuItem.class).doClick();return null;});await(()->service.queries.get()==baseline+1);
             edt(()->{workbench.setVisible(false);return null;});await(pet::isVisible);late.complete(service.report());edt(()->null);
             edt(()->{pet.openWorkbenchWindow();return null;});await(()->!pet.isVisible());
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-title")).getText().equals("API 账本")));

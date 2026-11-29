@@ -1275,11 +1275,13 @@ public class PetWindow extends JFrame {
         });
     }
 
-    private void queryWorkbenchAccount(WorkbenchWindow window) {
+    private void queryWorkbenchAccount(WorkbenchWindow window) { queryWorkbenchAccount(window, accountMenus::overview); }
+
+    private void queryWorkbenchAccount(WorkbenchWindow window, Supplier<CompletableFuture<app.billing.BalanceReport>> query) {
         if (disposing || !workbenchDocked || workbenchWindow != window || accountMenus == null
                 || (workbenchAccountRequest != null && !workbenchAccountRequest.isDone())) return;
         window.setAccountBusy(true);
-        CompletableFuture<app.billing.BalanceReport> request = accountMenus.overview();
+        CompletableFuture<app.billing.BalanceReport> request = query.get();
         workbenchAccountRequest = request;
         request.whenComplete((report, error) -> SwingUtilities.invokeLater(() -> {
             if (disposing || workbenchWindow != window || workbenchAccountRequest != request) return;
@@ -1317,7 +1319,7 @@ public class PetWindow extends JFrame {
     private void showWorkbenchPetMenu(int screenX, int screenY) {
         if (!workbenchDocked || workbenchWindow == null || !workbenchWindow.isShowing() || popupMenu == null) return;
         registerUserActivity();
-        workbenchAccountMenu = accountMenus.workbenchPopup(() -> queryWorkbenchAccount(workbenchWindow));
+        workbenchAccountMenu = accountMenus.workbenchPopup(query -> queryWorkbenchAccount(workbenchWindow, query));
         Component content = workbenchWindow.getContentPane();
         Point location = content.getLocationOnScreen();
         workbenchAccountMenu.show(content, screenX - location.x, screenY - location.y);
