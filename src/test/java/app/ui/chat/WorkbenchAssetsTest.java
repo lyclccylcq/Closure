@@ -14,7 +14,7 @@ class WorkbenchAssetsTest {
         Files.write(directory.resolve("new-session.png"),data);
         String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
         Files.writeString(directory.resolve("theme.properties"),"asset.new-session.file=new-session.png\nasset.new-session.sha256="+hash+"\nasset.more.file=../outside.png\nasset.more.sha256="+hash+"\n");
-        var assets=new WorkbenchAssets(directory);assertEquals(directory.resolve("new-session.png"),assets.path("new-session").orElseThrow());
+        var assets=new WorkbenchAssets(directory);assertEquals(directory.resolve("new-session.png").toRealPath(),assets.path("new-session").orElseThrow());
         assertTrue(assets.path("more").isEmpty());assertTrue(assets.path("plugin-script").isEmpty());assertTrue(assets.path("coin").isEmpty());
         Files.write(directory.resolve("new-session.png"),new byte[]{1,2,3});assertTrue(new WorkbenchAssets(directory).path("new-session").isEmpty());
     }

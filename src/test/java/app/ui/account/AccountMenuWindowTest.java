@@ -66,10 +66,23 @@ class AccountMenuWindowTest {
             String overview=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(overview);assertTrue(overview.contains("0.1美元"));assertTrue(overview.contains("8.9美元"));
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-summary")).getText().contains("8.9 USD")));
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("0.1美元")));
+            var late=new CompletableFuture<app.billing.BalanceReport>() { public boolean cancel(boolean value) { return false; } };
+            service.responses.add(late);int baseline=service.queries.get();
+            clickModel(workbench);await(()->service.queries.get()==baseline+1);
+            edt(()->{workbench.setVisible(false);return null;});await(pet::isVisible);late.complete(service.report());edt(()->null);
+            edt(()->{pet.openWorkbenchWindow();return null;});await(()->!pet.isVisible());
+            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-title")).getText().equals("API 账本")));
+            clickModel(workbench);await(()->service.queries.get()==baseline+2);
             edt(()->{workbench.setVisible(false);return null;});assertEquals(0,service.closes.get());
-            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true combinedOverview=true duplicateClickGuard=true accountOnlyMenu=true");
+
+            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true combinedOverview=true duplicateClickGuard=true accountOnlyMenu=true canceledQueryReopens=true");
         }finally{edt(()->{pet.dispose();return null;});speech.close();}
         assertEquals(1,service.closes.get());
+    }
+    private static void clickModel(WorkbenchWindow window)throws Exception {
+        fx(()->{var node=((JFXPanel)window.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");
+            node.fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,50,60,50,60,
+                javafx.scene.input.MouseButton.PRIMARY,1,false,false,false,false,false,false,false,false,false,true,new javafx.scene.input.PickResult(node,50,60)));return null;});
     }
     private static Object field(Object target,String name)throws Exception{var field=target.getClass().getDeclaredField(name);field.setAccessible(true);return field.get(target);}
     private static <T>T fx(Callable<T> action)throws Exception{var task=new FutureTask<>(action);Platform.runLater(task);return task.get(12,TimeUnit.SECONDS);}

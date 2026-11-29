@@ -1317,7 +1317,7 @@ public class PetWindow extends JFrame {
     private void showWorkbenchPetMenu(int screenX, int screenY) {
         if (!workbenchDocked || workbenchWindow == null || !workbenchWindow.isShowing() || popupMenu == null) return;
         registerUserActivity();
-        workbenchAccountMenu = accountMenus.workbenchPopup();
+        workbenchAccountMenu = accountMenus.workbenchPopup(() -> queryWorkbenchAccount(workbenchWindow));
         Component content = workbenchWindow.getContentPane();
         Point location = content.getLocationOnScreen();
         workbenchAccountMenu.show(content, screenX - location.x, screenY - location.y);

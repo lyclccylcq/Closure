@@ -37,7 +37,7 @@ class WorkbenchArtWindowTest {
                     assertDoesNotThrow(()->new AudioClip(local.path(role).orElseThrow().toUri().toString())); // decode only, no play
                 for(String id:List.of("workbench-new-session","workbench-project-entry","workbench-toggle-navigation","workbench-toggle-sounds","workbench-send"))
                     assertNotNull(((ButtonBase)view.lookup("#"+id)).getGraphic(),id);
-                if(local.path("new-session").isPresent())assertEquals(local.path("new-session").orElseThrow().toUri().toString(),WorkbenchTheme.NEW_SESSION.getUrl());
+                if(local.path("new-session").isPresent())assertEquals(local.path("new-session").orElseThrow(),Path.of(java.net.URI.create(WorkbenchTheme.NEW_SESSION.getUrl())));
                 assertEquals(UiFonts.DEFAULT_FAMILY,((Label)view.lookup(".workbench-title")).getFont().getFamily());
                 var sounds=(ToggleButton)view.lookup("#workbench-toggle-sounds");
                 assertTrue(sounds.isSelected());sounds.fire();assertFalse(sounds.isSelected());
@@ -53,6 +53,10 @@ class WorkbenchArtWindowTest {
                 return null;
             });
             client.take().finish("查好啦，博士。今天的开销和估算余额都记在右侧账本啦。");
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(4);
+            while(!fx(()->((Label)((JFXPanel)window.getContentPane()).getScene().getRoot().lookup(".workbench-assistant-message")).getText().contains("右侧账本"))) {
+                assertTrue(System.nanoTime()<deadline,"Chat result reached the themed window");Thread.sleep(20);
+            }
             // Use the already installed frame, without constructing a second renderer.
             var frame=app.character.animation.sprite.SpriteModel.local().frame("idle",0);
             swing(()->{window.showPetFrame(frame);return null;});

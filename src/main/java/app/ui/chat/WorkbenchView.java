@@ -56,7 +56,7 @@ final class WorkbenchView extends BorderPane {
         setStyle(UiFonts.fxStyle(""));
         getStylesheets().add(Objects.requireNonNull(getClass().getResource("/ui/workbench.css")).toExternalForm());
 
-        HBox identity = new HBox(9, WorkbenchTheme.logo(), WorkbenchTheme.wordmark());
+        HBox identity = new HBox(8, WorkbenchTheme.logo(), WorkbenchTheme.wordmark());
         identity.setAlignment(Pos.CENTER_LEFT);
         identity.getStyleClass().add("workbench-identity");
 
@@ -133,7 +133,7 @@ final class WorkbenchView extends BorderPane {
 
         conversation.getStyleClass().add("workbench-conversation");
         conversation.setMinWidth(305);
-        conversationTitle.getStyleClass().add("workbench-conversation-title");
+        conversationTitle.getStyleClass().addAll("workbench-conversation-title", "workbench-title");
         conversationTitle.setMinWidth(0);
         conversationTitle.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(conversationTitle, Priority.ALWAYS);
