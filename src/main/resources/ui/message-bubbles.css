@@ -1,3 +1,5 @@
+.user-message-row { -fx-padding: 0 18; }
+
 .user-message-bubble {
     -fx-background-color: linear-gradient(to bottom, #484056dc, #3d354bdc);
     -fx-background-insets: 0;

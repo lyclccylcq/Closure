@@ -193,7 +193,7 @@ class ChatTypographyLayoutTest {
             Bounds bounds = node.localToScene(node.getBoundsInLocal());
             Bounds viewport = scroll.localToScene(scroll.getBoundsInLocal());
             assertTrue(bounds.getMinX() >= viewport.getMinX() - 1);
-            assertTrue(bounds.getMaxX() <= viewport.getMaxX() + 1);
+            assertTrue(bounds.getMaxX() <= viewport.getMaxX() + 1, "bubble + glow="+bounds+" viewport="+viewport);
         }
     }
 

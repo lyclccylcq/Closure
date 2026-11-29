@@ -50,9 +50,9 @@ class WorkbenchArtWindowTest {
                 editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED,"","",KeyCode.ENTER,false,false,false,false));
                 return null;
             });
-            client.take().finish("查好啦，博士。今天的开销和估算余额都记在右侧账本啦。");
+            client.take().finish("博士，点一下我就能查账，今天的开销和余额一起报给你。");
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(4);
-            while(!fx(()->((Label)((JFXPanel)window.getContentPane()).getScene().getRoot().lookup(".workbench-assistant-message")).getText().contains("右侧账本"))) {
+            while(!fx(()->((Label)((JFXPanel)window.getContentPane()).getScene().getRoot().lookup(".workbench-assistant-message")).getText().contains("一起报给你"))) {
                 assertTrue(System.nanoTime()<deadline,"Chat result reached the themed window");Thread.sleep(20);
             }
             // Use the already installed frame, without constructing a second renderer.

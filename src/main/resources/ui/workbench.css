@@ -385,7 +385,6 @@
 }
 .workbench-composer-surface:focus-within { -fx-border-color: #35e0d099; }
 .workbench-composer-input { -fx-background-color: transparent; -fx-control-inner-background: #1d1b2c; -fx-caret-color: #35e0d0; }
-.workbench-account-summary { -fx-text-fill: #c7bde2; -fx-font-size: 12px; -fx-alignment: center; }
 .workbench-pet-bubble { -fx-background-color: #262039; -fx-border-color: #74608f; -fx-font-size: 12px; }
 .workbench-account-bubble-scroll, .workbench-account-bubble-scroll > .viewport {
     -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; -fx-border-width: 0;
