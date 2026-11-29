@@ -64,18 +64,24 @@ class AccountMenuWindowTest {
             await(()->service.queries.get()==before+1);edt(()->null);assertEquals(before+1,service.queries.get());
             overviewGate.complete(service.report());
             String overview=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(overview);assertTrue(overview.contains("0.1美元"));assertTrue(overview.contains("8.9美元"));
-            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-summary")).getText().contains("8.9 USD")));
-            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("0.1美元")));
+            await(()->fx(()->((javafx.scene.image.ImageView)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot")).getCursor()==javafx.scene.Cursor.HAND));
+            fx(()->{var root=((JFXPanel)workbench.getContentPane()).getScene().getRoot();
+                assertNull(root.lookup("#workbench-account-title"));assertNull(root.lookup("#workbench-account-summary"));
+                assertFalse(root.lookup("#workbench-pet-bubble").isVisible());return null;});
+            service.responses.add(CompletableFuture.failedFuture(new app.billing.BalanceException("missing",app.billing.BalanceException.Action.CONFIGURE_OPENAI_ADMIN)));
+            clickModel(workbench);
+            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).isVisible()
+                &&((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("账户管理")));
             var late=new CompletableFuture<app.billing.BalanceReport>() { public boolean cancel(boolean value) { return false; } };
             service.responses.add(late);int baseline=service.queries.get();
             edt(()->{named((JPopupMenu)field(pet,"workbenchAccountMenu"),"account-costs",JMenuItem.class).doClick();return null;});await(()->service.queries.get()==baseline+1);
             edt(()->{workbench.setVisible(false);return null;});await(pet::isVisible);late.complete(service.report());edt(()->null);
             edt(()->{pet.openWorkbenchWindow();return null;});await(()->!pet.isVisible());
-            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-title")).getText().equals("API 账本")));
+            await(()->fx(()->((javafx.scene.image.ImageView)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot")).getCursor()==javafx.scene.Cursor.HAND));
             clickModel(workbench);await(()->service.queries.get()==baseline+2);
             edt(()->{workbench.setVisible(false);return null;});assertEquals(0,service.closes.get());
 
-            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true combinedOverview=true duplicateClickGuard=true accountOnlyMenu=true canceledQueryReopens=true");
+            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true combinedOverview=true duplicateClickGuard=true accountOnlyMenu=true canceledQueryReopens=true voiceOnly=true actionableErrors=true");
         }finally{edt(()->{pet.dispose();return null;});speech.close();}
         assertEquals(1,service.closes.get());
     }

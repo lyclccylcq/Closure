@@ -59,6 +59,19 @@ class AccountQueriesTest {
         }finally{edt(()->{queries.close();return null;});speech.close();}
     }
 
+    @Test void errorsHaveAnIndependentPresentationRouteForVoiceOnlyWorkbenchReports() throws Exception {
+        var service=new AccountFixtures();var errors=new ArrayList<String>();var normal=new ArrayList<String>();
+        var queries=edt(()->new AccountQueries(service,()->null,CharacterActivityListener.NONE,normal::add,value->{},()->{},errors::add));
+        try {
+            edt(queries::overview).get(3,TimeUnit.SECONDS);assertTrue(errors.isEmpty());
+            assertTrue(normal.getLast().contains("0.1美元"));assertTrue(normal.getLast().contains("8.9美元"));
+            service.responses.add(CompletableFuture.failedFuture(new BalanceException("missing",BalanceException.Action.CONFIGURE_OPENAI_ADMIN)));
+            assertThrows(ExecutionException.class,()->edt(queries::overview).get(3,TimeUnit.SECONDS));
+            assertEquals(1,errors.size());assertTrue(errors.getFirst().contains("账户管理"));
+            assertFalse(normal.getLast().contains("账户管理"));
+        }finally{edt(()->{queries.close();return null;});}
+    }
+
     @Test void duplicateQueriesAndLateResultsCannotEscapeCancellationOrClose() throws Exception {
         var service = new AccountFixtures(); var pending = new CompletableFuture<BalanceReport>() { public boolean cancel(boolean value) { return false; } }; service.responses.add(pending);
         var bubbles = new ArrayList<String>(); var thinking = new AtomicInteger();

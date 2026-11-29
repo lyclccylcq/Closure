@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 public final class AccountQueries implements AutoCloseable {
     private final BalanceService balances;
     private final Supplier<ChatSpeechController> speech;
-    private final Consumer<String> bubble;
+    private final Consumer<String> bubble, errorBubble;
     private final Consumer<Boolean> busy;
     private final Runnable afterSpeech;
     private enum Part { COSTS, BALANCE, OVERVIEW }
@@ -37,7 +37,13 @@ public final class AccountQueries implements AutoCloseable {
     }
     public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
                           CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy, Runnable afterSpeech) {
+        this(balances, speech, listener, bubble, busy, afterSpeech, bubble);
+    }
+    public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
+                          CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy,
+                          Runnable afterSpeech, Consumer<String> errorBubble) {
         this.balances = balances; this.speech = speech; this.bubble = bubble; this.busy = busy;
+        this.errorBubble = java.util.Objects.requireNonNull(errorBubble);
         this.afterSpeech = java.util.Objects.requireNonNull(afterSpeech);
         activity = new ChatActivity(listener);
     }
@@ -70,7 +76,7 @@ public final class AccountQueries implements AutoCloseable {
             busy.accept(false);
             if (error != null || report == null) {
                 Throwable cause = unwrap(error);
-                if (speaker == null || speaker.speechRequestVersion() == speechVersion) bubble.accept(message(cause));
+                if (speaker == null || speaker.speechRequestVersion() == speechVersion) errorBubble.accept(message(cause));
                 completed.completeExceptionally(cause == null ? new BalanceException("账户查询没有返回结果。") : cause);
                 return;
             }

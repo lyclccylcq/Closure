@@ -182,6 +182,8 @@ def groups_for(path, dependency_delta=None):
             if token in path:
                 return {group}, []
         raise ScopeError("Script needs an affected-test mapping: " + path)
+    if path == "src/main/resources/ui/message-bubbles.css":
+        return {"chat-ui"}, []
     if path == "src/main/resources/ui/workbench.css" or Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "workbench-art"}, []
     if path.startswith("src/"):

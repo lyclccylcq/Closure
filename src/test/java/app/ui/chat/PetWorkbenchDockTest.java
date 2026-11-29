@@ -211,10 +211,9 @@ class PetWorkbenchDockTest {
                         false, false, false, false, false, true, new PickResult(mascot(), 50, 60)));
                 return null;
             });
-            await(() -> fx(() -> view().lookup("#workbench-pet-bubble").isVisible()));
             CompletableFuture<Void> reportSpeech = audio.poll(4, TimeUnit.SECONDS); assertNotNull(reportSpeech);
             assertEquals(1, accountQueries.get()); reportSpeech.complete(null);
-            fx(() -> { assertTrue(((Label)view().lookup("#workbench-account-summary")).getText().contains("8.9 USD")); return null; });
+            fx(() -> { assertNull(view().lookup("#workbench-account-summary")); assertNull(view().lookup("#workbench-account-title")); assertFalse(view().lookup("#workbench-pet-bubble").isVisible()); return null; });
             fx(() -> {
                 var point = mascot().localToScreen(80, 100);
                 mascot().fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 80, 100,

@@ -72,11 +72,12 @@ class ChatTypographyLayoutTest {
                 assertEquals(UiFonts.DEFAULT_FAMILY, editor().getFont().getFamily());
                 editor().setText("输入字形核对：中午好！博士，RAG 123 !?");
                 assertEquals(UiFonts.DEFAULT_FAMILY, shortBubble().getFont().getFamily());
-                assertTrue(((Label) shortBubble().getParent().getChildrenUnmodifiable().getFirst())
+                assertTrue(((Label) firstAssistant().getParent().getChildrenUnmodifiable().getFirst())
                         .getFont().getName().contains("Bold"));
                 assertEquals(SHORT, shortBubble().getText());
                 assertEquals(GLYPHS, firstAssistant().getText());
                 assertShortBubble();
+                assertAvatarFreeUserBubbles();
                 assertUsableWidth();
                 capture("chat-layout-regular");
                 return null;
@@ -117,7 +118,7 @@ class ChatTypographyLayoutTest {
                 assertTrue(editor().getWidth() > 100);
                 capture("chat-layout-panels");
                 System.out.println("CLOSURE_TYPOGRAPHY_NATIVE_PASS family=" + UiFonts.DEFAULT_FAMILY
-                        + " regular=true bold=true punctuation=true compactBubble=true responsive=true updates=true");
+                        + " regular=true bold=true punctuation=true compactBubble=true responsive=true updates=true avatarFreeBothModes=true chamferGlow=true");
                 return null;
             });
         } finally {
@@ -126,6 +127,33 @@ class ChatTypographyLayoutTest {
             service.close();
         }
     }
+
+    private void assertAvatarFreeUserBubbles() throws Exception {
+        for(boolean workbench:List.of(false,true)) {
+            var user=new MessageBubble(new ChatMessage(MessageRole.USER,SHORT),workbench);
+            var host=new javafx.scene.layout.StackPane(user);host.setPadding(new javafx.geometry.Insets(24));
+            new javafx.scene.Scene(host,640,220);host.applyCss();host.layout();
+            assertEquals(1,user.getChildren().size());assertTrue(user.lookupAll("ImageView").isEmpty());
+            assertEquals(1,((javafx.scene.layout.VBox)user.getChildren().getFirst()).getChildren().size());
+            Label label=(Label)user.lookup(".user-message-bubble");assertNotNull(label);
+            assertEquals(UiFonts.DEFAULT_FAMILY,label.getFont().getFamily());
+            assertTrue(label.getShape() instanceof javafx.scene.shape.Polygon);assertFalse(label.isScaleShape());
+            assertTrue(label.getEffect() instanceof javafx.scene.effect.DropShadow);
+            assertTrue(label.getBackground().getFills().getFirst().getFill() instanceof javafx.scene.paint.LinearGradient);
+            var paint=(javafx.scene.paint.LinearGradient)label.getBackground().getFills().getFirst().getFill();
+            assertTrue(paint.getStops().stream().allMatch(stop->stop.getColor().getOpacity()<1));
+            Text measure=new Text(SHORT);measure.setFont(label.getFont());
+            assertEquals(measure.getLayoutBounds().getWidth()+label.getInsets().getLeft()+label.getInsets().getRight(),label.getWidth(),3);
+            double shortHeight=label.getHeight();user.setContent("博士，".repeat(100));host.layout();
+            assertTrue(label.getHeight()>shortHeight*2);assertTrue(label.getWidth()<=workbenchLimit(workbench,user));
+            user.setContent(SHORT);host.layout();assertEquals(shortHeight,label.getHeight(),1);
+            Path out=Path.of("target/typography");Files.createDirectories(out);
+            ImageIO.write(SwingFXUtils.fromFXImage(host.snapshot(null,null),null),"png",out.resolve(workbench?"user-bubble-workbench.png":"user-bubble-standalone.png").toFile());
+        }
+        for(var row:view().lookupAll(".user-message-row"))assertTrue(row.lookupAll("ImageView").isEmpty());
+        assertFalse(view().lookup(".assistant-message-row").lookupAll("ImageView").isEmpty());
+    }
+    private static double workbenchLimit(boolean workbench,MessageBubble row) {return (workbench?row.getWidth()*.85:ChatStyles.BUBBLE_MAX_WIDTH)+1;}
 
     private static ConversationHistory.Turn turn(long id, String user, String answer) {
         return new ConversationHistory.Turn(id, user, "", new AssistantReply(answer, "示例", SpeechEmotion.NEUTRAL));
@@ -165,7 +193,7 @@ class ChatTypographyLayoutTest {
             Bounds bounds = node.localToScene(node.getBoundsInLocal());
             Bounds viewport = scroll.localToScene(scroll.getBoundsInLocal());
             assertTrue(bounds.getMinX() >= viewport.getMinX() - 1);
-            assertTrue(bounds.getMaxX() <= viewport.getMaxX() + 1);
+            assertTrue(bounds.getMaxX() <= viewport.getMaxX() + 1, "bubble + glow="+bounds+" viewport="+viewport);
         }
     }
 

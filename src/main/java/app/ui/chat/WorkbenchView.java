@@ -206,7 +206,6 @@ final class WorkbenchView extends BorderPane {
     }
 
     void setAccountBusy(boolean busy) { if (petDock != null) petDock.setBusy(busy); }
-    void showAccountReport(app.billing.BalanceReport report) { if (petDock != null) petDock.showReport(report); }
     void accountFeedback() { feedback.accountFinished(); }
 
     void hidePetBubble() { if (petDock != null) petDock.hideBubble(); }
