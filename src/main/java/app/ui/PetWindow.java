@@ -180,6 +180,8 @@ public class PetWindow extends JFrame {
     private PetSpeechBubbleWindow speechBubbleWindow;
     private final Supplier<BalanceService> accountConnections;
     private PetAccountMenus accountMenus;
+    private JPopupMenu workbenchAccountMenu;
+    private CompletableFuture<app.billing.BalanceReport> workbenchAccountRequest;
 
     /**
      * 后台工作提醒计时器。
@@ -1137,7 +1139,8 @@ public class PetWindow extends JFrame {
         });
         popupMenu.add(returnToDesktopItem);
         accountMenus = new PetAccountMenus(this, accountConnections, () -> speechController, characterController,
-                text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)));
+                text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)),
+                () -> { if (!disposing && workbenchDocked && workbenchWindow != null) workbenchWindow.accountFeedback(); });
         popupMenu.addSeparator();
         popupMenu.add(accountMenus.managementItem());
         popupMenu.add(accountMenus.queryMenu());
@@ -1242,7 +1245,7 @@ public class PetWindow extends JFrame {
     private void attachWorkbenchWindow(WorkbenchWindow window) {
         workbenchWindow = window;
         window.setPetActions(() -> {
-            if (!disposing && workbenchDocked) showInteractionSpeechBubble();
+            if (!disposing && workbenchDocked) queryWorkbenchAccount(window);
         }, this::showWorkbenchPetMenu);
         window.addComponentListener(new ComponentAdapter() {
             @Override public void componentShown(ComponentEvent event) {
@@ -1272,6 +1275,19 @@ public class PetWindow extends JFrame {
         });
     }
 
+    private void queryWorkbenchAccount(WorkbenchWindow window) {
+        if (disposing || !workbenchDocked || workbenchWindow != window || accountMenus == null
+                || (workbenchAccountRequest != null && !workbenchAccountRequest.isDone())) return;
+        window.setAccountBusy(true);
+        CompletableFuture<app.billing.BalanceReport> request = accountMenus.overview();
+        workbenchAccountRequest = request;
+        request.whenComplete((report, error) -> SwingUtilities.invokeLater(() -> {
+            if (disposing || workbenchWindow != window || workbenchAccountRequest != request) return;
+            workbenchAccountRequest = null; window.setAccountBusy(false);
+            if (error == null && report != null && workbenchDocked) window.showAccountReport(report);
+        }));
+    }
+
     private void dockPetInWorkbench() {
         if (disposing || workbenchDocked || petAnimationPanel == null || workbenchWindow == null
                 || !workbenchWindow.isVisible() || (workbenchWindow.getExtendedState() & JFrame.ICONIFIED) != 0) return;
@@ -1287,6 +1303,9 @@ public class PetWindow extends JFrame {
     }
 
     private void restoreDesktopPet() {
+        if (accountMenus != null && workbenchAccountRequest != null) accountMenus.cancel(workbenchAccountRequest);
+        workbenchAccountRequest = null;
+        if (workbenchWindow != null) workbenchWindow.setAccountBusy(false);
         releaseWorkbenchFrames.run(); releaseWorkbenchFrames = () -> { };
         if (workbenchWindow != null) workbenchWindow.clearPetFrames();
         workbenchDocked = false;
@@ -1298,10 +1317,10 @@ public class PetWindow extends JFrame {
     private void showWorkbenchPetMenu(int screenX, int screenY) {
         if (!workbenchDocked || workbenchWindow == null || !workbenchWindow.isShowing() || popupMenu == null) return;
         registerUserActivity();
-        returnToDesktopItem.setVisible(true);
+        workbenchAccountMenu = accountMenus.workbenchPopup();
         Component content = workbenchWindow.getContentPane();
         Point location = content.getLocationOnScreen();
-        popupMenu.show(content, screenX - location.x, screenY - location.y);
+        workbenchAccountMenu.show(content, screenX - location.x, screenY - location.y);
     }
 
     /**

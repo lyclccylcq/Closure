@@ -85,6 +85,23 @@ public record BalanceReport(String platform, List<Line> lines, String note, Inst
     }
 
 
+    /** One shared snapshot, one concise utterance: never issue two queries to assemble a report. */
+    public String overviewSpeechText() {
+        if (!isUsageReport()) return balanceSpeechText();
+        String daily = dailyCosts().isEmpty() ? "今天暂时没有费用记录"
+                : "今天消耗了" + dailyCosts().stream().map(BalanceReport::spoken).collect(Collectors.joining("、"));
+        String remaining = funding == null ? "余额还没同步" : emptyFunds() ? "估算余额可能已经用尽"
+                : "估算余额还有约" + oneDecimal(funding.estimatedUsd()) + "美元";
+        return "博士，" + daily + "；" + remaining + "。" + fundingWarning(false);
+    }
+
+    public String accountSummaryText() {
+        if (!isUsageReport()) return summaryText().lines().limit(2).collect(Collectors.joining("\n"));
+        String daily = dailyCosts().isEmpty() ? "今日暂无费用记录"
+                : "今日消耗 " + dailyCosts().stream().map(line -> oneDecimal(line.amount()) + " " + line.unit()).collect(Collectors.joining("、"));
+        return daily + "\n" + (funding == null ? "余额待同步" : "估算余额 " + (emptyFunds() ? "可能已用尽" : oneDecimal(funding.estimatedUsd()) + " USD"));
+    }
+
     public String costSpeechText() {
         return isUsageReport() ? speechText() : "博士，这个平台只提供余额，暂时没有今日消耗数据哦。";
     }

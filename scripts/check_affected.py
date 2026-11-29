@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "WorkbenchArtWindowTest": "nativeWorkbenchArtTest",
     "AccountMenuWindowTest": "nativeAccountMenuTest",
     "AccountManagerWindowTest": "nativeAccountManagerTest",
     "AccountFundsWindowTest": "nativeAccountFundsTest",
@@ -32,6 +33,12 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "workbench-art": (["app/ui/chat/WorkbenchAssetsTest.java", "app/ui/chat/WorkbenchFeedbackTest.java"], [],
+                      ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
+    "workbench-surface": ([], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
+    "theme-import": ([], ["test_workbench_assets"], []),
+    "account-query": (["app/ui/account/AccountQueriesTest.java", "app/billing/BalanceReportTest.java"], [],
+                      ["AccountMenuWindowTest", "PetWorkbenchDockTest"]),
     "account": (["app/ui/account/AccountQueriesTest.java", "app/billing/RuntimeBalanceServiceTest.java",
                  "app/billing/PersistentAdminServiceTest.java", "app/billing/OpenAiFundsTest.java"], [],
                 ["AccountMenuWindowTest", "AccountManagerWindowTest", "AccountFundsWindowTest", "PersistentAdminRestartWindowTest"]),
@@ -145,6 +152,8 @@ def groups_for(path, dependency_delta=None):
         return set(), []
     if path.startswith("scripts/tests/test_") and path.endswith(".py"):
         return set(), [Path(path).stem]
+    if path == "scripts/import_workbench_assets.py":
+        return {"theme-import", "workbench-art"}, []
     if path == "scripts/check_affected.py":
         return {"selection"}, []
     if path in {"scripts/ai_dispatch.py", "scripts/ai_dispatch_config.json"}:
@@ -173,7 +182,13 @@ def groups_for(path, dependency_delta=None):
             if token in path:
                 return {group}, []
         raise ScopeError("Script needs an affected-test mapping: " + path)
+    if path == "src/main/resources/ui/workbench.css" or Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
+        return {"workbench-surface", "workbench-art"}, []
     if path.startswith("src/"):
+        if Path(path).name in {"AccountQueries.java", "PetAccountMenus.java", "AccountQueriesTest.java", "AccountMenuWindowTest.java"}:
+            return {"account-query"}, []
+        if any(name in path for name in ["WorkbenchAssets", "WorkbenchFeedback", "WorkbenchArtWindowTest", "WorkbenchTheme"]):
+            return {"workbench-art"}, []
         if Path(path).name in {"WorkbenchBalancePane.java", "WorkbenchBalanceWindowTest.java", "OpenAiAdminWindowTest.java",
                                "FundsSyncWindowTest.java", "PersistentAdminWindowTest.java", "PersistentAdminRestartWindowTest.java",
                                "PersistentAdminRestartProbe.java"}:
@@ -262,7 +277,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "account-query"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),
@@ -323,7 +338,7 @@ def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
                 case = next((root / "src/test/java").rglob(name + ".java"))
                 qualified = case.relative_to(root / "src/test/java").as_posix()[:-5].replace("/", ".")
                 argv = ["./mvnw", "-B", "-o", "-Djava.awt.headless=false",
-                        "-Dclosure." + NATIVE[name] + "=true", "-Dtest=" + qualified]
+                        "-Dclosure." + NATIVE[name] + "=true", "-Dclosure.uiSounds.silent=true", "-Dtest=" + qualified]
                 if name in {"NewModelWindowTest", "PetWorkbenchDockTest"} and (assets / "model.properties").is_file():
                     argv.append("-Dclosure.realPetAssets=" + str(assets))
                 call(argv + ["test"], native_env)

@@ -26,6 +26,29 @@ class AccountQueriesTest {
             assertTrue(spoken.poll(3,TimeUnit.SECONDS).contains("采购费")); assertEquals(3,service.queries.get());
         } finally { edt(() -> { queries.close(); return null; }); speech.close(); }
     }
+    @Test void overviewQueriesOnceAndFeedbackWaitsForItsOwnedSpeechToFinish() throws Exception {
+        var service = new AccountFixtures(); var spoken = new LinkedBlockingQueue<String>();
+        var audio = new LinkedBlockingQueue<CompletableFuture<Void>>(); var speech = speech(spoken, audio);
+        var feedback = new AtomicInteger();
+        var queries = edt(() -> new AccountQueries(service, () -> speech, CharacterActivityListener.NONE,
+                value -> {}, value -> {}, feedback::incrementAndGet));
+        try {
+            edt(queries::overview).get(3, TimeUnit.SECONDS);
+            assertEquals(1, service.queries.get());
+            String text = spoken.poll(3, TimeUnit.SECONDS);
+            assertNotNull(text); assertTrue(text.contains("0.1美元")); assertTrue(text.contains("8.9美元"));
+            var playing = audio.poll(3, TimeUnit.SECONDS); assertNotNull(playing); assertEquals(0, feedback.get());
+            playing.complete(null); await(() -> feedback.get() == 1);
+            edt(queries::overview).get(3, TimeUnit.SECONDS);
+            var superseded = audio.poll(3, TimeUnit.SECONDS); assertNotNull(superseded);
+            speech.speakFullText("较新的对话。");
+            superseded.complete(null); edt(() -> null); assertEquals(1, feedback.get());
+            var foreground = audio.poll(3, TimeUnit.SECONDS); assertNotNull(foreground);
+            edt(() -> { queries.close(); return null; }); assertFalse(foreground.isCancelled());
+            foreground.complete(null); edt(() -> null); assertEquals(1, feedback.get());
+        } finally { edt(() -> { queries.close(); return null; }); speech.close(); }
+    }
+
     @Test void duplicateQueriesAndLateResultsCannotEscapeCancellationOrClose() throws Exception {
         var service = new AccountFixtures(); var pending = new CompletableFuture<BalanceReport>() { public boolean cancel(boolean value) { return false; } }; service.responses.add(pending);
         var bubbles = new ArrayList<String>(); var thinking = new AtomicInteger();

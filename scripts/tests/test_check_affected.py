@@ -13,8 +13,18 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_workbench_art_and_query_changes_do_not_repeat_keychain_or_provider_suites(self):
+        scope = checks.select(["src/main/java/app/ui/chat/WorkbenchTheme.java", "src/main/java/app/ui/account/AccountQueries.java",
+                               "scripts/import_workbench_assets.py"])
+        self.assertIn("WorkbenchArtWindowTest",scope["native"])
+        self.assertIn("app.ui.account.AccountQueriesTest",scope["java"])
+        self.assertIn("scripts.tests.test_workbench_assets",scope["python"])
+        self.assertNotIn("PersistentAdminRestartWindowTest",scope["native"])
+        self.assertNotIn("AccountManagerWindowTest",scope["native"])
+        self.assertFalse(any(".voice." in t or ".weather." in t or "animation.sprite" in t for t in scope["java"]))
+
     def test_account_menus_use_account_and_window_checks_without_animation_decoding_or_voice_providers(self):
-        scope = checks.select(["src/main/java/app/ui/PetWindow.java", "src/main/java/app/ui/account/PetAccountMenus.java",
+        scope = checks.select(["src/main/java/app/ui/PetWindow.java", "src/main/java/app/ui/account/AccountManagerWindow.java",
                                "src/main/java/app/billing/BalanceReport.java"])
         self.assertIn("AccountMenuWindowTest", scope["native"])
         self.assertIn("AccountManagerWindowTest", scope["native"])

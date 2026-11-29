@@ -1,0 +1,52 @@
+{
+  "dsh-closure-skin": {
+    "commit": "e26d58d2042b88efdb2a66b93a8edb30a68a524a",
+    "files": [
+      {
+        "path": "src/icons/folder-closed-light-glow.png",
+        "sha": "774d0c378e487f8d27c0d2e5a2cb141ebc169a61",
+        "size": 1175
+      },
+      {
+        "path": "src/icons/folder-open-light-glow.png",
+        "sha": "202e9803fe725b51a00a1654295499ed19c38f57",
+        "size": 1189
+      },
+      {
+        "path": "src/icons/logo-glow.png",
+        "sha": "84d108fcff3b571046ae249d21b865410c2b1fab",
+        "size": 4739
+      },
+      {
+        "path": "src/icons/more-trim.png",
+        "sha": "75ab9d9004398b242852c903fbd8c2af9fda82de",
+        "size": 665
+      },
+      {
+        "path": "src/icons/plus.png",
+        "sha": "8f80b4f06e190b9a40490e2e2847f7f8240bce17",
+        "size": 513
+      },
+      {
+        "path": "src/icons/refresh-trim.png",
+        "sha": "4e6080710bd57ebec165303c0c7ae97217ef9ff9",
+        "size": 3064
+      }
+    ]
+  },
+  "dsh-closure-pet": {
+    "commit": "e1008aae230eeb65917593dae7de602d4c8e6204",
+    "files": [
+      {
+        "path": "assets/audio/click.ogg",
+        "sha": "495ab6334323ad6eba8917ee954d94e798ff9a23",
+        "size": 7554
+      },
+      {
+        "path": "assets/audio/coin.ogg",
+        "sha": "282c039765c3804b2fcacb23e6895fb0954f5742",
+        "size": 4831
+      }
+    ]
+  }
+}

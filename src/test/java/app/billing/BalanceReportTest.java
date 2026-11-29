@@ -27,6 +27,19 @@ class BalanceReportTest {
         assertTrue(provider.balanceSpeechText().contains("9.0美元")); assertTrue(provider.costSpeechText().contains("没有今日消耗"));
     }
 
+    @Test void overviewUsesOneConciseDailySnapshotAndNeverInventsUnsyncedFunding() {
+        var report = daily("0.1234").withFunding(new BalanceReport.Funding(new BigDecimal("4.49"), NOW));
+        String text = report.overviewSpeechText();
+        assertTrue(text.contains("0.1美元")); assertTrue(text.contains("4.5美元")); assertTrue(text.contains("估算"));
+        assertEquals(1, text.split("采购费", -1).length - 1);
+        assertFalse(text.contains("本月")); assertFalse(text.contains("tokens")); assertFalse(text.contains("123.456"));
+        assertEquals("今日消耗 0.1 USD\n估算余额 4.5 USD", report.accountSummaryText());
+        var unsynced = daily("0.1234");
+        assertTrue(unsynced.overviewSpeechText().contains("余额还没同步"));
+        assertTrue(unsynced.accountSummaryText().contains("余额待同步"));
+        assertFalse(unsynced.overviewSpeechText().contains("采购费"));
+    }
+
     @Test void dailyReportRoundsOnlyPresentationAndReplayKeepsItsShortWording() {
         BalanceReport report = daily("1.2345678901234567890123456789");
         assertTrue(report.speechText().contains("1.2美元")); assertTrue(report.summaryText().contains("1.2 USD"));
