@@ -21,7 +21,6 @@ import app.service.ChatService;
 import app.service.SpeechLifecycleListener;
 import app.ui.chat.ChatWindow;
 import app.ui.chat.WorkbenchWindow;
-import app.ui.pet.PetAction;
 import app.ui.pet.PetAnimationPanel;
 import app.ui.pet.PetMenuTheme;
 import app.ui.pet.TranslucentWindowPainter;
@@ -501,20 +500,10 @@ public class PetWindow extends JFrame {
         if (roamingController != null) roamingController.close();
         if (characterController != null) characterController.close();
         if (petAnimationPanel != null) petAnimationPanel.dispose();
-        if (!PetAction.OPEN.hasFrames()) {
-            System.out.println("模型 PNG 帧不存在：" + PetAction.OPEN.frameDirectory());
-        }
-
-        ImageIcon fallbackIcon = AvatarLoader.loadAvatar(
-                PET_IMAGE_PATH,
-                MODEL_SIZE,
-                MODEL_SIZE
-        );
-
         petAnimationPanel = new PetAnimationPanel(
                 MODEL_SIZE,
                 MODEL_SIZE,
-                fallbackIcon
+                null
         );
         animationController = new AnimationController(petAnimationPanel.animationPlayer());
         characterController = new CharacterController(animationController);

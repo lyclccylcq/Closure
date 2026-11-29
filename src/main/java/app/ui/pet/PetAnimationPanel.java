@@ -2,9 +2,6 @@ package app.ui.pet;
 
 import app.character.animation.AnimationPlayer;
 import app.character.animation.AnimationType;
-import app.character.animation.FrameAnimationPlayer;
-import app.character.animation.spine.SpineAnimationPlayer;
-import app.character.animation.spine.SpineModel;
 import app.character.animation.sprite.SpriteAnimationPlayer;
 import app.character.animation.sprite.SpriteModel;
 import app.ui.PetWindow;
@@ -37,38 +34,30 @@ public final class PetAnimationPanel extends JPanel {
         frameLabel.setOpaque(false);
         add(frameLabel, BorderLayout.CENTER);
 
-        AnimationPlayer selected = null;
-        String renderer = System.getProperty("closure.animation", "sprite");
-        if ("sprite".equals(renderer)) {
-            try {
-                selected = new SpriteAnimationPlayer(frameLabel, width, height, SpriteModel.local());
-            } catch (RuntimeException failure) {
-                System.err.println("新版模型不可用，临时显示原帧素材。请按 docs/character/new-model.md 导入：" + failure.getMessage());
-            }
-        } else if ("spine".equals(renderer)) {
-            try {
-                String root = System.getProperty("closure.spine.resources", SpineModel.RESOURCE_ROOT);
-                SpineModel model = root.equals(SpineModel.RESOURCE_ROOT) ? SpineModel.bundled() : SpineModel.load(root);
-                selected = new SpineAnimationPlayer(frameLabel, width, height, model);
-                System.out.println("角色渲染：Spine " + model.version() + " (CPU)");
-            } catch (RuntimeException | LinkageError failure) {
-                System.err.println("Spine 加载失败，使用 PNG 动画：" + failure.getMessage());
-            }
+        AnimationPlayer selected;
+        String renderer;
+        try {
+            selected = new SpriteAnimationPlayer(frameLabel, width, height, SpriteModel.local());
+            renderer = "sprite";
+        } catch (RuntimeException failure) {
+            // A caller-supplied placeholder is optional; no bundled old model is loaded.
+            if (fallbackIcon == null) frameLabel.setText("请先导入新版模型");
+            selected = new AnimationPlayer() {
+                public void play(AnimationType animation) { }
+                public void stop() { }
+                public boolean isPlaying() { return false; }
+                public boolean supportsWalking() { return false; }
+            };
+            renderer = "unavailable";
+            System.err.println("新版模型不可用，请按 docs/character/new-model.md 导入资源。");
         }
-        if (selected == null) selected = new FrameAnimationPlayer(frameLabel, width, height, fallbackIcon);
         animationPlayer = selected;
-        rendererName = selected instanceof SpriteAnimationPlayer ? "sprite"
-                : selected instanceof SpineAnimationPlayer ? "spine" : "frames";
+        rendererName = renderer;
     }
 
     public PetAnimationPanel(AnimationType initialAnimation, int width, int height, Icon fallbackIcon) {
         this(width, height, fallbackIcon);
         play(initialAnimation);
-    }
-
-    public PetAnimationPanel(PetAction initialAction, int width, int height, Icon fallbackIcon) {
-        this(width, height, fallbackIcon);
-        play(initialAction);
     }
 
     public AnimationPlayer animationPlayer() {
@@ -77,11 +66,6 @@ public final class PetAnimationPanel extends JPanel {
 
     public void play(AnimationType animation) {
         animationPlayer.play(animation);
-    }
-
-    public void play(PetAction action) {
-        if (animationPlayer instanceof FrameAnimationPlayer frames) frames.play(action);
-        else animationPlayer.play(AnimationType.GREETING);
     }
 
     public void dispose() {
