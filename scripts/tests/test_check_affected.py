@@ -1,0 +1,125 @@
+"""Policy examples: scope selection must never turn a small change into global regression."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_affected as checks
+
+
+class SelectionTests(unittest.TestCase):
+    def test_billing_changes_exclude_model_weather_and_font_windows(self):
+        scope = checks.select(["src/main/java/app/billing/MacOsAdminKeyStore.java",
+                               "src/main/java/app/ui/chat/WorkbenchBalancePane.java"])
+        self.assertEqual(scope["groups"], ["billing"])
+        self.assertIn("app.billing.MacOsAdminKeyStoreTest", scope["java"])
+        self.assertIn("PersistentAdminRestartWindowTest", scope["native"])
+        self.assertNotIn("NewModelWindowTest", scope["native"])
+        self.assertNotIn("ChatTypographyLayoutTest", scope["native"])
+        self.assertNotIn("StartupGreetingWindowTest", scope["native"])
+        self.assertFalse(scope["startup"])
+        self.assertEqual(scope["python"], [])
+
+    def test_model_cleanup_keeps_only_model_and_startup_integration(self):
+        scope = checks.select(["src/main/java/app/character/animation/spine/SpineModel.java", "pom.xml"],
+                              dependency_delta={"spine-libgdx", "gdx"})
+        self.assertIn("app.character.animation.sprite.SpriteModelTest", scope["java"])
+        self.assertEqual(scope["native"], ["MainStartupWindowTest", "NewModelWindowTest", "PetWorkbenchDockTest"])
+        self.assertTrue(scope["startup"])
+        self.assertFalse(any(".billing." in name or ".weather." in name for name in scope["java"]))
+        self.assertFalse(any("Spine" in name for name in scope["java"]))
+
+    def test_docs_and_comments_in_resource_readmes_do_not_start_app(self):
+        scope = checks.select(["README.md", "AGENTS.md", "docs/ai/test-scope.md",
+                               "src/main/resources/animations/README.md"])
+        self.assertEqual(scope["java"], [])
+        self.assertEqual(scope["python"], [])
+        self.assertEqual(scope["native"], [])
+        self.assertFalse(scope["build"])
+
+    def test_workflow_changes_select_only_relevant_python_modules(self):
+        scope = checks.select(["scripts/check_affected.py", "scripts/ai_dispatch.py",
+                               ".github/workflows/ai-workflow.yml", "scripts/ai_dispatch_config.json"])
+        self.assertEqual(scope["python"], ["scripts.tests.test_ai_dispatch", "scripts.tests.test_ai_workflow",
+                                         "scripts.tests.test_check_affected"])
+        self.assertEqual(scope["java"], [])
+        self.assertEqual(scope["native"], [])
+        self.assertFalse(scope["build"])
+
+    def test_new_runtime_paths_and_dependencies_require_mapping_instead_of_full_fallback(self):
+        with self.assertRaises(checks.ScopeError):
+            checks.select(["src/main/java/app/newfeature/NewFeature.java"])
+        with self.assertRaises(checks.ScopeError):
+            checks.select(["pom.xml"], dependency_delta={"unmapped-library"})
+
+    def test_specific_test_edit_is_itself_in_scope(self):
+        scope = checks.select(["src/test/java/app/billing/BalanceReportTest.java"])
+        self.assertIn("app.billing.BalanceReportTest", scope["java"])
+        scope = checks.select(["scripts/tests/test_qwen_adapter.py"])
+        self.assertEqual(scope["python"], ["scripts.tests.test_qwen_adapter"])
+        self.assertEqual(scope["java"], [])
+
+    def test_java_command_has_explicit_test_names_and_no_directory_discovery(self):
+        scope = checks.select(["src/main/java/app/billing/BalanceReport.java"])
+        commands = []
+        checks.run_phase(scope, "unit", run=lambda argv, root, env: commands.append(argv))
+        self.assertTrue(any(any(value.startswith("-Dtest=app.billing.") for value in argv) for argv in commands))
+        self.assertTrue(all("discover" not in argv for argv in commands))
+        self.assertTrue(all("test" not in argv or any(v.startswith("-Dtest=") for v in argv) for argv in commands))
+
+    def test_delivery_reuses_unit_evidence_and_only_builds_and_runs_affected_runtime(self):
+        scope = checks.select(["src/main/java/app/billing/BalanceReport.java"])
+        commands = []
+        with patch.object(checks.platform, "system", return_value="Linux"):
+            checks.run_phase(scope, "delivery", run=lambda argv, root, env: commands.append(argv))
+        self.assertEqual(commands, [["./mvnw", "-B", "-DskipTests", "package"]])
+        self.assertEqual(checks.run_phase(checks.select(["README.md"]), "delivery", run=lambda *a: self.fail()), [])
+
+    def test_check_children_have_no_user_credentials_or_uncontrolled_scope_flags(self):
+        env = checks.clean_env({"CLOSURE_OPENAI_ADMIN_KEY": "synthetic", "OPENAI_API_KEY": "synthetic",
+                                "CLOSURE_TEST_BASE": "synthetic", "GITHUB_TOKEN": "synthetic", "JAVA_HOME": "/jdk"})
+        self.assertEqual(env, {"JAVA_HOME": "/jdk"})
+
+    def test_ci_and_trusted_defaults_never_schedule_full_test_suites(self):
+        workflow = (checks.ROOT / ".github/workflows/ai-workflow.yml").read_text()
+        self.assertNotIn("unittest discover", workflow)
+        self.assertNotIn("run: ./mvnw", workflow)
+        self.assertEqual(workflow.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}"), 2)
+        self.assertIn("fetch-depth: 0", workflow)
+        config = json.loads((checks.ROOT / "scripts/ai_dispatch_config.json").read_bytes())
+        self.assertEqual(config["completion_policy"]["delivery_checks"], ["python3 scripts/check_affected.py delivery"])
+        self.assertFalse(any("discover" in key or key.startswith("./mvnw") for key in config["allowed_checks"]))
+
+    def test_git_scope_tracks_both_ends_of_rename_and_detects_dependency_version_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root).decode().strip()
+            git("init", "-q"); git("config", "user.name", "Scope Fixture"); git("config", "user.email", "scope@example.invalid")
+            pom = '<project xmlns="http://maven.apache.org/POM/4.0.0"><properties><javafx.version>{}</javafx.version></properties><dependencies><dependency><artifactId>javafx-controls</artifactId><version>${{javafx.version}}</version></dependency></dependencies></project>'
+            (root / "pom.xml").write_text(pom.format("21"))
+            (root / "old.java").write_text("fixture")
+            git("add", "."); git("commit", "-qm", "base"); base = git("rev-parse", "HEAD")
+            (root / "old.java").rename(root / "new.java"); (root / "pom.xml").write_text(pom.format("22"))
+            git("add", "-A"); git("commit", "-qm", "changed"); head = git("rev-parse", "HEAD")
+            self.assertEqual(checks.paths_between(root, base, head), ["new.java", "old.java", "pom.xml"])
+            self.assertEqual(checks.dependency_changes(root, base, head), {"javafx-controls"})
+            self.assertEqual(checks.resolve_scope(root, {"CLOSURE_TEST_BASE": base, "CLOSURE_TEST_HEAD": head}), (base, head))
+            with self.assertRaises(checks.ScopeError):
+                checks.resolve_scope(root, {"CLOSURE_TEST_BASE": base, "CLOSURE_TEST_HEAD": base})
+            event = root / "event.json"; event.write_text(json.dumps({"pull_request": {"base": {"sha": base}, "head": {"sha": base}}}))
+            with self.assertRaises(checks.ScopeError):
+                checks.resolve_scope(root, {"GITHUB_EVENT_PATH": str(event)})
+
+    def test_unsafe_revision_is_never_interpreted_as_shell(self):
+        with self.assertRaises(checks.ScopeError):
+            checks.commit(checks.ROOT, "$(touch /tmp/should-not-exist)")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -319,6 +319,36 @@ else:
         self.git("update-ref", "refs/heads/automation-base", self.base)
         self.assertEqual(self.start()["status"], "AWAITING_REVIEW")
 
+    def test_checks_bind_the_new_committed_head_and_frozen_base_not_ambient_flags(self):
+        self.env.update(CLOSURE_TEST_BASE="wrong", CLOSURE_TEST_HEAD="wrong", CLOSURE_OPENAI_ADMIN_KEY="fictional-admin")
+        self.write("fixture-check.py", "import os,subprocess\n"
+                   "assert 'CLOSURE_OPENAI_ADMIN_KEY' not in os.environ\n"
+                   "head=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()\n"
+                   "assert os.environ['CLOSURE_TEST_HEAD']==head\n"
+                   "assert os.environ['CLOSURE_TEST_BASE']!='wrong'\n"
+                   "paths=subprocess.check_output(['git','diff','--name-only',os.environ['CLOSURE_TEST_BASE'],head],text=True)\n"
+                   "assert 'docs/result.txt' in paths\n")
+        self.commit(); self.base = self.git("rev-parse", "HEAD"); self.git("update-ref", "refs/heads/automation-base", self.base)
+        self.assertEqual(self.start()["status"], "AWAITING_REVIEW")
+
+    def test_host_checks_cannot_modify_files_after_the_tested_checkpoint(self):
+        self.write("fixture-check.py", "from pathlib import Path\nPath('docs/result.txt').write_text('changed-after-checks\\n')\n")
+        self.commit(); self.base = self.git("rev-parse", "HEAD"); self.git("update-ref", "refs/heads/automation-base", self.base)
+        state = self.start(ok=False)
+        self.assertIn("unrecorded changes", state["reason"])
+
+    def test_delivery_rejects_a_clean_but_unreviewed_merged_tree(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import ai_dispatch as dispatch
+        self.write("unreviewed.txt", "unreviewed merge content\n"); self.commit()
+        unexpected = self.git("rev-parse", "HEAD")
+        delivery = self.root / "delivery"
+        self.git("clone", "-q", "--shared", str(self.repo), str(delivery))
+        subprocess.run(["git", "switch", "--detach", unexpected], cwd=delivery, capture_output=True, check=True)
+        state = {"run_dir": str(self.root / "guard-run"), "head_sha": self.base}
+        self.assertFalse(dispatch.verify_delivery_checkout(state, delivery, unexpected))
+        self.assertFalse(state["delivery_guard"]["reviewed_tree_matches"])
+
     def test_failed_host_check_repairs_automatically_in_same_claude_session(self):
         self.mode("fix-after-check")
         state = self.start()
