@@ -48,7 +48,8 @@ final class AccountFixtures implements BalanceService {
     static <T extends Component> T named(Container root, String name, Class<T> type) {
         for (Component child : root.getComponents()) {
             if (name.equals(child.getName())) return type.cast(child);
-            if (child instanceof Container nested) { T found = named(nested, name, type); if (found != null) return found; }
+            if (child instanceof JMenu menu) { T found = named(menu.getPopupMenu(), name, type); if (found != null) return found; }
+            else if (child instanceof Container nested) { T found = named(nested, name, type); if (found != null) return found; }
         }
         return null;
     }

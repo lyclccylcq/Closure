@@ -36,8 +36,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_billing_changes_exclude_model_weather_and_font_windows(self):
         scope = checks.select(["src/main/java/app/billing/MacOsAdminKeyStore.java",
-                               "src/main/java/app/ui/chat/WorkbenchBalancePane.java"])
-        self.assertEqual(scope["groups"], ["billing"])
+                               "src/main/java/app/ui/account/AccountManagerWindow.java"])
+        self.assertEqual(scope["groups"], ["account", "billing"])
         self.assertIn("app.billing.MacOsAdminKeyStoreTest", scope["java"])
         self.assertIn("PersistentAdminRestartWindowTest", scope["native"])
         self.assertNotIn("NewModelWindowTest", scope["native"])
