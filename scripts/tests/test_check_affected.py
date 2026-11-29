@@ -13,6 +13,16 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_desktop_bubble_changes_only_select_its_native_layout_check(self):
+        scope = checks.select(["src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
+                               "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"])
+        self.assertEqual(scope["groups"], ["speech-bubble"])
+        self.assertEqual(scope["native"], ["PetSpeechBubbleWindowTest"])
+        self.assertEqual(scope["java"], [])
+        self.assertEqual(scope["python"], [])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+
     def test_billing_changes_exclude_model_weather_and_font_windows(self):
         scope = checks.select(["src/main/java/app/billing/MacOsAdminKeyStore.java",
                                "src/main/java/app/ui/chat/WorkbenchBalancePane.java"])

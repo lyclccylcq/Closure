@@ -10,6 +10,8 @@ import javafx.geometry.Point2D;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.stage.Screen;
@@ -27,7 +29,7 @@ import java.util.List;
 public class PetSpeechBubbleWindow {
     private static final Object FX_START_LOCK = new Object();
     private static final int WINDOW_WIDTH = 360;
-    private static final int WINDOW_HEIGHT = 132;
+    private static final int MAX_WINDOW_HEIGHT = 240;
     private static final int DIALOG_BOTTOM_OVERLAP = 76;
     private static final int DIALOG_RIGHT_SHIFT = 80;
     private static final int DIALOG_EDGE_GAP = 10;
@@ -38,6 +40,8 @@ public class PetSpeechBubbleWindow {
 
     private Stage stage;
     private Label speechLabel;
+    private ScrollPane speechScroll;
+    private StackPane content;
     private Timeline streamTimeline;
     private PauseTransition autoHideDelay;
     private int presentationGeneration;
@@ -58,6 +62,7 @@ public class PetSpeechBubbleWindow {
         runOnFxThread(() -> {
             ensureStage();
             stopCurrentPresentation();
+            resizeForSpeech(bounds, normalizedSpeech);
             moveStageNextTo(bounds);
             stage.show();
             stage.toFront();
@@ -137,9 +142,9 @@ public class PetSpeechBubbleWindow {
         stage.setAlwaysOnTop(true);
         stage.setResizable(false);
         stage.setWidth(WINDOW_WIDTH);
-        stage.setHeight(WINDOW_HEIGHT);
 
-        Scene scene = new Scene(createContent(), WINDOW_WIDTH, WINDOW_HEIGHT);
+        content = createContent();
+        Scene scene = new Scene(content, WINDOW_WIDTH, 1);
         scene.setFill(Color.TRANSPARENT);
         stage.setScene(scene);
     }
@@ -150,13 +155,27 @@ public class PetSpeechBubbleWindow {
         speechLabel.setTextOverrun(OverrunStyle.CLIP);
         speechLabel.setEllipsisString("");
         speechLabel.setMaxWidth(Double.MAX_VALUE);
+        speechLabel.setMinSize(0, Region.USE_PREF_SIZE);
+        speechLabel.setMaxHeight(Region.USE_PREF_SIZE);
         speechLabel.setStyle(UiFonts.fxStyle("""
                 -fx-text-fill: #eef6ff;
                 -fx-font-size: 14px;
                 """));
         UiFonts.applyJavaFxFont(speechLabel, 14);
 
-        StackPane root = new StackPane(speechLabel);
+        speechScroll = new ScrollPane(speechLabel);
+        speechScroll.setFitToWidth(true);
+        speechScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        speechScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        speechScroll.setMinSize(0, 0);
+        speechScroll.setStyle("""
+                -fx-background-color: transparent;
+                -fx-background: transparent;
+                -fx-border-width: 0;
+                -fx-padding: 0;
+                """);
+
+        StackPane root = new StackPane(speechScroll);
         root.setPadding(new Insets(13, 16, 13, 16));
         root.setStyle(UiFonts.fxStyle("""
                 -fx-background-color: rgba(8, 12, 18, 0.88);
@@ -166,6 +185,25 @@ public class PetSpeechBubbleWindow {
                 -fx-border-radius: 12;
                 """));
         return root;
+    }
+
+    private void resizeForSpeech(Rectangle petBounds, String text) {
+        // Measure the complete line before typing starts, so the bubble never jumps per character.
+        speechLabel.setText(text);
+        content.applyCss();
+        Insets padding = content.getInsets();
+        Insets scrollInsets = speechScroll.getInsets();
+        double textWidth = WINDOW_WIDTH - padding.getLeft() - padding.getRight()
+                - scrollInsets.getLeft() - scrollInsets.getRight();
+        double height = Math.ceil(speechLabel.prefHeight(textWidth)
+                + padding.getTop() + padding.getBottom()
+                + scrollInsets.getTop() + scrollInsets.getBottom());
+        Screen screen = screenFor(petBounds);
+        double limit = screen == null ? MAX_WINDOW_HEIGHT
+                : Math.min(MAX_WINDOW_HEIGHT, screen.getVisualBounds().getHeight() - 2 * DIALOG_EDGE_GAP);
+        stage.setWidth(WINDOW_WIDTH);
+        stage.setHeight(Math.max(1, Math.min(height, limit)));
+        speechScroll.setVvalue(0);
     }
 
     private void moveStageNextTo(Rectangle petBounds) {
@@ -189,7 +227,7 @@ public class PetSpeechBubbleWindow {
         double minX = visualBounds.getMinX();
         double maxX = visualBounds.getMaxX() - WINDOW_WIDTH;
         double minY = visualBounds.getMinY();
-        double maxY = visualBounds.getMaxY() - WINDOW_HEIGHT;
+        double maxY = visualBounds.getMaxY() - stage.getHeight();
         double x = chooseNonOverlappingX(petBounds, rightX, leftX, minX, maxX);
 
         y = Math.max(minY, Math.min(y, maxY));
@@ -258,6 +296,7 @@ public class PetSpeechBubbleWindow {
             visibleText.appendCodePoint(codePoints[nextIndex[0]]);
             nextIndex[0]++;
             speechLabel.setText(visibleText.toString());
+            speechScroll.setVvalue(1);
         }));
         streamTimeline.setCycleCount(codePoints.length);
         streamTimeline.setOnFinished(event -> scheduleAutoHide(generation, autoHideDelay));

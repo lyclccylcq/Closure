@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0048",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "桌宠文字气泡按台词行数收缩高度",
+  "objective": "保持桌宠气泡现有宽度和美术，按台词真实换行高度减少上下留白，超长台词限制高度且可滚动阅读。",
+  "architecture": [
+    "Codex direct implementation；独立副本，基线 c78feca999690ff38a31e554cb4d2d593b388805，不调用 Claude。",
+    "PetSpeechBubbleWindow 宽度保持 360；显示前用完整台词的实际字体/可用宽度计算高度，加现有内边距。打字过程中高度稳定，每次新台词重新测量并可缩小。",
+    "窗口高度最多 240 且受当前屏幕可用高度限制；超长台词在透明滚动容器中完整保留。位置钳制采用实际高度，保留贴近桌宠、移动、流式打字和自动隐藏。",
+    "补充仅气泡的测试选择映射；相关 Python 选择器契约和一个原生气泡布局测试，不跑模型、天气、TTS 或工作台全量回归。"
+  ],
+  "non_goals": [
+    "不改宽度、字体、美术、模型动画、工作台聊天气泡、天气内容、语音服务及私有配置。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
+    "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "短句和多行台词的气泡高度贴合实际排版，宽度保持 360，新消息可从长内容缩回。",
+      "verification": "原生测量单行、截图中的问候、多行和长消息后短消息；核对宽度、字体行高、边距和截图。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "流式显示高度稳定，长文本不截断且可滚动，屏幕边缘和移动定位使用真实高度。",
+      "verification": "原生窗口断言打字期间高度不跳动、长内容保留/滚动、边缘位置和 moveNextTo；保留隐藏/关闭行为。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "只执行气泡和新增选择映射相关检查，通过精确提交/main CI、相关交付与原入口离线检查后更新运行版本。",
+      "verification": "选择计划仅 test_check_affected 与 PetSpeechBubbleWindowTest，构建不跑全量单测；审查绑定证据、CI/main、安装哈希与启动记录。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "原生 UI 测试需要 macOS 显示环境；公共 Linux CI 做选择器契约和构建，本机做实际气泡排版检查。"
+  ],
+  "rollback": "回退本任务合并即可恢复固定高度；不修改用户配置或新美术。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
