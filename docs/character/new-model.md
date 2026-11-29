@@ -44,7 +44,7 @@ python3 scripts/verify_startup.py --assets-directory "$HOME/.closure/assets/pet"
 
 该命令打开真实桌面窗口，确认新版播放器和模型单独启动，跳过后端、语音、天气与提醒。未安装角色资源的公共 CI 使用明确标注的合成透明图形检查同一播放器；合成检查不代表角色美术已安装或验收。本机交付另检查真实动画、菜单和朗读状态恢复。
 
-更换前的完整版本保存在 [codex/legacy-spine-pet-20261127](https://github.com/lyclccylcq/Closure/tree/codex/legacy-spine-pet-20261127)，提交 `e24bc071dbca95193fd902b8441078ac59e6cdaa`。当前代码也保留显式 `./mvnw -Dclosure.animation=spine javafx:run` 兼容入口及旧版回归检查。原工作区和正式 API/TTS 配置不随模型导入修改。
+删除前的完整版本保存在 [codex/legacy-model-archive-20261129](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)，提交 `cbeb705dd9ffeacdb9c2404557d5c6a870b8dcf6`。当前工程只使用新版模型，旧骨骼/PNG 帧资源、播放器、依赖和预览入口均已移除。资源缺失会提示导入新版，不再回退旧模型。正式 API/TTS 配置不随清理修改。
 
 ## 素材使用范围
 

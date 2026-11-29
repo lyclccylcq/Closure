@@ -3,8 +3,6 @@ package app;
 import app.ui.PetWindow;
 import app.ui.UiFonts;
 import app.ui.chat.WorkbenchWindow;
-import app.character.animation.spine.SpineModel;
-import app.character.animation.spine.SpineRenderer;
 import app.character.animation.sprite.SpriteModel;
 
 import javax.swing.*;
@@ -41,11 +39,7 @@ public class Main {
     }
 
     static void preparePetModel(){
-        if("sprite".equals(System.getProperty("closure.animation","sprite"))){
-            SpriteModel.local();
-        }else if("spine".equals(System.getProperty("closure.animation","sprite"))){
-            new SpineRenderer(SpineModel.bundled());
-        }
+        SpriteModel.local();
     }
 
     private static boolean hasImage(Component component) {

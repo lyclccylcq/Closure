@@ -1,25 +1,5 @@
-The desktop pet animation runs from PNG frames under action directories:
+# 人物动画资源
 
-closure/open/frame_001.png
-closure/open/frame_002.png
-...
+新版角色动画按个人本机资源导入，运行时从 `~/.closure/assets/pet/` 读取。本目录不再包含旧骨骼、旧 PNG 序列或原始视频；旧版完整资源与许可保存在 GitHub 的 `codex/legacy-model-archive-20261129` 分支。
 
-Register available actions in:
-
-src/main/java/app/ui/pet/PetAction.java
-
-For example, future actions can use their own directories:
-
-closure/idle/frame_001.png
-closure/idle/frame_002.png
-closure/touch/frame_001.png
-closure/touch/frame_002.png
-...
-
-The original source video can stay under:
-
-closure/source/closure.webm
-
-Regenerate frames with:
-
-/opt/homebrew/bin/ffmpeg -y -c:v libvpx -i closure/source/closure.webm -vf fps=12,scale=220:220:flags=lanczos,format=rgba closure/open/frame_%03d.png
+导入与使用见工程的 `docs/character/new-model.md`。资源缺失时提示导入，不加载旧模型。

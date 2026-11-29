@@ -12,8 +12,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class PetAnimationPanelTest {
     @Test
     void facingMirrorsCompletedPixelsWithoutChangingTheSourceFrame() throws Exception {
-        String old = System.getProperty("closure.animation");
-        System.setProperty("closure.animation", "frames");
+        String old = System.getProperty("closure.petAssetsDirectory");
+        System.setProperty("closure.petAssetsDirectory", java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "closure-missing-" + java.util.UUID.randomUUID()).toString());
         try {
             SwingUtilities.invokeAndWait(() -> {
                 BufferedImage source = new BufferedImage(32, 24, BufferedImage.TYPE_INT_ARGB);
@@ -36,7 +36,7 @@ class PetAnimationPanelTest {
                 } finally { panel.dispose(); }
             });
         } finally {
-            if (old == null) System.clearProperty("closure.animation"); else System.setProperty("closure.animation", old);
+            if (old == null) System.clearProperty("closure.petAssetsDirectory"); else System.setProperty("closure.petAssetsDirectory", old);
         }
     }
 

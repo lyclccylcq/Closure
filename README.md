@@ -2,7 +2,7 @@
 
 > 「博士，你的终端好像又冒红光了哦？」
 
-一个基于 **Java 21、JavaFX 和 Swing** 的非官方同人桌面项目，以《明日方舟》的可露希尔为角色原型，结合 Spine 动画、AI 对话、语音朗读和日常提醒。
+一个基于 **Java 21、JavaFX 和 Swing** 的非官方同人桌面项目，以《明日方舟》的可露希尔为角色原型，结合透明帧动画、AI 对话、语音朗读和日常提醒。
 
 目前重点是让人物动作、聊天与语音配合自然。开发环境感知、构建报错分析和代码修改仍属于后续目标。
 
@@ -40,13 +40,9 @@ cd Closure
 
 macOS 也可以双击 `scripts/launch-desktop.command`。启动时只显示桌宠模型；右键模型，选择「工作台」后才打开工作台。已有本地配置位于其他目录时，可运行 `scripts/launch-desktop.command --runtime-directory "/原运行目录"`。它从当前工程构建应用，并在指定目录读取本机配置。`--pet-only` 保留兼容，启动脚本不提供自动打开工作台的选项。
 
-### 只看人物和动作
+### 人物资源
 
-```bash
-./docs/character/preview-spine.command
-```
-
-这个独立预览不启动 AI、TTS、天气和提醒；其中的说话、思考等控件是状态模拟。资源来源、动作说明和回退方式见 [Spine 说明](docs/character/spine-upgrade.md)。
+当前工程只包含新版播放器。资源导入、动作与缺少资源时的处理见[新版模型说明](docs/character/new-model.md)。
 
 如果本机有多个 JDK，可在当前终端设置 `JAVA_HOME` 指向 JDK 21 后再运行。macOS 可使用：
 
@@ -59,7 +55,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 - **默认新版**：待机、思考、说话、开心、庆祝、难过和两种点击互动。右键「动作」可手动触发；思考包含进出场，说话随实际 TTS 开始与停止恢复。
 - **按住与拖动**：保留抓取位置和方向翻转，提供整幅图像的轻微倾斜与回弹。拖动不会误触固定台词。
 - **安静待机**：长时间未交互时暂停闲聊，仍使用待机画面。新版没有行走或睡眠素材，因此不提供行走和自主走动。
-- **旧版保存**：完整旧版保存在 `codex/legacy-spine-pet-20261127` 分支，当前代码也保留显式 Spine 兼容入口。
+- **旧版保存**：旧模型及其播放器已归档到 [codex/legacy-model-archive-20261129](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)，当前工程已移除旧模型资源、播放器、依赖和兼容入口。
 
 [新版素材、安装、动作与验证](docs/character/new-model.md) · [旧版骨骼行为](docs/character-behavior.md)
 
@@ -195,7 +191,7 @@ python3 scripts/verify_startup.py
 
 ```text
 src/main/java/app/ai          模型客户端、请求与配置
-src/main/java/app/character   人物状态、动作调度与 Spine 渲染
+src/main/java/app/character   人物状态、动作调度与新版透明动画
 src/main/java/app/service     对话、上下文、朗读与服务编排
 src/main/java/app/ui          桌宠、聊天与提醒窗口
 src/main/java/app/voice       本地与云端语音适配
@@ -220,7 +216,7 @@ docs                         配置、设计、评估与开发记录
 
 本项目为非官方、非商业的同人学习与技术研究项目，与《明日方舟》官方及鹰角网络无关联。角色形象、美术与语音相关权利归各自权利方，使用社区音源不等于取得其商业授权。
 
-Spine 资源来自固定版本的 [Ark-Models](https://github.com/isHarryh/Ark-Models/tree/b799ffe8ee30bbb1b04f3c551234edfab8d5549a/models/4228_closur)，运行时为 Spine 3.8。素材来源、原始声明和运行时许可链接见 [Spine 说明](docs/character/spine-upgrade.md)。当前 Spine Editor 许可证持有状态尚未确认，使用与分发需按对应许可处理；本仓库不把预览通过视为许可已解决。
+旧模型的来源声明、许可和历史实现一并保存在[归档分支](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)。
 
 ## 开发测试范围
 

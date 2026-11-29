@@ -14,7 +14,6 @@ import javafx.util.Duration;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Objects;
 import java.util.Properties;
 
 final class WorkbenchMascot extends ImageView {
@@ -31,11 +30,9 @@ final class WorkbenchMascot extends ImageView {
         setMouseTransparent(true);
         Sprite sprite = localSprite();
         if (sprite == null) {
-            setImage(new Image(Objects.requireNonNull(getClass().getResource(
-                    "/animations/closure/open/frame_096.png")).toExternalForm()));
-            setViewport(new Rectangle2D(56, 84, 86, 98));
-            setFitHeight(104);
-            setSmooth(false);
+            setVisible(false);
+            setManaged(false);
+            getProperties().put("source", "unavailable");
             animation = null;
         } else {
             setImage(sprite.image());
