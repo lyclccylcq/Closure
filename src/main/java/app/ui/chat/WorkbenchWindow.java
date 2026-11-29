@@ -190,6 +190,16 @@ public final class WorkbenchWindow extends JFrame {
         if (!disposed) Platform.runLater(() -> { if (view != null) view.hidePetBubble(); });
     }
 
+    public void setAccountBusy(boolean busy) {
+        if (!disposed) Platform.runLater(() -> { if (view != null) view.setAccountBusy(busy); });
+    }
+    public void showAccountReport(app.billing.BalanceReport report) {
+        if (!disposed) Platform.runLater(() -> { if (view != null && windowVisible) view.showAccountReport(report); });
+    }
+    public void accountFeedback() {
+        if (!disposed) Platform.runLater(() -> { if (view != null && windowVisible) view.accountFeedback(); });
+    }
+
     private void chooseProject(Consumer<Path> onSelected) {
         SwingUtilities.invokeLater(() -> {
             if (disposed || choosingProject || !isShowing()) return;

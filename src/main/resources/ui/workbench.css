@@ -302,3 +302,107 @@
     -fx-background-color: #554569;
     -fx-background-radius: 3;
 }
+
+/* Closure workbench: palette/layering inspired by FSYRG's DSH skin (MIT styles).
+   Icons/SFX remain a verified personal local import; see docs/art/README.md. */
+.workbench {
+    -fx-background-color: #0c0c19;
+    -fx-base: #1b1831;
+    -fx-accent: #35e0d0;
+    -fx-focus-color: #35e0d0;
+    -fx-faint-focus-color: #35e0d024;
+}
+.workbench-navigation {
+    -fx-background-color: linear-gradient(to bottom, #17182c, #0d0e1d);
+    -fx-border-color: transparent #392656 transparent transparent;
+}
+.workbench-identity {
+    -fx-background-color: linear-gradient(to right, #201b36, #141526),
+        linear-gradient(from 0px 0px to 0px 4px, repeat, #c9b7ff09 0%, #c9b7ff09 24%, transparent 24%, transparent 100%);
+    -fx-background-radius: 10;
+    -fx-padding: 10 9;
+}
+.workbench-brand { -fx-text-fill: #b780ff; }
+.workbench-heading { -fx-text-fill: #a79abf; }
+.workbench-toolbar {
+    -fx-background-color: linear-gradient(to bottom, #1a172c, #121224);
+    -fx-border-color: transparent transparent #40235d transparent;
+}
+.workbench-action, .workbench-panel-toggle, .workbench-project-entry, .workbench-send, .workbench-stop {
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-graphic-text-gap: 7;
+    -fx-padding: 7 10;
+    -fx-text-fill: #e8e0f7;
+}
+.workbench-action {
+    -fx-background-color: #080916, linear-gradient(to bottom, #3b2f7a 0%, #2f2566 40%, #1a1440 100%),
+        linear-gradient(from 0px 0px to 0px 4px, repeat, #ffffff09 0%, #ffffff09 25%, transparent 25%, transparent 100%);
+    -fx-background-insets: 0, 1, 2;
+    -fx-border-color: #79639e;
+    -fx-border-width: 1;
+}
+#workbench-new-session { -fx-padding: 8 12; -fx-font-weight: bold; }
+.workbench-action:hover, .workbench-action:focused,
+.workbench-panel-toggle:hover, .workbench-project-entry:hover, .workbench-stop:hover {
+    -fx-background-color: linear-gradient(to bottom, #453372, #282043);
+    -fx-border-color: #a884db;
+}
+.workbench-panel-toggle:selected, .workbench-panel-toggle:focused {
+    -fx-background-color: linear-gradient(to bottom, #304b87, #202f5c);
+    -fx-border-color: #35e0d099;
+    -fx-text-fill: #e6fdff;
+}
+.workbench-send {
+    -fx-background-color: linear-gradient(to bottom, #af3b85, #733066);
+    -fx-border-color: #d47cb3;
+    -fx-text-fill: #fff1fb;
+}
+.workbench-send:hover, .workbench-send:focused {
+    -fx-background-color: linear-gradient(to bottom, #c14c96, #8c397a);
+    -fx-border-color: #f2b5d9;
+}
+.workbench-glyph { -fx-fill: #eee5ff; }
+.workbench-conversation, .workbench-chat { -fx-background-color: #10101f; }
+.workbench-welcome {
+    -fx-background-color: radial-gradient(center 50% 43%, radius 70%, #211a38, #10101f);
+}
+.workbench-session-list .list-cell:filled:hover, .workbench-file-tree .tree-cell:filled:hover {
+    -fx-background-color: #28223d;
+    -fx-background-radius: 12;
+}
+.workbench-session-list .list-cell:filled:selected, .workbench-file-tree .tree-cell:filled:selected {
+    -fx-background-color: #070914, linear-gradient(to bottom, #3b70d0 0%, #2b56a8 55%, #1d3f82 100%),
+        linear-gradient(from 0px 0px to 0px 3px, repeat, #35e0d019 0%, #35e0d019 28%, transparent 28%, transparent 100%);
+    -fx-background-insets: 0, 2, 3;
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
+    -fx-border-width: 1.5;
+    -fx-border-color: #35e0d0b3;
+    -fx-text-fill: #e6fdff;
+    -fx-effect: dropshadow(gaussian, #35e0d033, 7, 0.1, 0, 0);
+}
+.workbench-project { -fx-background-color: #141325; }
+.workbench-composer-surface {
+    -fx-background-color: #090a14, linear-gradient(to bottom, #242133, #171725);
+    -fx-background-insets: 0, 2;
+    -fx-border-color: #6d5b87;
+    -fx-border-width: 1.5;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+}
+.workbench-composer-surface:focus-within { -fx-border-color: #35e0d099; }
+.workbench-composer-input { -fx-background-color: transparent; -fx-control-inner-background: #1d1b2c; -fx-caret-color: #35e0d0; }
+.workbench-user-message {
+    -fx-background-color: linear-gradient(to bottom, #35264b, #2a233e);
+    -fx-background-radius: 11;
+    -fx-border-radius: 11;
+    -fx-border-color: #68517d;
+}
+.workbench-account-title { -fx-text-fill: #8fe9f0; -fx-font-size: 12px; -fx-font-weight: bold; }
+.workbench-account-summary { -fx-text-fill: #c7bde2; -fx-font-size: 12px; -fx-alignment: center; }
+.workbench-pet-bubble { -fx-background-color: #262039; -fx-border-color: #74608f; -fx-font-size: 12px; }
+.workbench-account-bubble-scroll, .workbench-account-bubble-scroll > .viewport {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; -fx-border-width: 0;
+}
+.workbench .scroll-bar .thumb { -fx-background-color: #5d4a79; -fx-background-radius: 5; }

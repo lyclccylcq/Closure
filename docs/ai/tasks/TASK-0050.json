@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0050",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "工作台主题美术与账本可露交互",
+  "objective": "保持 Codex 式工作台布局，借鉴 DSH 紫色按钮与蓝青选中涂层，复用本机图标和短音效；工作台模型专注消耗/余额，一次点击一次查询合并汇报。",
+  "architecture": [
+    "Codex direct implementation；独立副本，基线 5ab53fad5021e38f3b4ec75c0ff0a39c0e8ecfb8，不调用 Claude。",
+    "美术参考固定 dsh-closure-skin e26d58d2042b88efdb2a66b93a8edb30a68a524a 与 dsh-closure-pet e1008aae230eeb65917593dae7de602d4c8e6204。仅导入明确 PNG 图标与 click/coin 无人声短音效，按远端 Git blob 校验来源，转换 WAV 后留在本机 ~/.closure/assets/workbench/theme；不提交游戏素材或引入插件执行代码、字体及语音样本。",
+    "WorkbenchTheme/CSS 统一紫色层次、蓝青选中态、克制扫描纹理、图标与 hover/focus；保留正文简中字体、Codex 布局和输入/消息列对齐。缺少导入资源仍可运行。",
+    "界面点击低音量音效可在工作台独立关闭；账本完成提示在本次 TTS 成功结束后发出，失效/取消/较新语音不发出提示。不自动播放启动音效。",
+    "AccountQueries 新增 overview 模式，一次 BalanceService.query 得到消耗和估算余额，沿用一位小数和低于5美元提醒，不重复查询。桌面原交互和独立管理/查询菜单保留。",
+    "工作台模型点击/键盘激活专用查账，右键仅保留账户工具，移除触碰台词/动作等工作台交互。账本摘要与气泡在保留的右侧列显示，查询中防重入；关闭工作台取消其未完成请求，不影响其他语音或会话。",
+    "只检查导入器/资源加载/音效触发、账本控制器/格式化及相关工作台、菜单、布局、启动窗口；不跑天气、语音供应商、底层动画或密钥管理全量回归。"
+  ],
+  "non_goals": [
+    "不改角色美术模型、LLM prompt、正文/中文字体、普通桌面触碰行为、普通账户持久化后端；不读取真实 key/余额、真实语音样本，不调用付费 API/TTS。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/art/**",
+    "scripts/import_workbench_assets.py",
+    "scripts/tests/test_workbench_assets.py",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/billing/BalanceReport.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/AccountQueries.java",
+    "src/main/java/app/ui/account/PetAccountMenus.java",
+    "src/main/java/app/ui/chat/WorkbenchAssets.java",
+    "src/main/java/app/ui/chat/WorkbenchFeedback.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/java/app/ui/chat/WorkbenchPetDock.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/ui/chat/ChatInputBar.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/billing/BalanceReportTest.java",
+    "src/test/java/app/ui/account/AccountQueriesTest.java",
+    "src/test/java/app/ui/account/AccountMenuWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchAssetsTest.java",
+    "src/test/java/app/ui/chat/WorkbenchFeedbackTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "工作台按钮/图标/选中涂层体现参考主题，简中字体和原布局可读，消息/输入/模型仍处于各自列。",
+      "verification": "真实窗口截图与控件状态检查、相关布局/字体回归，图标来源与无资源回退证明。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "资源只取自指定美术与短音效并留在本机，来源/转换可复核；界面音效可关闭，账本提示不与语音抢播。",
+      "verification": "固定 blob/sha256 清单、导入器与资源加载测试、静音/去重及 TTS 结束反馈测试；合成音频测试不播放真实用户语音。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "工作台点击模型一次获取消耗与余额并汇报，显示当前账本摘要，右键仅账户操作，其他工作台触碰互动不触发；桌面行为保留。",
+      "verification": "控制器单次请求/格式化测试、实际模型点击与上下文菜单原生测试，对比桌面入口。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "查询防重入，过期/关闭/较新语音结果不会干扰当前界面和语音，模型继续共享同一渲染器。",
+      "verification": "查询及反馈取消/归属单测、工作台开关/缩放/会话/模型对接原生检查。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "按改动范围测试和审查，精确 PR/main CI 与相关交付通过后更新原启动入口，原配置与模型资源保留。",
+      "verification": "冻结范围计划和日志哈希、完整差异审查、合并树相等、安装源码/导入资源审计与原入口离线检查。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "皮肤和游戏素材来源声明已读；本任务采用个人本机导入，不把这些素材作为项目公开资源提交。",
+    "工作台账户余额仍为同步后的估算；未同步时明确提示。缺少音效或音频设备时静默降级，不阻塞 UI。"
+  ],
+  "rollback": "回退本任务合并恢复原工作台主题与点击互动；本机主题子目录可保留，既有 key、余额记录与模型素材不随回退删除。",
+  "review_budget": {
+    "max_diff_bytes": 180000
+  }
+}

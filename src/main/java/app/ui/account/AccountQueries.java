@@ -21,6 +21,8 @@ public final class AccountQueries implements AutoCloseable {
     private final Supplier<ChatSpeechController> speech;
     private final Consumer<String> bubble;
     private final Consumer<Boolean> busy;
+    private final Runnable afterSpeech;
+    private enum Part { COSTS, BALANCE, OVERVIEW }
     private final ChatActivity activity;
     private ChatSpeechController speaker;
     private ChatSpeechController.SpeechSession session;
@@ -31,14 +33,21 @@ public final class AccountQueries implements AutoCloseable {
 
     public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
                           CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy) {
+        this(balances, speech, listener, bubble, busy, () -> {});
+    }
+    public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
+                          CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy, Runnable afterSpeech) {
         this.balances = balances; this.speech = speech; this.bubble = bubble; this.busy = busy;
+        this.afterSpeech = java.util.Objects.requireNonNull(afterSpeech);
         activity = new ChatActivity(listener);
     }
-    public CompletableFuture<BalanceReport> costs() { return request(false, null); }
-    public CompletableFuture<BalanceReport> balance() { return request(true, null); }
-    public CompletableFuture<BalanceReport> sync(BigDecimal amount) { return request(true, amount); }
+    public CompletableFuture<BalanceReport> costs() { return request(Part.COSTS, null); }
+    public CompletableFuture<BalanceReport> balance() { return request(Part.BALANCE, null); }
+    public CompletableFuture<BalanceReport> sync(BigDecimal amount) { return request(Part.BALANCE, amount); }
 
-    private CompletableFuture<BalanceReport> request(boolean balanceOnly, BigDecimal calibration) {
+    public CompletableFuture<BalanceReport> overview() { return request(Part.OVERVIEW, null); }
+
+    private CompletableFuture<BalanceReport> request(Part part, BigDecimal calibration) {
         requireEdt();
         if (closed || pending != null) return CompletableFuture.failedFuture(new BalanceException("账户查询正在处理或已经关闭。"));
         ChatSpeechController current = speech.get();
@@ -66,12 +75,17 @@ public final class AccountQueries implements AutoCloseable {
                 return;
             }
             if (speaker == null || speaker.speechRequestVersion() == speechVersion) {
-                String text = balanceOnly ? report.balanceSpeechText() : report.costSpeechText();
+                String text = switch (part) { case COSTS -> report.costSpeechText(); case BALANCE -> report.balanceSpeechText(); case OVERVIEW -> report.overviewSpeechText(); };
                 bubble.accept(text);
                 if (session != null) {
                     SpeechEmotion emotion = report.emptyFunds() ? SpeechEmotion.SERIOUS
                             : report.lowFunds() ? SpeechEmotion.TEASING : SpeechEmotion.NEUTRAL;
-                    session.speakIfUnchanged(new AssistantReply(text, text, emotion), speechVersion);
+                    var spoken = session.speakIfUnchanged(new AssistantReply(text, text, emotion), speechVersion);
+                    long ownedVersion = speaker.speechRequestVersion();
+                    spoken.whenComplete((ignored, failure) -> SwingUtilities.invokeLater(() -> {
+                        if (failure == null && !closed && ticket == epoch && speaker.speechRequestVersion() == ownedVersion)
+                            afterSpeech.run();
+                    }));
                 }
             }
             completed.complete(report);

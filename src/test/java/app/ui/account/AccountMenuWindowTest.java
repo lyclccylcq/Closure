@@ -49,13 +49,40 @@ class AccountMenuWindowTest {
             edt(()->{pet.openWorkbenchWindow();return null;});
             WorkbenchWindow workbench=edt(()->(WorkbenchWindow)field(pet,"workbenchWindow"));workbench.whenReady().get(12,TimeUnit.SECONDS);
             fx(()->{var root=((JFXPanel)workbench.getContentPane()).getScene().getRoot();assertNull(root.lookup("#workbench-toggle-balance"));assertNull(root.lookup("#workbench-balance-pane"));return null;});
-            edt(()->{assertFalse(pet.isVisible());var method=PetWindow.class.getDeclaredMethod("showWorkbenchPetMenu",int.class,int.class);method.setAccessible(true);method.invoke(pet,workbench.getX()+180,workbench.getY()+130);var menu=(JPopupMenu)field(pet,"popupMenu");assertTrue(menu.isShowing());menu.setVisible(false);named(menu,"account-costs",JMenuItem.class).doClick();return null;});
-            assertNotNull(spoken.poll(5,TimeUnit.SECONDS));
+            edt(()->{assertFalse(pet.isVisible());var method=PetWindow.class.getDeclaredMethod("showWorkbenchPetMenu",int.class,int.class);method.setAccessible(true);method.invoke(pet,workbench.getX()+180,workbench.getY()+130);
+                var menu=(JPopupMenu)field(pet,"workbenchAccountMenu");assertTrue(menu.isShowing());
+                assertNotNull(named(menu,"account-overview",JMenuItem.class));assertNotNull(named(menu,"account-management",JMenuItem.class));
+                assertEquals(6,menu.getComponentCount());
+                for(var entry:menu.getComponents())if(entry instanceof JMenuItem item)assertFalse(item.getText().matches(".*(动作|通讯|下线|提醒|桌面).*"));
+                menu.setVisible(false);return null;});
+            var overviewGate=new CompletableFuture<app.billing.BalanceReport>();service.responses.add(overviewGate);
+            int before=service.queries.get();
+            fx(()->{var mascot=((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");
+                for(int click=0;click<2;click++)mascot.fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
+                    50,60,50,60,javafx.scene.input.MouseButton.PRIMARY,1,false,false,false,false,false,false,false,false,false,true,new javafx.scene.input.PickResult(mascot,50,60)));
+                return null;});
+            await(()->service.queries.get()==before+1);edt(()->null);assertEquals(before+1,service.queries.get());
+            overviewGate.complete(service.report());
+            String overview=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(overview);assertTrue(overview.contains("0.1美元"));assertTrue(overview.contains("8.9美元"));
+            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-summary")).getText().contains("8.9 USD")));
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("0.1美元")));
+            var late=new CompletableFuture<app.billing.BalanceReport>() { public boolean cancel(boolean value) { return false; } };
+            service.responses.add(late);int baseline=service.queries.get();
+            edt(()->{named((JPopupMenu)field(pet,"workbenchAccountMenu"),"account-costs",JMenuItem.class).doClick();return null;});await(()->service.queries.get()==baseline+1);
+            edt(()->{workbench.setVisible(false);return null;});await(pet::isVisible);late.complete(service.report());edt(()->null);
+            edt(()->{pet.openWorkbenchWindow();return null;});await(()->!pet.isVisible());
+            await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-account-title")).getText().equals("API 账本")));
+            clickModel(workbench);await(()->service.queries.get()==baseline+2);
             edt(()->{workbench.setVisible(false);return null;});assertEquals(0,service.closes.get());
-            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true");
+
+            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true modelMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true dockedMenu=true workbenchClean=true combinedOverview=true duplicateClickGuard=true accountOnlyMenu=true canceledQueryReopens=true");
         }finally{edt(()->{pet.dispose();return null;});speech.close();}
         assertEquals(1,service.closes.get());
+    }
+    private static void clickModel(WorkbenchWindow window)throws Exception {
+        fx(()->{var node=((JFXPanel)window.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");
+            node.fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,50,60,50,60,
+                javafx.scene.input.MouseButton.PRIMARY,1,false,false,false,false,false,false,false,false,false,true,new javafx.scene.input.PickResult(node,50,60)));return null;});
     }
     private static Object field(Object target,String name)throws Exception{var field=target.getClass().getDeclaredField(name);field.setAccessible(true);return field.get(target);}
     private static <T>T fx(Callable<T> action)throws Exception{var task=new FutureTask<>(action);Platform.runLater(task);return task.get(12,TimeUnit.SECONDS);}

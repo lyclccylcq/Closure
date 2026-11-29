@@ -86,7 +86,14 @@ class PetWorkbenchDockTest {
             public void onSpeechStarted() { character.get().setTalking(true); }
             public void onSpeechFinished() { character.get().setTalking(false); }
         });
-        AtomicInteger factories = new AtomicInteger();
+        AtomicInteger factories = new AtomicInteger(), accountQueries = new AtomicInteger();
+        app.billing.BalanceService accounts = () -> {
+            accountQueries.incrementAndGet();
+            var now = java.time.Instant.parse("2026-11-29T04:00:00Z");
+            return CompletableFuture.completedFuture(new app.billing.BalanceReport("OpenAI", java.util.List.of(
+                    new app.billing.BalanceReport.Line("今日费用", new java.math.BigDecimal("0.123"), "USD", false, app.billing.BalanceReport.Kind.COST)),
+                    "", now, null, new app.billing.BalanceReport.Funding(new java.math.BigDecimal("8.945"), now)));
+        };
         AtomicBoolean failNextWindow = new AtomicBoolean();
         PetWindow pet = null;
         SpriteAnimationPlayer renderer = null;
@@ -102,7 +109,7 @@ class PetWorkbenchDockTest {
                     ready.completeExceptionally(new IllegalStateException("Synthetic workbench startup failure"));
                 }
                 return workbench;
-            }));
+            }, accounts));
             PetWindow owner = pet;
             PetAnimationPanel panel = (PetAnimationPanel) field(owner, "petAnimationPanel");
             character.set((CharacterController) field(owner, "characterController"));
@@ -196,6 +203,7 @@ class PetWorkbenchDockTest {
                 sessions().getSelectionModel().select(0);
                 return null;
             });
+            assertEquals(0, accountQueries.get());
             fx(() -> {
                 assertEquals("保留未发送草稿", editor().getText()); assertDockLayout();
                 mascot().fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
@@ -204,17 +212,23 @@ class PetWorkbenchDockTest {
                 return null;
             });
             await(() -> fx(() -> view().lookup("#workbench-pet-bubble").isVisible()));
-            CompletableFuture<Void> touch = audio.poll(4, TimeUnit.SECONDS); assertNotNull(touch); touch.complete(null);
+            CompletableFuture<Void> reportSpeech = audio.poll(4, TimeUnit.SECONDS); assertNotNull(reportSpeech);
+            assertEquals(1, accountQueries.get()); reportSpeech.complete(null);
+            fx(() -> { assertTrue(((Label)view().lookup("#workbench-account-summary")).getText().contains("8.9 USD")); return null; });
             fx(() -> {
                 var point = mascot().localToScreen(80, 100);
                 mascot().fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 80, 100,
                         point.getX(), point.getY(), false, new PickResult(mascot(), 80, 100)));
                 return null;
             });
-            await(() -> swing(() -> ((JPopupMenu) field(owner, "popupMenu")).isShowing()));
+            await(() -> swing(() -> ((JPopupMenu) field(owner, "workbenchAccountMenu")).isShowing()));
             swing(() -> {
-                JPopupMenu menu = (JPopupMenu) field(owner, "popupMenu");
-                item(menu, "回到桌面").doClick(); menu.setVisible(false); return null;
+                JPopupMenu menu = (JPopupMenu) field(owner, "workbenchAccountMenu");
+                assertNotNull(item(menu, "查询消耗与余额"));
+                for (var entry : menu.getComponents()) if (entry instanceof JMenuItem action)
+                    assertFalse(action.getText().matches(".*(动作|通讯|下线|提醒|桌面).*"));
+                menu.setVisible(false);
+                workbench.dispatchEvent(new WindowEvent(workbench, WindowEvent.WINDOW_CLOSING)); return null;
             });
             await(() -> owner.isVisible() && !workbench.isVisible());
             assertEquals(observers, swing(() -> label.getPropertyChangeListeners("icon").length));

@@ -63,6 +63,8 @@ final class ChatInputBar extends HBox {
         if(workbench){
             inputField.getStyleClass().add("workbench-composer-input");
             inputField.setMinWidth(0);
+            sendButton.setGraphic(WorkbenchTheme.glyph("send"));
+            stopButton.setGraphic(WorkbenchTheme.glyph("stop"));
             sendButton.setId("workbench-send");
             sendButton.getStyleClass().add("workbench-send");
             sendButton.setMinWidth(Region.USE_PREF_SIZE);
