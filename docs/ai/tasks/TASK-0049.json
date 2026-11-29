@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0049",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "右键菜单分离账户管理与账户查询",
+  "objective": "右键平级提供账户管理与账户查询；Admin key 在独立窗口保存/清除，查询今日消耗/估算余额及余额同步不打开工作台，由可露播报。",
+  "architecture": [
+    "Codex direct implementation；用户认可上一轮方案并要求管理与查询分离，基线 25bc52a189236b66f1854dd2af8237f00965bb52，独立副本，不调用 Claude。",
+    "PetAccountMenus 由桌宠持有，同一按需 BalanceService 复用现有钥匙串与资金校准后端。查询用独立 SpeechSession/ChatActivity，过期或关闭结果不干扰新语音；退出取消自己的请求。",
+    "账户管理窗口仅含密钥保存、清除和已保存状态，打开/保存不查询消耗也不播报，不回填密钥。同步余额在账户查询的独立金额窗口，查询只显示模型气泡并走现有 TTS。",
+    "工作台移除账户面板与按钮，不再持有账户服务；模型内置时仍可从同一右键菜单管理/查询，结果路由到工作台模型气泡。",
+    "退役四个旧的混合工作台账户窗口测试，用菜单、独立管理窗口、同步窗口和更新后的独立进程持久化测试保留相关覆盖；不改弱后端测试。",
+    "选择器补账户窗口与格式化映射；PetWindow 映射窗口集成而非底层动画解码单测，相关工作台变化继续覆盖窗口布局与模型对接，不运行天气、语音供应商或全量 Java 测试。"
+  ],
+  "non_goals": [
+    "不更换模型、美术、字体、聊天模型配置或语音供应商，不读取用户真实密钥或账户数据，不新增真实付费调用。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/**",
+    "src/main/java/app/ui/chat/WorkbenchBalancePane.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/billing/BalanceReport.java",
+    "src/test/java/app/ui/account/**",
+    "src/test/java/app/billing/BalanceReportTest.java",
+    "src/test/java/app/ui/chat/WorkbenchBalanceWindowTest.java",
+    "src/test/java/app/ui/chat/OpenAiAdminWindowTest.java",
+    "src/test/java/app/ui/chat/FundsSyncWindowTest.java",
+    "src/test/java/app/ui/chat/PersistentAdminWindowTest.java",
+    "src/test/java/app/ui/chat/PersistentAdminRestartWindowTest.java",
+    "src/test/java/app/ui/chat/PersistentAdminRestartProbe.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "右键中账户管理与账户查询为平级入口；桌面和工作台内置模型均可使用，账户操作不构造工作台，工作台不再显示账户面板。",
+      "verification": "原生真实菜单与新窗口检查、工作台启动/模型对接/布局相关检查；源码服务归属复核。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "独立管理窗口只处理 Admin key 与保存状态，不回填、空值不保存、输入清除和重启读取仍正确，不执行查询或语音。",
+      "verification": "管理窗口保存/清除/失败/异步过期状态测试；更新的独立 JVM 仅合成钥匙串测试，不读取生产命名空间。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "菜单今日消耗和余额查询播报范围正确且保留一位小数，余额估算与低于5美元台词不失真，同步入口与管理分开。",
+      "verification": "BalanceReport 格式化测试、查询控制器测试、原生菜单/同步窗口使用合成账户与语音。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "异步查询不阻塞界面，重复请求、过期响应、较新语音与关闭窗口处理正确，既有持久化和对话不受账户操作影响。",
+      "verification": "查询控制器取消/生命周期/语音归属，管理窗口代际保护，相关运行窗口；不调用真实 AI/TTS。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "只跑相关测试，通过受审提交和main CI以及相关交付项后更新原启动入口。",
+      "verification": "冻结范围计划、精确日志哈希、完整审查、CI/main、安装源码审计与离线入口。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "OpenAI 余额仍为用户同步后按新增消耗估算；管理保存本身不验证组织查询权限。",
+    "旧混合面板测试需迁移到真实新入口；原生持久化仅使用随机测试专用钥匙串条目并清理。"
+  ],
+  "rollback": "回退本任务合并可恢复原工作台账户面板；用户钥匙串、余额记录与正式 API/TTS 配置不随 UI 回退删除。",
+  "review_budget": {
+    "max_diff_bytes": 180000
+  }
+}
