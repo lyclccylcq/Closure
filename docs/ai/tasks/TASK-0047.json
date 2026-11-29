@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0047",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "归档旧模型并从当前工程移除旧资源和播放器",
+  "objective": "GitHub 保留删除前完整旧模型版本，当前开发及运行版本只保留新版动画，清理旧骨骼/帧资源、播放器、依赖和入口，按新规则仅验证模型影响。",
+  "architecture": [
+    "Codex direct implementation；从已合并的按范围测试版本 8517076050353d2bf2321f7fdf3057ecf319c24c 建立独立副本。",
+    "旧模型完整快照已保存在 codex/legacy-model-archive-20261129，提交 cbeb705dd9ffeacdb9c2404557d5c6a870b8dcf6；远端 114 个旧代码/美术文件哈希已验证。所有删除项逐个与该快照一致才移除。",
+    "移除旧 Spine/PNG 帧目录、播放器、预览入口和对应旧模型测试，移除 Spine/gdx 构建依赖。通用人物控制和新版动画保持；资源缺失时提示导入新版，不回退旧资源。",
+    "保留头像/标志、十二段本机新版动画、工作台新素材和正式 API/TTS 配置。当前开发检出和桌面安装更新为合并版；Git 历史及忽略的历史证据不作为当前运行资源。",
+    "只运行受影响人物/新版播放器单元测试、启动检查和模型/工作台对接原生测试；不运行账单、天气、语音服务或字体全量回归。",
+    "美术二进制删除通过归档 Git blob 一致性和完整补丁重建新树核验，完整 diff 保存供复核，文本代码逐项审查。"
+  ],
+  "non_goals": [
+    "不改新版美术、角色人格 prompt、API/TTS 连接、用户真实数据，不清除 Git 历史或私有配置，不删除不属于旧模型的头像。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/character-behavior.md",
+    "docs/character/new-model.md",
+    "docs/character/spine-upgrade.md",
+    "docs/character/preview-spine.command",
+    "pom.xml",
+    "src/main/java/module-info.java",
+    "src/main/java/app/Main.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/pet/PetAnimationPanel.java",
+    "src/main/java/app/ui/pet/PetAction.java",
+    "src/main/java/app/ui/chat/WorkbenchMascot.java",
+    "src/main/java/app/character/SpineEvaluation.java",
+    "src/main/java/app/character/animation/FrameAnimationPlayer.java",
+    "src/main/java/app/character/animation/spine/**",
+    "src/main/resources/animations/**",
+    "src/test/java/app/character/animation/spine/**",
+    "src/test/java/app/ui/pet/PetAnimationPanelTest.java",
+    "src/test/java/app/ui/pet/PetPointerWindowTest.java",
+    "src/test/java/app/ui/pet/PetRoamingWindowTest.java",
+    "src/test/java/app/ui/pet/LegacyModelRemovalTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "远端单独分支保存完整旧模型，删除文件均可由该分支精确恢复。",
+      "verification": "远端归档 ref 与逐项 blob 哈希，删除清单与归档提交一致；完整补丁应用后的树等于受审树。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "当前源码、构建产物与运行版本不再包含旧模型、旧播放器或依赖，新版及缺资源行为正确。",
+      "verification": "资源/旧类缺失测试、依赖/源码搜索、打包内容审计、新版与缺资源测试；当前本地项目和安装文件检查。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "新版点击拖动、语音动作、菜单入口与工作台内置模型继续正确，原配置与新美术保持。",
+      "verification": "只运行选择器给出的人物/播放器/模型窗口与工作台模型对接检查；新素材清单和正式运行目录一致性。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "严格按变更范围测试，通过当前提交/main CI 和有关交付项后更新原入口，不运行无关窗口。",
+      "verification": "记录选择计划及命令、精确复核/CI/合并、scoped delivery、原入口 smoke 与源码哈希；账单/天气/语音/字体窗口不在清单。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "旧版仅从归档分支恢复；当前工程不再提供旧播放器兼容入口。",
+    "没有导入新版资源时显示导入提示；CI 使用明确合成素材，本机交付核对已安装新版。"
+  ],
+  "rollback": "从 codex/legacy-model-archive-20261129 单独恢复旧版，或回退本任务合并；不要把私有配置或新素材混入旧模型归档。",
+  "review_budget": {
+    "max_diff_bytes": 12000000
+  }
+}
