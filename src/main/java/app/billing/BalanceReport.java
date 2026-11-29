@@ -84,6 +84,19 @@ public record BalanceReport(String platform, List<Line> lines, String note, Inst
                 + "\n同步于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault()).format(funding.syncedAt());
     }
 
+
+    public String costSpeechText() {
+        return isUsageReport() ? speechText() : "博士，这个平台只提供余额，暂时没有今日消耗数据哦。";
+    }
+
+    public String balanceSpeechText() {
+        if (!isUsageReport()) return speechText();
+        if (funding == null) return "博士，余额还没同步。充值后从“账户查询”里同步一下当前余额，我再帮你记账。";
+        String amount = emptyFunds() ? "余额可能已经用尽了。"
+                : "余额还有约" + oneDecimal(funding.estimatedUsd()) + "美元。";
+        return "博士，按同步的账本估算，" + amount + fundingWarning(false);
+    }
+
     /** One report keeps its wording on replay; new query timestamps select a short character line. */
     public String speechText() {
         int variant = (int) Math.floorMod(checkedAt.getEpochSecond(), 3);
@@ -101,11 +114,16 @@ public record BalanceReport(String platform, List<Line> lines, String note, Inst
             text = accounts.stream().allMatch(line -> line.amount().signum() <= 0) ? "博士，账户已经没有可用余额了。"
                     : "博士，账户余额还有" + accounts.stream().map(BalanceReport::spoken).collect(Collectors.joining("、")) + "。";
         }
-        if (!lowFunds()) return text;
-        String estimate = funding == null ? "" : "按同步的账本估算，";
-        if (emptyFunds()) return text + estimate + (variant == 0 ? "采购费见底啦，博士，补给得跟上哦。"
+        return text + fundingWarning(true);
+    }
+
+    private String fundingWarning(boolean describeEstimate) {
+        int variant = (int) Math.floorMod(checkedAt.getEpochSecond(), 3);
+        if (!lowFunds()) return "";
+        String estimate = funding == null || !describeEstimate ? "" : "按同步的账本估算，";
+        if (emptyFunds()) return estimate + (variant == 0 ? "采购费见底啦，博士，补给得跟上哦。"
                 : "采购费可能已经用完啦，记得给账户补点资金哦。");
-        return text + estimate + switch (variant) {
+        return estimate + switch (variant) {
             case 0 -> "采购费不足五美元啦，博士，记得补一点哦。";
             case 1 -> "采购费告急！已经不到五美元啦，博士该安排补给了。";
             default -> "欸，采购费还不到五美元啦，博士，可别忘了补给哦。";

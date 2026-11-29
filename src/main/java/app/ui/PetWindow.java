@@ -25,6 +25,9 @@ import app.ui.pet.PetAnimationPanel;
 import app.ui.pet.PetMenuTheme;
 import app.ui.pet.TranslucentWindowPainter;
 import app.ui.quick.PetSpeechBubbleWindow;
+import app.ui.account.PetAccountMenus;
+import app.billing.BalanceService;
+import app.billing.BalanceException;
 import app.ui.reminder.CourseScheduleWindow;
 import app.ui.reminder.TimedReminderWindow;
 import app.util.AvatarLoader;
@@ -175,6 +178,8 @@ public class PetWindow extends JFrame {
      * 它不负责聊天输入，只显示可露希尔自己的短台词。
      */
     private PetSpeechBubbleWindow speechBubbleWindow;
+    private final Supplier<BalanceService> accountConnections;
+    private PetAccountMenus accountMenus;
 
     /**
      * 后台工作提醒计时器。
@@ -262,19 +267,27 @@ public class PetWindow extends JFrame {
      * 构造方法：创建桌宠窗口。
      */
     public PetWindow() {
-        this(false, null);
+        this(false, null, null);
     }
 
     /** Creates the real window/model without starting services, audio or user reminders. */
     public static PetWindow startupSmokeWindow() {
-        return new PetWindow(true, null);
+        return new PetWindow(true, null, null);
     }
 
     public static PetWindow startupSmokeWindow(Supplier<WorkbenchWindow> workbenches) {
-        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches));
+        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches), null);
     }
 
-    private PetWindow(boolean startupSmoke, Supplier<WorkbenchWindow> workbenches) {
+    /** Offline menu fixture: the supplied connection is synthetic and never resolved from user settings. */
+    public static PetWindow startupSmokeWindow(Supplier<WorkbenchWindow> workbenches, BalanceService accounts) {
+        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches), java.util.Objects.requireNonNull(accounts));
+    }
+
+    private PetWindow(boolean startupSmoke, Supplier<WorkbenchWindow> workbenches, BalanceService accounts) {
+        accountConnections = accounts != null ? () -> accounts : startupSmoke
+                ? () -> () -> CompletableFuture.failedFuture(new BalanceException("离线预览不查询账户。"))
+                : BalanceService::fromEnvironment;
         UiFonts.applySwingDefaults();
         workbenchFactory = workbenches == null ? () -> new WorkbenchWindow(speechController, characterController) : workbenches;
 
@@ -1123,6 +1136,11 @@ public class PetWindow extends JFrame {
             restoreDesktopPet();
         });
         popupMenu.add(returnToDesktopItem);
+        accountMenus = new PetAccountMenus(this, accountConnections, () -> speechController, characterController,
+                text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)));
+        popupMenu.addSeparator();
+        popupMenu.add(accountMenus.managementItem());
+        popupMenu.add(accountMenus.queryMenu());
         popupMenu.addSeparator();
 
         JMenu characterActions = new JMenu("动作");
@@ -1377,6 +1395,7 @@ public class PetWindow extends JFrame {
 
     private void exitApplication() {
         disposing = true;
+        if (accountMenus != null) accountMenus.close();
         releaseWorkbenchFrames.run();
         closeRoaming();
         cancelInteractionBubble();
@@ -1432,6 +1451,7 @@ public class PetWindow extends JFrame {
     @Override
     public void dispose() {
         disposing = true;
+        if (accountMenus != null) accountMenus.close();
         releaseWorkbenchFrames.run();
         closeRoaming();
         if (idleSleepTimer != null) idleSleepTimer.stop();

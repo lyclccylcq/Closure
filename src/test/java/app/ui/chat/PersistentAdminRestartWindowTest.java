@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PersistentAdminRestartWindowTest {
     @TempDir Path directory;
 
-    @Test void savedKeyIsUsedByACompletelyNewWorkbenchProcessWithoutReentry() throws Exception {
+    @Test void savedKeyIsUsedByACompletelyNewAccountManagementProcessWithoutReentry() throws Exception {
         String namespace = "com.closure.tests.restart." + UUID.randomUUID().toString().replace("-", "");
         Path evidence = Path.of(System.getProperty("closure.adminRestartEvidence", directory.toString()));
         Files.createDirectories(evidence);
@@ -44,7 +44,7 @@ class PersistentAdminRestartWindowTest {
                 assertEquals(0, process.exitValue(), output);
                 assertTrue(output.contains("CLOSURE_ADMIN_RESTART_CHILD_PASS mode=" + mode), output);
             }
-            System.out.println("CLOSURE_ADMIN_RESTART_NATIVE_PASS independentJvms=2 realKeychain=true realWorkbench=true localHttp=true savedState=true noReentry=true clear=true noModelCalls=true");
+            System.out.println("CLOSURE_ADMIN_RESTART_NATIVE_PASS independentJvms=2 realKeychain=true independentAccountManagement=true localHttp=true savedState=true noReentry=true clear=true noModelCalls=true");
         } finally { OpenAiFundsFixture.clearSyntheticKeychain(namespace); }
     }
 }

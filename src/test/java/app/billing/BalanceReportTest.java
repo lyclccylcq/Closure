@@ -15,6 +15,18 @@ class BalanceReportTest {
                 new BalanceReport.Line("本月输入", new BigDecimal("123456789"), "tokens", false, BalanceReport.Kind.USAGE)),
                 "整段统计说明不应朗读", NOW);
     }
+    @Test void menuQueriesSeparateDailyCostsFromEstimatedFunding() {
+        var report = daily("1.2345").withFunding(new BalanceReport.Funding(new BigDecimal("12.345"), NOW));
+        assertTrue(report.costSpeechText().contains("1.2美元")); assertFalse(report.costSpeechText().contains("12.3"));
+        assertTrue(report.balanceSpeechText().contains("12.3美元")); assertTrue(report.balanceSpeechText().contains("估算"));
+        assertFalse(report.balanceSpeechText().contains("1.2美元")); assertFalse(report.balanceSpeechText().contains("今天"));
+        assertTrue(daily("1").balanceSpeechText().contains("还没同步"));
+        var low = daily("1").withFunding(new BalanceReport.Funding(new BigDecimal("4.99"), NOW));
+        assertTrue(low.balanceSpeechText().contains("5.0美元")); assertTrue(low.balanceSpeechText().contains("不到五美元") || low.balanceSpeechText().contains("不足五美元"));
+        var provider = new BalanceReport("Local", List.of(new BalanceReport.Line("账户", new BigDecimal("9"), "USD", false)), "", NOW);
+        assertTrue(provider.balanceSpeechText().contains("9.0美元")); assertTrue(provider.costSpeechText().contains("没有今日消耗"));
+    }
+
     @Test void dailyReportRoundsOnlyPresentationAndReplayKeepsItsShortWording() {
         BalanceReport report = daily("1.2345678901234567890123456789");
         assertTrue(report.speechText().contains("1.2美元")); assertTrue(report.summaryText().contains("1.2 USD"));
