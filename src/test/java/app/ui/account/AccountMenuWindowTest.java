@@ -85,13 +85,14 @@ class AccountMenuWindowTest {
             clickModel(workbench);clickModel(workbench);
             await(()->service.queries.get()==before+1);
             edt(()->{assertFalse(named(settings,"account-overview",JButton.class).isEnabled());return null;});
+            fx(()->{var model=((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");assertEquals(javafx.scene.Cursor.HAND,model.getCursor());assertTrue(model.getAccessibleText().contains("正在查询"));return null;});
             overviewGate.complete(service.report());
             String overview=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(overview);assertTrue(overview.contains("0.1美元"));assertTrue(overview.contains("8.9美元"));
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("8.9美元")));
             fx(()->{var root=((JFXPanel)workbench.getContentPane()).getScene().getRoot();
                 assertNull(root.lookup("#workbench-account-title"));assertNull(root.lookup("#workbench-account-summary"));
                 assertTrue(root.lookup("#workbench-pet-bubble").isVisible());return null;});
-            await(()->fx(()->((javafx.scene.image.ImageView)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot")).getCursor()==javafx.scene.Cursor.HAND));
+            await(()->fx(()->!((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot").getAccessibleText().contains("正在查询")));
             service.responses.add(CompletableFuture.failedFuture(new app.billing.BalanceException("missing",app.billing.BalanceException.Action.CONFIGURE_OPENAI_ADMIN)));
             clickModel(workbench);
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("设置／管理")));
@@ -105,12 +106,12 @@ class AccountMenuWindowTest {
             AccountManagerWindow reopened=edt(AccountMenuWindowTest::settings);assertNotSame(settings,reopened);
             await(()->edt(()->named(reopened,"account-status",JLabel.class).getText().contains("已保存")));
             edt(()->{assertEquals(0,named(reopened,"account-admin-key",JPasswordField.class).getPassword().length);return null;});
-            await(()->fx(()->((javafx.scene.image.ImageView)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot")).getCursor()==javafx.scene.Cursor.HAND));
+            await(()->fx(()->!((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot").getAccessibleText().contains("正在查询")));
             fx(()->{var model=((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");
                 model.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",javafx.scene.input.KeyCode.ENTER,false,false,false,false));return null;});
             await(()->service.queries.get()==baseline+2);
             edt(()->{workbench.setVisible(false);return null;});assertEquals(0,service.closes.get());
-            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true desktopMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true textAndSpeech=true keyboardQuery=true duplicateClickGuard=true noModelContextMenu=true settings=true settingsSaveClear=true settingsNoPrefill=true settingsSync=true canceledQueryReopens=true actionableErrors=true");
+            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true desktopMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true textAndSpeech=true keyboardQuery=true duplicateClickGuard=true noModelContextMenu=true settings=true normalCursorWhilePending=true settingsSaveClear=true settingsNoPrefill=true settingsSync=true canceledQueryReopens=true actionableErrors=true");
         }finally{edt(()->{pet.dispose();return null;});speech.close();}
         assertEquals(1,service.closes.get());
     }

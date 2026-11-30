@@ -15,7 +15,6 @@ public final class PetAccountMenus implements AutoCloseable {
     private final Supplier<ChatSpeechController> speech;
     private final CharacterActivityListener activity;
     private final Consumer<String> bubble, errorBubble;
-    private final Runnable afterSpeech;
     private final java.util.List<AbstractButton> queryItems = new java.util.ArrayList<>();
     private final java.util.List<AbstractButton> workbenchButtons = new java.util.ArrayList<>();
     private AccountManagerWindow workbenchSettings;
@@ -32,18 +31,13 @@ public final class PetAccountMenus implements AutoCloseable {
 
     public PetAccountMenus(JFrame owner, Supplier<BalanceService> connections, Supplier<ChatSpeechController> speech,
                            CharacterActivityListener activity, Consumer<String> bubble) {
-        this(owner, connections, speech, activity, bubble, () -> {});
+        this(owner, connections, speech, activity, bubble, bubble);
     }
     public PetAccountMenus(JFrame owner, Supplier<BalanceService> connections, Supplier<ChatSpeechController> speech,
-                           CharacterActivityListener activity, Consumer<String> bubble, Runnable afterSpeech) {
-        this(owner, connections, speech, activity, bubble, afterSpeech, bubble);
-    }
-    public PetAccountMenus(JFrame owner, Supplier<BalanceService> connections, Supplier<ChatSpeechController> speech,
-                           CharacterActivityListener activity, Consumer<String> bubble, Runnable afterSpeech,
-                           Consumer<String> errorBubble) {
+                           CharacterActivityListener activity, Consumer<String> bubble, Consumer<String> errorBubble) {
         this.owner = owner; this.connections = connections; this.speech = speech; this.activity = activity; this.bubble = bubble;
         this.errorBubble = errorBubble;
-        this.afterSpeech = afterSpeech; queryItems.addAll(java.util.List.of(costs, balance, sync));
+        queryItems.addAll(java.util.List.of(costs, balance, sync));
         management.setName("account-management"); queries.setName("account-queries");
         costs.setName("account-costs"); balance.setName("account-balance"); sync.setName("account-sync");
         queries.add(costs); queries.add(balance); queries.addSeparator(); queries.add(sync);
@@ -59,7 +53,7 @@ public final class PetAccountMenus implements AutoCloseable {
             controller = new AccountQueries(connection, speech, activity, bubble, busy -> {
                 this.busy = busy;
                 for (AbstractButton item : queryItems) item.setEnabled(!busy);
-            }, afterSpeech, errorBubble);
+            }, errorBubble);
         }
         return controller;
     }

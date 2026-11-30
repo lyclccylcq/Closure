@@ -22,7 +22,9 @@ class AccountManagerWindowTest {
             });
             await(()->edt(()->named(window,"account-status",JLabel.class).getText().contains("已保存")));
             stale.complete(AdminKeyState.MISSING);edt(()->null);
-            edt(()->{ assertTrue(named(window,"account-status",JLabel.class).getText().contains("已保存"));snapshot(window,"account-management-saved");return null; });
+            edt(()->{ assertTrue(named(window,"account-status",JLabel.class).getText().contains("已保存"));
+                assertEquals(AdminKeyState.SAVED,named(window,"account-admin-key",JPasswordField.class).getClientProperty("closure.adminKeyState"));
+                assertTrue(named(window,"account-admin-key",JPasswordField.class).getAccessibleContext().getAccessibleDescription().contains("留空不更改"));snapshot(window,"account-management-saved");return null; });
             assertEquals(0,service.queries.get());assertEquals(1,service.saves.get());
         } finally { edt(()->{window.dispose();return null;}); }
         assertEquals(0,service.closes.get(),"Closing settings must not close the pet's shared connection");
@@ -31,6 +33,7 @@ class AccountManagerWindowTest {
             await(()->edt(()->named(reopened,"account-status",JLabel.class).getText().contains("已保存")));
             edt(()->{assertEquals(0,named(reopened,"account-admin-key",JPasswordField.class).getPassword().length);named(reopened,"account-admin-clear",JButton.class).doClick();return null;});
             await(()->edt(()->named(reopened,"account-status",JLabel.class).getText().contains("尚未配置")));assertNull(service.key);assertEquals(0,service.queries.get());
+            edt(()->{assertEquals(AdminKeyState.MISSING,named(reopened,"account-admin-key",JPasswordField.class).getClientProperty("closure.adminKeyState"));return null;});
         } finally {edt(()->{reopened.dispose();return null;});}
         service.saveGate=CompletableFuture.failedFuture(new IllegalStateException("synthetic failure"));
         var failed=edt(()->{var dialog=new AccountManagerWindow(null,service,()->{});dialog.setVisible(true);return dialog;});

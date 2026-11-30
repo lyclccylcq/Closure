@@ -1139,7 +1139,6 @@ public class PetWindow extends JFrame {
         popupMenu.add(returnToDesktopItem);
         accountMenus = new PetAccountMenus(this, accountConnections, () -> speechController, characterController,
                 text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)),
-                () -> { if (!disposing && workbenchDocked && workbenchWindow != null) workbenchWindow.accountFeedback(); },
                 text -> showSpeechBubble(text, javafx.util.Duration.seconds(12)));
         popupMenu.addSeparator();
         popupMenu.add(accountMenus.managementItem());

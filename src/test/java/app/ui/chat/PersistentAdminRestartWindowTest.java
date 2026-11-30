@@ -18,6 +18,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class PersistentAdminRestartWindowTest {
     @TempDir Path directory;
 
+    private static String absolutePaths(String value) {
+        return java.util.Arrays.stream(value.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator),-1))
+                .map(entry->Path.of(entry).toAbsolutePath().normalize().toString()).collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
+    }
+
     @Test void savedKeyIsUsedByACompletelyNewAccountManagementProcessWithoutReentry() throws Exception {
         String namespace = "com.closure.tests.restart." + UUID.randomUUID().toString().replace("-", "");
         Path evidence = Path.of(System.getProperty("closure.adminRestartEvidence", directory.toString()));
@@ -29,11 +34,12 @@ class PersistentAdminRestartWindowTest {
                 assertNotNull(modules, "Run the native fixture using this project's modular Maven test setup");
                 String tests = Path.of(PersistentAdminRestartProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
                 var command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                        "-Djava.awt.headless=false", "--module-path", modules, "--add-modules", "ALL-MODULE-PATH,jdk.httpserver",
+                        "-Djava.awt.headless=false", "--module-path", absolutePaths(modules), "--add-modules", "ALL-MODULE-PATH,jdk.httpserver",
                         "--patch-module", "com.example.closure=" + tests, "--add-reads", "com.example.closure=ALL-UNNAMED",
-                        "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                        "-cp", absolutePaths(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"))),
                         "-m", "com.example.closure/" + PersistentAdminRestartProbe.class.getName(), mode, namespace, evidence.toString());
-                var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+                Path working = Files.createDirectories(directory.resolve("release-"+mode));
+                var builder = new ProcessBuilder(command).directory(working.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
                 builder.environment().entrySet().removeIf(entry -> entry.getKey().matches("(?i).*(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL).*" )
                         || (entry.getKey().matches("(?i)^(CLOSURE_|OPENAI_|ANTHROPIC_|FISH_).*" )
                         && !entry.getKey().equals("CLOSURE_PET_ASSETS_DIRECTORY")));
@@ -44,7 +50,7 @@ class PersistentAdminRestartWindowTest {
                 assertEquals(0, process.exitValue(), output);
                 assertTrue(output.contains("CLOSURE_ADMIN_RESTART_CHILD_PASS mode=" + mode), output);
             }
-            System.out.println("CLOSURE_ADMIN_RESTART_NATIVE_PASS independentJvms=2 realKeychain=true independentAccountManagement=true localHttp=true savedState=true noReentry=true clear=true noModelCalls=true");
+            System.out.println("CLOSURE_ADMIN_RESTART_NATIVE_PASS independentJvms=2 differentWorkingDirectories=true realKeychain=true independentAccountManagement=true localHttp=true savedState=true noReentry=true clear=true noModelCalls=true");
         } finally { OpenAiFundsFixture.clearSyntheticKeychain(namespace); }
     }
 }

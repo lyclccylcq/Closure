@@ -31,21 +31,11 @@
         "path": "src/icons/refresh-trim.png",
         "sha": "4e6080710bd57ebec165303c0c7ae97217ef9ff9",
         "size": 3064
-      }
-    ]
-  },
-  "dsh-closure-pet": {
-    "commit": "e1008aae230eeb65917593dae7de602d4c8e6204",
-    "files": [
-      {
-        "path": "assets/audio/click.ogg",
-        "sha": "495ab6334323ad6eba8917ee954d94e798ff9a23",
-        "size": 7554
       },
       {
-        "path": "assets/audio/coin.ogg",
-        "sha": "282c039765c3804b2fcacb23e6895fb0954f5742",
-        "size": 4831
+        "path": "src/icons/perm-full.png",
+        "sha": "fe9a2ec4de6db450a95e35f905dc31d0d6672272",
+        "size": 1518
       }
     ]
   }

@@ -13,6 +13,14 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_saved_admin_state_checks_cover_storage_and_restart_without_all_billing(self):
+        scope=checks.select(["src/main/java/app/billing/RuntimeBalanceService.java"])
+        self.assertEqual(scope["groups"],["admin-state"])
+        self.assertIn("app.billing.PersistentAdminServiceTest",scope["java"])
+        self.assertIn("PersistentAdminRestartWindowTest",scope["native"])
+        self.assertNotIn("app.billing.ApiBalanceClientTest",scope["java"])
+        self.assertNotIn("NewModelWindowTest",scope["native"])
+
     def test_settings_presentation_only_selects_its_ui_and_owned_query_contracts(self):
         scope=checks.select(["src/main/java/app/ui/account/AccountManagerWindow.java","src/main/java/app/ui/account/BalanceSyncWindow.java"])
         self.assertEqual(scope["groups"],["account-settings"])
