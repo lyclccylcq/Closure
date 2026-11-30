@@ -13,6 +13,20 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_workbench_styles_keep_ui_coverage_without_asset_or_backend_units(self):
+        scope=checks.select(["src/main/resources/ui/workbench.css"])
+        self.assertEqual(scope["java"],[])
+        self.assertEqual(scope["python"],[])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+        self.assertIn("WorkbenchArtWindowTest",scope["native"])
+        self.assertIn("WorkbenchWindowTest",scope["native"])
+        self.assertIn("PetWorkbenchDockTest",scope["native"])
+        self.assertIn("ChatTypographyLayoutTest",scope["native"])
+        self.assertNotIn("MacOsKeychainNativeTest",scope["native"])
+        self.assertNotIn("AccountMenuWindowTest",scope["native"])
+        self.assertNotIn("StartupGreetingWindowTest",scope["native"])
+
     def test_saved_admin_state_checks_cover_storage_and_restart_without_all_billing(self):
         scope=checks.select(["src/main/java/app/billing/RuntimeBalanceService.java"])
         self.assertEqual(scope["groups"],["admin-state"])
