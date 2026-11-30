@@ -213,20 +213,17 @@ class PetWorkbenchDockTest {
             });
             CompletableFuture<Void> reportSpeech = audio.poll(4, TimeUnit.SECONDS); assertNotNull(reportSpeech);
             assertEquals(1, accountQueries.get()); reportSpeech.complete(null);
-            fx(() -> { assertNull(view().lookup("#workbench-account-summary")); assertNull(view().lookup("#workbench-account-title")); assertFalse(view().lookup("#workbench-pet-bubble").isVisible()); return null; });
+            fx(() -> { assertNull(view().lookup("#workbench-account-summary")); assertNull(view().lookup("#workbench-account-title")); assertTrue(view().lookup("#workbench-pet-bubble").isVisible()); return null; });
             fx(() -> {
                 var point = mascot().localToScreen(80, 100);
                 mascot().fireEvent(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 80, 100,
                         point.getX(), point.getY(), false, new PickResult(mascot(), 80, 100)));
                 return null;
             });
-            await(() -> swing(() -> ((JPopupMenu) field(owner, "workbenchAccountMenu")).isShowing()));
+            fx(() -> { assertNull(mascot().getOnContextMenuRequested()); return null; });
             swing(() -> {
-                JPopupMenu menu = (JPopupMenu) field(owner, "workbenchAccountMenu");
-                assertNotNull(item(menu, "查询消耗与余额"));
-                for (var entry : menu.getComponents()) if (entry instanceof JMenuItem action)
-                    assertFalse(action.getText().matches(".*(动作|通讯|下线|提醒|桌面).*"));
-                menu.setVisible(false);
+                assertEquals(0,MenuSelectionManager.defaultManager().getSelectedPath().length);
+                assertEquals(1,accountQueries.get());
                 workbench.dispatchEvent(new WindowEvent(workbench, WindowEvent.WINDOW_CLOSING)); return null;
             });
             await(() -> owner.isVisible() && !workbench.isVisible());
@@ -263,7 +260,7 @@ class PetWorkbenchDockTest {
             assertFalse(owner.isVisible()); assertFalse(owner.isDisplayable());
             assertTrue(player.awaitClosed(2000));
             System.out.println("CLOSURE_PET_DOCK_NATIVE_PASS synthetic=" + player.model().synthetic()
-                    + " oneRenderer=true corner=true reservedColumn=true alignedConversation=true longWrap=true panels=true controlsClear=true speech=true click=true menu=true sessions=true restore=true failureRecovery=true shutdown=true minimize=" + minimized + " bufferedPaints="
+                    + " oneRenderer=true corner=true reservedColumn=true alignedConversation=true longWrap=true panels=true controlsClear=true speech=true click=true noContextMenu=true sessions=true restore=true failureRecovery=true shutdown=true minimize=" + minimized + " bufferedPaints="
                     + ((long) field(owner, "bufferedPaintCount") - paints));
         } finally {
             if (pet != null) { PetWindow owner = pet; swing(() -> { owner.dispose(); return null; }); }

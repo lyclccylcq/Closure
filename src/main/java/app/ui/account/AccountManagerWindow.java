@@ -20,7 +20,12 @@ public final class AccountManagerWindow extends AccountDialog {
     private boolean closed, saving;
 
     public AccountManagerWindow(Component near, BalanceService balances, Runnable beforeChange) {
-        super("Closure · 账户管理"); AccountQueries.requireEdt();
+        this(near, balances, beforeChange, null);
+    }
+    AccountManagerWindow(Component near, BalanceService balances, Runnable beforeChange,
+                         java.util.function.Consumer<AccountManagerWindow> tools) {
+        super(tools == null ? "Closure · 账户管理" : "Closure · 设置／管理"); AccountQueries.requireEdt();
+        if (tools != null) setName("workbench-settings-window");
         this.balances = balances; this.beforeChange = beforeChange;
         addRow(label("OpenAI Admin API key")); field(input, "account-admin-key"); addRow(input);
         addRow(label(balances.persistsOpenAiAdminKey() ? "保存到 macOS 钥匙串，之后查询时自动读取。" : "当前系统仅在本次运行中使用。"));
@@ -34,6 +39,7 @@ public final class AccountManagerWindow extends AccountDialog {
         refresh.addActionListener(event -> refreshState());
         save.addActionListener(event -> change(false)); clear.addActionListener(event -> change(true));
         input.addActionListener(event -> change(false));
+        if (tools != null) tools.accept(this);
         updateSave(); finishLayout(near); refreshState();
     }
     private void updateSave() {

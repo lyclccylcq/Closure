@@ -25,7 +25,6 @@ import java.awt.image.BufferedImage;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.function.BiConsumer;
 
 final class WorkbenchView extends BorderPane {
     private final Supplier<ChatService> services;
@@ -39,6 +38,7 @@ final class WorkbenchView extends BorderPane {
     private final ToggleButton showFiles = new ToggleButton("项目文件", WorkbenchTheme.icon(WorkbenchTheme.DIRECTORY));
     private double projectWidth = 306;
     private WorkbenchPetDock petDock;
+    private Runnable openSettings = () -> {};
     private final WorkbenchFeedback feedback = new WorkbenchFeedback();
 
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
@@ -122,8 +122,13 @@ final class WorkbenchView extends BorderPane {
             if (selected != null) selected.chat.setSpeechActive(visible);
         });
 
+        Button settings = new Button("设置／管理", WorkbenchTheme.glyph("settings"));
+        settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
+        settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
+        settings.setTooltip(new Tooltip("API 管理、余额同步与查询"));
+        settings.setOnAction(event -> { feedback.click(); openSettings.run(); });
         VBox navigation = new VBox(10, identity, add, WorkbenchTheme.heading("项目"), folder,
-                WorkbenchTheme.heading("会话"), sessions);
+                WorkbenchTheme.heading("会话"), sessions, settings);
         navigation.setId("workbench-navigation");
         navigation.setPrefWidth(222);
         navigation.setMinWidth(0);
@@ -192,9 +197,11 @@ final class WorkbenchView extends BorderPane {
         project.openProject(directory);
     }
 
-    void showPetFrame(BufferedImage image, Runnable interact, BiConsumer<Integer, Integer> menu) {
+    void setSettingsAction(Runnable action) { openSettings = Objects.requireNonNull(action); }
+
+    void showPetFrame(BufferedImage image, Runnable interact) {
         if (petDock == null) {
-            petDock = new WorkbenchPetDock(interact, menu);
+            petDock = new WorkbenchPetDock(interact);
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setCompanion(petDock);
         }

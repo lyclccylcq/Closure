@@ -4,10 +4,11 @@ import app.billing.BalanceService;
 import app.character.CharacterActivityListener;
 import app.service.ChatSpeechController;
 import javax.swing.*;
+import java.awt.Component;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Independent, lazily created account tools shared by desktop and docked pet context menus. */
+/** Shared account controller with desktop menus and independent workbench settings. */
 public final class PetAccountMenus implements AutoCloseable {
     private final JFrame owner;
     private final Supplier<BalanceService> connections;
@@ -15,8 +16,10 @@ public final class PetAccountMenus implements AutoCloseable {
     private final CharacterActivityListener activity;
     private final Consumer<String> bubble, errorBubble;
     private final Runnable afterSpeech;
-    private final java.util.List<JMenuItem> queryItems = new java.util.ArrayList<>();
-    private JPopupMenu workbenchPopup;
+    private final java.util.List<AbstractButton> queryItems = new java.util.ArrayList<>();
+    private final java.util.List<AbstractButton> workbenchButtons = new java.util.ArrayList<>();
+    private AccountManagerWindow workbenchSettings;
+    private boolean workbenchFunds;
     private boolean busy;
     private final JMenuItem management = new JMenuItem("账户管理…");
     private final JMenu queries = new JMenu("账户查询");
@@ -55,7 +58,7 @@ public final class PetAccountMenus implements AutoCloseable {
             connection = connections.get();
             controller = new AccountQueries(connection, speech, activity, bubble, busy -> {
                 this.busy = busy;
-                for (JMenuItem item : queryItems) item.setEnabled(!busy);
+                for (AbstractButton item : queryItems) item.setEnabled(!busy);
             }, afterSpeech, errorBubble);
         }
         return controller;
@@ -64,24 +67,36 @@ public final class PetAccountMenus implements AutoCloseable {
     public void cancel(java.util.concurrent.CompletableFuture<app.billing.BalanceReport> request) {
         if (controller != null && request != null) controller.cancel(request);
     }
-    public JPopupMenu workbenchPopup(Consumer<Supplier<java.util.concurrent.CompletableFuture<app.billing.BalanceReport>>> query) {
-        if (workbenchPopup == null) {
-            workbenchPopup = new JPopupMenu(); workbenchPopup.setName("workbench-account-popup");
-            JMenuItem overview = new JMenuItem("查询消耗与余额"); overview.setName("account-overview");
-            JMenuItem daily = new JMenuItem("今日消耗"); daily.setName("account-costs");
-            JMenuItem remaining = new JMenuItem("查询余额"); remaining.setName("account-balance");
-            JMenuItem calibrate = new JMenuItem("同步余额…"); calibrate.setName("account-sync");
-            JMenuItem manage = new JMenuItem("账户管理…"); manage.setName("account-management");
-            overview.addActionListener(event -> query.accept(this::overview)); daily.addActionListener(event -> query.accept(controller()::costs));
-            remaining.addActionListener(event -> query.accept(controller()::balance)); calibrate.addActionListener(event -> openSync());
-            manage.addActionListener(event -> openManager());
-            queryItems.addAll(java.util.List.of(overview, daily, remaining, calibrate));
-            for (JMenuItem item : queryItems) item.setEnabled(!busy);
-            workbenchPopup.add(overview); workbenchPopup.add(daily); workbenchPopup.add(remaining);
-            workbenchPopup.addSeparator(); workbenchPopup.add(calibrate); workbenchPopup.add(manage);
-            app.ui.pet.PetMenuTheme.apply(workbenchPopup);
+    public void openWorkbenchSettings(Component near,
+            Consumer<Supplier<java.util.concurrent.CompletableFuture<app.billing.BalanceReport>>> query) {
+        AccountQueries.requireEdt(); controller();
+        if (workbenchSettings == null || !workbenchSettings.isDisplayable()) {
+            closeWorkbenchSettings();
+            workbenchSettings = new AccountManagerWindow(near, connection, controller::cancel, window -> {
+                window.addRow(window.label("查询与余额同步"));
+                JButton overview = window.button("汇报消耗与余额", "account-overview");
+                JButton daily = window.button("今日消耗", "account-costs");
+                JButton remaining = window.button("查询余额", "account-balance");
+                JButton calibrate = window.button("同步余额…", "account-sync");
+                overview.addActionListener(event -> query.accept(this::overview));
+                daily.addActionListener(event -> query.accept(controller()::costs));
+                remaining.addActionListener(event -> query.accept(controller()::balance));
+                calibrate.addActionListener(event -> openSync(workbenchSettings, true));
+                workbenchButtons.addAll(java.util.List.of(overview, daily, remaining, calibrate));
+                queryItems.addAll(workbenchButtons);
+                for (AbstractButton item : workbenchButtons) item.setEnabled(!busy);
+                window.addRow(window.actions(overview));
+                window.addRow(window.actions(daily, remaining, calibrate));
+            });
         }
-        return workbenchPopup;
+        workbenchSettings.setVisible(true); workbenchSettings.toFront();
+    }
+    public void closeWorkbenchSettings() {
+        AccountQueries.requireEdt();
+        queryItems.removeAll(workbenchButtons); workbenchButtons.clear();
+        if (workbenchSettings != null) { workbenchSettings.dispose(); workbenchSettings = null; }
+        if (workbenchFunds && funds != null) { funds.dispose(); funds = null; }
+        workbenchFunds = false;
     }
 
     private void openManager() {
@@ -89,13 +104,15 @@ public final class PetAccountMenus implements AutoCloseable {
         if (manager == null || !manager.isDisplayable()) manager = new AccountManagerWindow(owner, connection, controller::cancel);
         manager.setVisible(true); manager.toFront();
     }
-    private void openSync() {
-        if (funds == null || !funds.isDisplayable()) funds = new BalanceSyncWindow(owner, controller());
+    private void openSync() { openSync(owner, false); }
+    private void openSync(Component near, boolean fromWorkbench) {
+        if (funds == null || !funds.isDisplayable()) funds = new BalanceSyncWindow(near, controller());
+        workbenchFunds = fromWorkbench;
         funds.setVisible(true); funds.toFront();
     }
     @Override public void close() {
         AccountQueries.requireEdt(); if (closed) return; closed = true;
-        if (workbenchPopup != null) workbenchPopup.setVisible(false);
+        closeWorkbenchSettings();
         if (manager != null) manager.dispose(); if (funds != null) funds.dispose();
         if (controller != null) controller.close();
     }

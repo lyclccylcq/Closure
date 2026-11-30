@@ -44,7 +44,7 @@ public final class BalanceSyncWindow extends AccountDialog {
         pending.whenComplete((report, error) -> SwingUtilities.invokeLater(() -> {
             if (closed) return;
             pending = null; input.setEnabled(true);
-            if (error == null) { input.setText(""); status.setText("余额已同步，可从右键菜单查询。"); }
+            if (error == null) { input.setText(""); status.setText("余额已同步，可再次查询或点击可露汇报。"); }
             else status.setText(AccountQueries.message(AccountQueries.unwrap(error)));
             updateButton();
         }));
