@@ -94,14 +94,24 @@ class PersistentAdminServiceTest {
         assertTimeout(Duration.ofMillis(300), () -> { assertTrue(query.cancel(true)); service.close(); });
         release.countDown(); assertTrue(query.isCancelled()); assertTrue(used.isEmpty());
     }
-    @Test void nonOfficialConnectionsNeverReadSavedAdminCredentials() {
+    @Test void nonOfficialQueriesNeverReadSavedPasswordsButSettingsCanShowSavedState() {
         var store = new Store(); store.value = "saved-admin-key";
         var service = new RuntimeBalanceService(() -> new AiModelConfig(URI.create("https://proxy.example/v1/chat/completions"),
                 "ordinary-chat-key", "fixture", Duration.ofSeconds(1), Duration.ofSeconds(1)), () -> "environment-admin-key",
                 key -> { throw new AssertionError(); }, config -> () -> CompletableFuture.completedFuture(report()), new OpenAiBalanceStore(null), store);
-        service.query().join(); assertEquals(AdminKeyState.UNKNOWN, service.openAiAdminKeyStateAsync().join());
-        assertEquals(0, store.reads.get()); assertEquals(0, store.probes.get()); service.close();
+        service.query().join(); assertEquals(AdminKeyState.SAVED, service.openAiAdminKeyStateAsync().join());
+        assertEquals(0, store.reads.get()); assertEquals(1, store.probes.get()); service.close();
     }
+    @Test void savedStateDoesNotLoadOrDependOnChatConfiguration() {
+        var store=new Store();store.value="synthetic-saved-admin";
+        var service=new RuntimeBalanceService(()->{throw new AssertionError("Saved state must not load chat configuration");},()->null,
+                key->{throw new AssertionError();},config->{throw new AssertionError();},new OpenAiBalanceStore(null),store);
+        try {
+            assertEquals(AdminKeyState.SAVED,service.openAiAdminKeyStateAsync().join());
+            assertEquals(0,store.reads.get());assertEquals(1,store.probes.get());
+        }finally{service.close();}
+    }
+
     @Test void stateDistinguishesSavedEnvironmentAndMissingWithoutReadingPasswords() {
         var store = new Store(); var service = service(store, new OpenAiBalanceStore(null), new CopyOnWriteArrayList<>());
         assertEquals(AdminKeyState.SESSION, service.openAiAdminKeyStateAsync().join());

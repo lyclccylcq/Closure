@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0053",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Remove UI effects and improve account query and saved-key feedback",
+  "objective": "Remove UI sound effects/toggle, keep a normal clickable cursor while account queries run and bound their duration, clarify independently persisted Admin-key state, and use the supplied bat art on Settings.",
+  "architecture": [
+    "Codex direct implementation in an isolated managed worktree. Preserve both original workspaces, current runtime and all real credentials; no Claude.",
+    "Read-only production metadata probes (without password output) confirmed the default Admin-key item exists in both search-list and login keychain. Do not read, rewrite, delete or migrate this real key. Pending user clarification distinguishes blank input from access/API errors.",
+    "Remove WorkbenchFeedback and all click/completion cue hooks and the sound toggle. Remove unused legacy UI effect playback; retain persona TTS and speech ownership. Importer becomes icons-only, no audio/plugin/font/voice reads.",
+    "WorkbenchPetDock uses HAND even while busy, retaining duplicate suppression and text progress. AccountQueries bounds each request at 15 seconds, cancels only that pending operation, releases thinking/busy state, rejects stale results and permits retry.",
+    "Admin saved-state probing must not depend on loading the current chat connection. Nonofficial account queries still never read/send the Admin password. Show a non-secret saved saved-state hint and clear saved/session/missing/access-error states; blank input never overwrites storage. Keep the existing Keychain namespace/storage unchanged and verify restart with random synthetic credentials only.",
+    "Settings uses the verified bat icon src/icons/perm-full.png from dsh-closure-skin e26d58d2042b88efdb2a66b93a8edb30a68a524a, Git blob fe9a2ec4de6db450a95e35f905dc31d0d6672272. New art remains a personal local import, with a vector fallback.",
+    "Run only exact affected contracts, query/key-state tests and native settings/docking/restart checks; no real account/model/TTS calls or unrelated regressions."
+  ],
+  "non_goals": [
+    "No real-key recovery/read/rotation, provider billing or funding calculation changes, model/voice assets or fonts, chat prompts, unrelated project changes. TTS remains enabled."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/art/README.md",
+    "docs/art/workbench-assets.json",
+    "scripts/import_workbench_assets.py",
+    "scripts/tests/test_workbench_assets.py",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/billing/RuntimeBalanceService.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/AccountQueries.java",
+    "src/main/java/app/ui/account/PetAccountMenus.java",
+    "src/main/java/app/ui/account/AccountManagerWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchFeedback.java",
+    "src/main/java/app/ui/chat/WorkbenchAssets.java",
+    "src/main/java/app/ui/chat/WorkbenchPetDock.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/java/app/ui/chat/SoundPlayer.java",
+    "src/test/java/app/billing/PersistentAdminServiceTest.java",
+    "src/test/java/app/ui/account/AccountQueriesTest.java",
+    "src/test/java/app/ui/account/AccountManagerWindowTest.java",
+    "src/test/java/app/ui/account/AccountMenuWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchFeedbackTest.java",
+    "src/test/java/app/ui/chat/WorkbenchAssetsTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/PersistentAdminRestartWindowTest.java",
+    "src/test/java/app/ui/chat/PersistentAdminRestartProbe.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "UI click/completion sounds and their toggle are removed; no UI AudioClip path remains; persona TTS remains functional.",
+      "verification": "Source/JAR audit, native no-toggle and shared speech checks; importer whitelist tests exclude all audio."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Clicking the dock never switches to WAIT; progress remains textual, requests cannot hang beyond the bounded query timer and stale replies cannot interfere with a retry or newer speech.",
+      "verification": "Gated native request/cursor checks; injected short-timeout unit proof including cancellation, busy/thinking release, retry and stale result rejection."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Existing saved Admin keys are visibly distinguishable from missing/session keys without prefill or reading passwords; saved state works independently of chat configuration and across process/working-directory restart.",
+      "verification": "Metadata-only production presence evidence; unit state tests with failing/nonofficial config; saved-saved-state hint native tests and separate synthetic-keychain JVMs. No real secret read or live API validation."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Settings shows the supplied bat icon, with pinned provenance/local checksums and a missing-resource fallback; existing layout and user bubbles remain.",
+      "verification": "Public blob validation/import tests, actual native image URL/screenshot and related layout/docking checks."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Bound related checks, complete review, exact PR/main CI, same-tree delivery and original desktop entry verification pass before delivery.",
+      "verification": "Scope/raw log hashes, review packet, merged build/runtime, exact source and preserved assets/metadata audit."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "A saved Keychain item proves persistence, not API validity or permission to retrieve it. Production secret values are never inspected.",
+    "Query timeout is a UI lifecycle bound; cancellation also propagates to the service future. Integration tests use synthetic keys/local HTTP only."
+  ],
+  "rollback": "Revert this task merge and, if desired, restore the prior local theme backup. Real stored keys, funding records and runtime configuration remain untouched.",
+  "review_budget": {
+    "max_diff_bytes": 190000
+  }
+}

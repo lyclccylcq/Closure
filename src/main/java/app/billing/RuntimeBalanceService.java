@@ -62,7 +62,6 @@ final class RuntimeBalanceService implements BalanceService {
     @Override public boolean persistsOpenAiAdminKey() { return keys.persistent(); }
     @Override public CompletableFuture<AdminKeyState> openAiAdminKeyStateAsync() {
         return credentialTask(() -> {
-            if (!officialOpenAi(connections.get().getEndpoint())) return AdminKeyState.UNKNOWN;
             synchronized (credentialLock) {
                 synchronized (this) { if (closed) throw new BalanceException("账户查询已关闭。"); }
                 boolean saved = keys.contains();

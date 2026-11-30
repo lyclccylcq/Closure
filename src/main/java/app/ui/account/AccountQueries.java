@@ -21,7 +21,9 @@ public final class AccountQueries implements AutoCloseable {
     private final Supplier<ChatSpeechController> speech;
     private final Consumer<String> bubble, errorBubble;
     private final Consumer<Boolean> busy;
-    private final Runnable afterSpeech;
+    private static final int QUERY_TIMEOUT_MILLIS = 15_000;
+    private final int timeoutMillis;
+    private javax.swing.Timer timeout;
     private enum Part { COSTS, BALANCE, OVERVIEW }
     private final ChatActivity activity;
     private ChatSpeechController speaker;
@@ -33,19 +35,20 @@ public final class AccountQueries implements AutoCloseable {
 
     public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
                           CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy) {
-        this(balances, speech, listener, bubble, busy, () -> {});
-    }
-    public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
-                          CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy, Runnable afterSpeech) {
-        this(balances, speech, listener, bubble, busy, afterSpeech, bubble);
+        this(balances, speech, listener, bubble, busy, bubble);
     }
     public AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
                           CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy,
-                          Runnable afterSpeech, Consumer<String> errorBubble) {
+                          Consumer<String> errorBubble) {
+        this(balances, speech, listener, bubble, busy, errorBubble, QUERY_TIMEOUT_MILLIS);
+    }
+    AccountQueries(BalanceService balances, Supplier<ChatSpeechController> speech,
+                   CharacterActivityListener listener, Consumer<String> bubble, Consumer<Boolean> busy,
+                   Consumer<String> errorBubble, int timeoutMillis) {
         this.balances = balances; this.speech = speech; this.bubble = bubble; this.busy = busy;
         this.errorBubble = java.util.Objects.requireNonNull(errorBubble);
-        this.afterSpeech = java.util.Objects.requireNonNull(afterSpeech);
-        activity = new ChatActivity(listener);
+        if (timeoutMillis < 1) throw new IllegalArgumentException("Query timeout must be positive");
+        this.timeoutMillis = timeoutMillis; activity = new ChatActivity(listener);
     }
     public CompletableFuture<BalanceReport> costs() { return request(Part.COSTS, null); }
     public CompletableFuture<BalanceReport> balance() { return request(Part.BALANCE, null); }
@@ -69,9 +72,11 @@ public final class AccountQueries implements AutoCloseable {
         try { pending = calibration == null ? balances.query() : balances.syncOpenAiBalance(calibration); }
         catch (RuntimeException error) { pending = CompletableFuture.failedFuture(error); }
         if (pending == null) pending = CompletableFuture.failedFuture(new BalanceException("账户查询没有返回结果。"));
+        timeout = new javax.swing.Timer(timeoutMillis, event -> expire(ticket, completed, speechVersion));
+        timeout.setRepeats(false); timeout.start();
         pending.whenComplete((report, error) -> SwingUtilities.invokeLater(() -> {
             if (closed || epoch != ticket) return;
-            pending = null; result = null;
+            stopTimeout(); pending = null; result = null;
             if (thinking != null) { thinking.close(); thinking = null; }
             busy.accept(false);
             if (error != null || report == null) {
@@ -86,12 +91,7 @@ public final class AccountQueries implements AutoCloseable {
                 if (session != null) {
                     SpeechEmotion emotion = report.emptyFunds() ? SpeechEmotion.SERIOUS
                             : report.lowFunds() ? SpeechEmotion.TEASING : SpeechEmotion.NEUTRAL;
-                    var spoken = session.speakIfUnchanged(new AssistantReply(text, text, emotion), speechVersion);
-                    long ownedVersion = speaker.speechRequestVersion();
-                    spoken.whenComplete((ignored, failure) -> SwingUtilities.invokeLater(() -> {
-                        if (failure == null && !closed && ticket == epoch && speaker.speechRequestVersion() == ownedVersion)
-                            afterSpeech.run();
-                    }));
+                    session.speakIfUnchanged(new AssistantReply(text, text, emotion), speechVersion);
                 }
             }
             completed.complete(report);
@@ -99,11 +99,23 @@ public final class AccountQueries implements AutoCloseable {
         return completed;
     }
 
+    private void stopTimeout() { if (timeout != null) { timeout.stop(); timeout = null; } }
+    private void expire(long ticket, CompletableFuture<BalanceReport> completed, long speechVersion) {
+        requireEdt(); if (closed || epoch != ticket || pending == null) return;
+        epoch++; stopTimeout();
+        CompletableFuture<BalanceReport> operation = pending; pending = null; result = null;
+        if (thinking != null) { thinking.close(); thinking = null; }
+        busy.accept(false);
+        var failure = new BalanceException("博士，这次查账等待太久了，稍后再点我试试吧。");
+        if (speaker == null || speaker.speechRequestVersion() == speechVersion) errorBubble.accept(failure.getMessage());
+        completed.completeExceptionally(failure); operation.cancel(true);
+    }
+
     public void cancel(CompletableFuture<BalanceReport> operation) {
         requireEdt(); if (operation == result) cancel();
     }
     public void cancel() {
-        requireEdt(); epoch++;
+        requireEdt(); epoch++; stopTimeout();
         CompletableFuture<?> operation = pending, reply = result; pending = null; result = null;
         if (operation != null) operation.cancel(true);
         if (reply != null) reply.cancel(true);

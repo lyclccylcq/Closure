@@ -26,13 +26,28 @@ final class WorkbenchTheme {
     static ImageView logo() { return icon(localImage("brand", "plus-pixel.png")); }
     static ImageView accountIcon(boolean busy) { return icon(localImage(busy ? "refresh" : "more", "plus-pixel.png")); }
 
+    static javafx.scene.Node settingsIcon() { return settingsIcon(LOCAL); }
+    static javafx.scene.Node settingsIcon(WorkbenchAssets assets) {
+        try {
+            var file = assets.path("settings-bat");
+            if (file.isPresent()) {
+                Image image = new Image(file.get().toUri().toString());
+                if (!image.isError()) { ImageView view = icon(image); view.setFitWidth(18); view.setFitHeight(18); return view; }
+            }
+        } catch (RuntimeException unavailable) { }
+        SVGPath bat = new SVGPath();
+        bat.setContent("M1 4 L4 5 L6 3 L7 6 H9 L10 3 L12 5 L15 4 L14 10 L11 9 L8 14 L5 9 L2 10 Z");
+        bat.setFill(Color.web("#ccbaff"));
+        javafx.scene.layout.StackPane fallback = new javafx.scene.layout.StackPane(bat);
+        fallback.setMinSize(18,18); fallback.setPrefSize(18,18); fallback.setMaxSize(18,18);
+        return fallback;
+    }
+
     static javafx.scene.Node glyph(String kind) {
         SVGPath icon = new SVGPath();
         icon.setContent(switch (kind) {
             case "send" -> "M2 8 L8 2 L14 8 L12 10 L9 7 L9 15 L7 15 L7 7 L4 10 Z";
             case "stop" -> "M3 3 H13 V13 H3 Z";
-            case "settings" -> "M6 1 H10 L11 4 L14 5 V9 L11 11 L10 14 H6 L5 11 L2 10 V6 L5 4 Z M6 6 V10 H10 V6 Z";
-            case "sound" -> "M1 6 H4 L8 2 V14 L4 10 H1 Z M10 4 L12 3 Q17 8 12 13 L10 12 Q14 8 10 4 Z";
             default -> "M2 2 H14 V14 H2 Z M4 4 V12 H6 V4 Z M8 4 V12 H12 V4 Z";
         });
         icon.setFill(Color.web("#e6fdff")); icon.getStyleClass().add("workbench-glyph");

@@ -13,7 +13,7 @@ import java.util.Set;
 
 /** Only curated local UI data is read; plugin scripts, fonts and voice clips are never loaded. */
 final class WorkbenchAssets {
-    private static final Set<String> KEYS = Set.of("new-session", "folder-open", "folder-closed", "brand", "refresh", "more", "click", "coin");
+    private static final Set<String> KEYS = Set.of("new-session", "folder-open", "folder-closed", "brand", "refresh", "more", "settings-bat");
     private final Path root;
     private final Properties manifest = new Properties();
     private final Map<String, Optional<Path>> verified = new HashMap<>();
@@ -35,7 +35,7 @@ final class WorkbenchAssets {
     private Optional<Path> verify(String key) {
         String file = manifest.getProperty("asset." + key + ".file", "");
         String hash = manifest.getProperty("asset." + key + ".sha256", "");
-        String suffix = key.equals("click") || key.equals("coin") ? ".wav" : ".png";
+        String suffix = ".png";
         if (!file.equals(key + suffix) || !hash.matches("[0-9a-f]{64}")) return Optional.empty();
         try {
             Path asset = root.resolve(file).toRealPath();

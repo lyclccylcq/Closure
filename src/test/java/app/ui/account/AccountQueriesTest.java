@@ -26,42 +26,36 @@ class AccountQueriesTest {
             assertTrue(spoken.poll(3,TimeUnit.SECONDS).contains("采购费")); assertEquals(3,service.queries.get());
         } finally { edt(() -> { queries.close(); return null; }); speech.close(); }
     }
-    @Test void overviewQueriesOnceAndFeedbackWaitsForItsOwnedSpeechToFinish() throws Exception {
-        var service = new AccountFixtures(); var spoken = new LinkedBlockingQueue<String>();
-        var audio = new LinkedBlockingQueue<CompletableFuture<Void>>(); var speech = speech(spoken, audio);
-        var feedback = new AtomicInteger();
-        var queries = edt(() -> new AccountQueries(service, () -> speech, CharacterActivityListener.NONE,
-                value -> {}, value -> {}, feedback::incrementAndGet));
+    @Test void overviewFinishesTheQueryWithoutWaitingForItsSpeech() throws Exception {
+        var service=new AccountFixtures();var spoken=new LinkedBlockingQueue<String>();var audio=new LinkedBlockingQueue<CompletableFuture<Void>>();
+        var speech=speech(spoken,audio);var busy=new java.util.concurrent.atomic.AtomicBoolean();
+        var queries=edt(()->new AccountQueries(service,()->speech,CharacterActivityListener.NONE,value->{},busy::set));
         try {
-            edt(queries::overview).get(3, TimeUnit.SECONDS);
-            assertEquals(1, service.queries.get());
-            String text = spoken.poll(3, TimeUnit.SECONDS);
-            assertNotNull(text); assertTrue(text.contains("0.1美元")); assertTrue(text.contains("8.9美元"));
-            var playing = audio.poll(3, TimeUnit.SECONDS); assertNotNull(playing); assertEquals(0, feedback.get());
-            playing.complete(null); await(() -> feedback.get() == 1);
-            edt(queries::overview).get(3, TimeUnit.SECONDS);
-            var superseded = audio.poll(3, TimeUnit.SECONDS); assertNotNull(superseded);
-            speech.speakFullText("较新的对话。");
-            superseded.complete(null); edt(() -> null); assertEquals(1, feedback.get());
-            var foreground = audio.poll(3, TimeUnit.SECONDS); assertNotNull(foreground);
-            edt(() -> { queries.close(); return null; }); assertFalse(foreground.isCancelled());
-            foreground.complete(null); edt(() -> null); assertEquals(1, feedback.get());
-        } finally { edt(() -> { queries.close(); return null; }); speech.close(); }
-    }
-
-    @Test void closingTheAccountOwnerSuppressesTheCompletionCueOfItsPlayingReport() throws Exception {
-        var service=new AccountFixtures();var audio=new LinkedBlockingQueue<CompletableFuture<Void>>();
-        var speech=speech(new LinkedBlockingQueue<>(),audio);var cues=new AtomicInteger();
-        var queries=edt(()->new AccountQueries(service,()->speech,CharacterActivityListener.NONE,value->{},value->{},cues::incrementAndGet));
-        try {
-            edt(queries::overview).get(3,TimeUnit.SECONDS);var playing=audio.poll(3,TimeUnit.SECONDS);assertNotNull(playing);
-            edt(()->{queries.close();return null;});playing.complete(null);edt(()->null);assertEquals(0,cues.get());
+            edt(queries::overview).get(3,TimeUnit.SECONDS);assertEquals(1,service.queries.get());assertFalse(busy.get());
+            String text=spoken.poll(3,TimeUnit.SECONDS);assertNotNull(text);assertTrue(text.contains("0.1美元"));assertTrue(text.contains("8.9美元"));
+            var playing=audio.poll(3,TimeUnit.SECONDS);assertNotNull(playing);assertFalse(playing.isDone());
+            playing.complete(null);
         }finally{edt(()->{queries.close();return null;});speech.close();}
     }
 
-    @Test void errorsHaveAnIndependentPresentationRouteForVoiceOnlyWorkbenchReports() throws Exception {
+    @Test void aTimedOutQueryReleasesBusyAndThinkingAndCannotOverwriteARetry() throws Exception {
+        var service=new AccountFixtures();var canceled=new AtomicInteger();
+        var late=new CompletableFuture<BalanceReport>() { public boolean cancel(boolean interrupt) { canceled.incrementAndGet();return false; } };service.responses.add(late);
+        var messages=new ArrayList<String>();var busy=new java.util.concurrent.atomic.AtomicBoolean();var thinking=new AtomicInteger();
+        var activity=new CharacterActivityListener(){public Runnable thinkingStarted(){thinking.incrementAndGet();return thinking::decrementAndGet;}};
+        var queries=edt(()->new AccountQueries(service,()->null,activity,messages::add,busy::set,messages::add,50));
+        try {
+            var first=edt(queries::overview);
+            var error=assertThrows(ExecutionException.class,()->first.get(2,TimeUnit.SECONDS));
+            assertTrue(error.getCause().getMessage().contains("等待太久"));assertFalse(busy.get());assertEquals(0,thinking.get());assertEquals(1,canceled.get());
+            edt(queries::overview).get(2,TimeUnit.SECONDS);assertEquals(2,service.queries.get());
+            var current=List.copyOf(messages);late.complete(service.report());edt(()->null);assertEquals(current,messages);assertFalse(busy.get());
+        }finally{edt(()->{queries.close();return null;});}
+    }
+
+    @Test void errorsHaveAnIndependentPresentationRoute() throws Exception {
         var service=new AccountFixtures();var errors=new ArrayList<String>();var normal=new ArrayList<String>();
-        var queries=edt(()->new AccountQueries(service,()->null,CharacterActivityListener.NONE,normal::add,value->{},()->{},errors::add));
+        var queries=edt(()->new AccountQueries(service,()->null,CharacterActivityListener.NONE,normal::add,value->{},errors::add));
         try {
             edt(queries::overview).get(3,TimeUnit.SECONDS);assertTrue(errors.isEmpty());
             assertTrue(normal.getLast().contains("0.1美元"));assertTrue(normal.getLast().contains("8.9美元"));

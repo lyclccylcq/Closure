@@ -193,10 +193,6 @@ public final class WorkbenchWindow extends JFrame {
     public void setAccountBusy(boolean busy) {
         if (!disposed) Platform.runLater(() -> { if (view != null) view.setAccountBusy(busy); });
     }
-    public void accountFeedback() {
-        if (!disposed) Platform.runLater(() -> { if (view != null && windowVisible) view.accountFeedback(); });
-    }
-
     private void chooseProject(Consumer<Path> onSelected) {
         SwingUtilities.invokeLater(() -> {
             if (disposed || choosingProject || !isShowing()) return;

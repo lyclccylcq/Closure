@@ -39,7 +39,6 @@ final class WorkbenchView extends BorderPane {
     private double projectWidth = 306;
     private WorkbenchPetDock petDock;
     private Runnable openSettings = () -> {};
-    private final WorkbenchFeedback feedback = new WorkbenchFeedback();
 
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
                   ChatSpeechController speech) {
@@ -64,7 +63,7 @@ final class WorkbenchView extends BorderPane {
         add.setId("workbench-new-session");
         add.getStyleClass().add("workbench-action");
         add.setMaxWidth(Double.MAX_VALUE);
-        add.setOnAction(event -> { feedback.click(); newSession(); });
+        add.setOnAction(event -> { newSession(); });
 
         Button folder = new Button("", WorkbenchTheme.icon(WorkbenchTheme.OPEN_DIRECTORY));
         folder.setId("workbench-project-entry");
@@ -73,7 +72,6 @@ final class WorkbenchView extends BorderPane {
         folder.setMaxWidth(Double.MAX_VALUE);
         folder.textProperty().bind(project.directory().map(WorkbenchProjectPane::fileName).orElse("打开项目"));
         folder.setOnAction(event -> {
-            feedback.click();
             showFiles.setSelected(true);
             if (project.directory().get() == null) project.chooseDirectory();
         });
@@ -104,7 +102,6 @@ final class WorkbenchView extends BorderPane {
                 oldValue.chat.setSpeechActive(false);
                 if (petDock != null) oldValue.chat.setCompanion(null);
             }
-            if (oldValue != null && selected != oldValue) feedback.click();
             conversationTitle.textProperty().unbind();
             if (selected == null) {
                 conversationTitle.setText("");
@@ -122,11 +119,11 @@ final class WorkbenchView extends BorderPane {
             if (selected != null) selected.chat.setSpeechActive(visible);
         });
 
-        Button settings = new Button("设置／管理", WorkbenchTheme.glyph("settings"));
+        Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
         settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
         settings.setTooltip(new Tooltip("API 管理、余额同步与查询"));
-        settings.setOnAction(event -> { feedback.click(); openSettings.run(); });
+        settings.setOnAction(event -> { openSettings.run(); });
         VBox navigation = new VBox(10, identity, add, WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settings);
         navigation.setId("workbench-navigation");
@@ -150,18 +147,14 @@ final class WorkbenchView extends BorderPane {
         showNavigation.setGraphic(WorkbenchTheme.glyph("sidebar"));
         showNavigation.setSelected(true);
         showNavigation.selectedProperty().addListener((property, oldValue, visible) -> {
-            feedback.click(); setLeft(visible ? navigation : null);
+            setLeft(visible ? navigation : null);
         });
 
         showFiles.setId("workbench-toggle-files");
         showFiles.getStyleClass().add("workbench-panel-toggle");
         showFiles.setTooltip(new Tooltip("显示或隐藏项目文件"));
-        showFiles.selectedProperty().addListener((property, oldValue, visible) -> { feedback.click(); setFilesVisible(visible); });
-        ToggleButton sounds = new ToggleButton("音效", WorkbenchTheme.glyph("sound"));
-        sounds.setId("workbench-toggle-sounds"); sounds.getStyleClass().add("workbench-panel-toggle");
-        sounds.setTooltip(new Tooltip("界面短音效，不影响可露语音"));
-        sounds.selectedProperty().bindBidirectional(feedback.enabledProperty());
-        HBox toolbar = new HBox(11, showNavigation, conversationTitle, sounds, showFiles);
+        showFiles.selectedProperty().addListener((property, oldValue, visible) -> { setFilesVisible(visible); });
+        HBox toolbar = new HBox(11, showNavigation, conversationTitle, showFiles);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("workbench-toolbar");
         conversation.setTop(toolbar);
@@ -213,12 +206,10 @@ final class WorkbenchView extends BorderPane {
     }
 
     void setAccountBusy(boolean busy) { if (petDock != null) petDock.setBusy(busy); }
-    void accountFeedback() { feedback.accountFinished(); }
 
     void hidePetBubble() { if (petDock != null) petDock.hideBubble(); }
 
     void close() {
-        feedback.close();
         if (petDock != null) petDock.close();
         project.close();
         for (Session session : sessions.getItems()) {

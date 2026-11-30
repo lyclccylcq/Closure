@@ -33,10 +33,12 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
-    "workbench-art": (["app/ui/chat/WorkbenchAssetsTest.java", "app/ui/chat/WorkbenchFeedbackTest.java"], [],
+    "workbench-art": (["app/ui/chat/WorkbenchAssetsTest.java"], [],
                       ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-surface": ([], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "theme-import": ([], ["test_workbench_assets"], []),
+    "admin-state": (["app/billing/PersistentAdminServiceTest.java", "app/billing/RuntimeBalanceServiceTest.java", "app/billing/MacOsAdminKeyStoreTest.java"], [],
+                    ["AccountMenuWindowTest", "AccountManagerWindowTest", "PersistentAdminRestartWindowTest"]),
     "account-settings": (["app/ui/account/AccountQueriesTest.java"], [],
                          ["AccountMenuWindowTest", "AccountManagerWindowTest", "AccountFundsWindowTest", "PetWorkbenchDockTest"]),
     "account-query": (["app/ui/account/AccountQueriesTest.java", "app/billing/BalanceReportTest.java"], [],
@@ -189,7 +191,9 @@ def groups_for(path, dependency_delta=None):
     if path == "src/main/resources/ui/workbench.css" or Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "workbench-art"}, []
     if path.startswith("src/"):
-        if Path(path).name in {"AccountManagerWindow.java", "BalanceSyncWindow.java"}:
+        if Path(path).name in {"RuntimeBalanceService.java", "PersistentAdminServiceTest.java", "PersistentAdminRestartWindowTest.java", "PersistentAdminRestartProbe.java"}:
+            return {"admin-state"}, []
+        if Path(path).name in {"AccountManagerWindow.java", "BalanceSyncWindow.java", "AccountManagerWindowTest.java", "AccountFundsWindowTest.java"}:
             return {"account-settings"}, []
         if Path(path).name in {"AccountQueries.java", "PetAccountMenus.java", "AccountQueriesTest.java", "AccountMenuWindowTest.java"}:
             return {"account-query"}, []
@@ -283,7 +287,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "account-query", "account-settings"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "account-query", "account-settings", "admin-state"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

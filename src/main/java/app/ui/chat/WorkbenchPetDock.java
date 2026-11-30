@@ -53,7 +53,7 @@ final class WorkbenchPetDock extends VBox {
     void showFrame(BufferedImage frame) { pixels = SwingFXUtils.toFXImage(frame, pixels); image.setImage(pixels); }
     void setBusy(boolean value) {
         busy = value;
-        image.setCursor(value ? javafx.scene.Cursor.WAIT : javafx.scene.Cursor.HAND);
+        image.setCursor(javafx.scene.Cursor.HAND);
         image.setAccessibleText(value ? "正在查询消耗与余额" : "查询并汇报今日消耗与估算余额");
     }
     void showBubble(String text, Duration duration) {

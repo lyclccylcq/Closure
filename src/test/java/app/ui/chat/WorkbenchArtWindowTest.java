@@ -6,7 +6,6 @@ import javafx.embed.swing.JFXPanel;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.control.*;
 import javafx.scene.image.ImageView;
-import javafx.scene.media.AudioClip;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.LinearGradient;
 import javafx.scene.input.KeyCode;
@@ -31,14 +30,16 @@ class WorkbenchArtWindowTest {
             fx(()->{
                 var view=(WorkbenchView)((JFXPanel)window.getContentPane()).getScene().getRoot();
                 var local=WorkbenchAssets.local();
-                for(String role:List.of("click","coin"))if(local.path(role).isPresent())
-                    assertDoesNotThrow(()->new AudioClip(local.path(role).orElseThrow().toUri().toString())); // decode only, no play
-                for(String id:List.of("workbench-new-session","workbench-project-entry","workbench-toggle-navigation","workbench-toggle-sounds","workbench-send","workbench-settings"))
+                for(String id:List.of("workbench-new-session","workbench-project-entry","workbench-toggle-navigation","workbench-send","workbench-settings"))
                     assertNotNull(((ButtonBase)view.lookup("#"+id)).getGraphic(),id);
                 if(local.path("new-session").isPresent())assertEquals(local.path("new-session").orElseThrow(),Path.of(java.net.URI.create(WorkbenchTheme.NEW_SESSION.getUrl())));
                 assertEquals(UiFonts.DEFAULT_FAMILY,((Label)view.lookup(".workbench-title")).getFont().getFamily());
-                var sounds=(ToggleButton)view.lookup("#workbench-toggle-sounds");
-                assertTrue(sounds.isSelected());sounds.fire();assertFalse(sounds.isSelected());
+                assertNull(view.lookup("#workbench-toggle-sounds"));
+                var settings=(Button)view.lookup("#workbench-settings");
+                assertTrue(settings.getGraphic() instanceof ImageView);
+                assertEquals(local.path("settings-bat").orElseThrow(),Path.of(java.net.URI.create(((ImageView)settings.getGraphic()).getImage().getUrl())));
+                var absent=new WorkbenchAssets(Path.of(System.getProperty("java.io.tmpdir"),"closure-missing-theme-"+java.util.UUID.randomUUID()));
+                assertTrue(WorkbenchTheme.settingsIcon(absent) instanceof javafx.scene.layout.StackPane);
                 var sessions=(ListView<?>)view.lookup("#workbench-sessions");
                 view.applyCss();view.layout();
                 var cell=(ListCell<?>)sessions.lookup(".list-cell:filled:selected");assertNotNull(cell);
@@ -68,7 +69,7 @@ class WorkbenchArtWindowTest {
                 ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),"png",output.resolve("workbench-ledger.png").toFile());
                 return null;
             });
-            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true soundsToggle=true silentAudioDecode=true textReport=true bottomSettings=true");
+            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true noUiSounds=true batSettings=true batFallback=true textReport=true bottomSettings=true");
         } finally { swing(()->{window.dispose();return null;}); }
     }
 }
