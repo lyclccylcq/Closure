@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0054",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Refresh project and profile READMEs for the current Closure workbench",
+  "objective": "Publish accurate, readable project documentation and synchronized English/Chinese GitHub profile summaries for the delivered Closure features.",
+  "architecture": [
+    "Codex directly updates documentation in an isolated managed worktree. User explicitly requested publishing the project and homepage READMEs. No Claude or subagents.",
+    "Project README describes the current menu-only workbench entry, shared animated pet, text/TTS account reports, bat settings entry, silent UI, saved-key state and current model/resource installation.",
+    "Clarify organization Costs versus estimated balance, one-decimal reports and low-funds reminders. Saved metadata does not certify actual key validity; do not claim the pending real account query failure is fixed.",
+    "Fix linked model documentation that still advertises a workbench model context menu or a removed legacy fallback. Keep desktop interaction distinctions clear.",
+    "Replace default full-suite instructions with exact base/head affected-check commands. Documentation-only selection must contain no Java/Python test suites, build, native fixtures or startup.",
+    "After Closure exact-head review/CI/merge, update only Closure-related profile prose and technology lines in lyclccylcq/lyclccylcq README.md and README.zh-CN.md, preserving banner/artwork, links, other projects and existing structure. Use one guarded commit and verify exact remote contents.",
+    "Preserve source workspaces, installed launcher, runtime/private configuration and art; no live AI, TTS, account or weather requests. Documentation delivery checks do not reinstall or rerun the unchanged desktop app."
+  ],
+  "non_goals": [
+    "No product code, dependency, assets, prompts, billing behavior, private credential or other project changes. No new screenshots, homepage design or claims of a coding agent/long-term memory."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/character/new-model.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Project overview/progress/usage reflect the delivered model, workbench and text/voice account interactions without contradictory legacy instructions.",
+      "verification": "Complete documentation diff review against current code and delivery evidence; local link/heading checks."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Setup, privacy/storage boundaries, Costs/estimated balance limitations and pending work remain truthful; default verification uses related tests only.",
+      "verification": "Review setup commands against versioned scripts/examples, assert affected plan has no runtime/build/tests, validate Spec and links."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "English and Chinese profile READMEs consistently summarize the current Closure workbench, animation, Fish/local TTS and account reporting while preserving unrelated profile content.",
+      "verification": "Review both minimal text diffs, expected-parent guarded publish, read back the exact remote files and changed paths."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Exact reviewed Closure PR/main CI and documentation-only delivery complete with source/runtime preservation.",
+      "verification": "Bound contract log/review packet, precise PR/main CI, unchanged runtime tree, source workspace and published README verification."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Real key presence and synthetic restart evidence do not verify the reported real account query failure.",
+    "Model/theme artwork remains a local import; no claim that the public repository distributes those assets.",
+    "Do not overwrite concurrent profile edits; inspect changed head on a failed branch lease."
+  ],
+  "rollback": "Revert the documentation merge and profile documentation commit independently. Installed runtime and credentials remain untouched.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

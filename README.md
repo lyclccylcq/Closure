@@ -1,40 +1,50 @@
-# Closure · 可露希尔 AI 桌面助手
+# Closure · 可露希尔 AI 桌宠与工作台
 
 > 「博士，你的终端好像又冒红光了哦？」
 
-一个基于 **Java 21、JavaFX 和 Swing** 的非官方同人桌面项目，以《明日方舟》的可露希尔为角色原型，结合透明帧动画、AI 对话、语音朗读和日常提醒。
+一个基于 **Java 21、JavaFX 和 Swing** 的非官方同人桌面项目，以《明日方舟》的可露希尔为角色原型，结合透明帧动画、AI 对话工作台、语音朗读和日常提醒。
 
 目前重点是让人物动作、聊天与语音配合自然。开发环境感知、构建报错分析和代码修改仍属于后续目标。
 
 ## 当前进度
 
-**更新于 2026-11-29。** 主分支已包含多轮对话、Fish 语音、时段天气启动问候、模型右键账户管理与查询和新版桌面动作，可从本页的启动入口使用。
+**更新于 2026-11-30。** 目前桌宠与工作台共用本机 AI/TTS 配置：启动只显示可露，从桌面模型右键菜单打开工作台；进入后，同一模型移到工作台右下角，点击即可取得文字与语音查账短报。
 
-| 能力 | 已实现的内容 |
+| 能力 | 当前已实现 |
 | --- | --- |
-| 桌面窗口 | 透明、无边框、置顶、鼠标拖动、双击打开通讯窗口 |
-| 新版人物 | 十二段透明动画、待机／思考／说话／情绪与互动，高分屏绘制、分页缓存、本地导入 |
-| AI 对话 | 兼容 OpenAI Chat Completions、流式显示、独立角色卡、近期多轮问答、停止生成与新对话 |
-| Fish 云端语音 | 使用可露希尔社区音源，启用 Fish 时默认选择 `s2.1-pro-free`，可显式选择 `drama-3` |
-| 固定触碰语音 | 六条固定台词首次成功生成后缓存，相同台词复用同一份音频，重启后继续使用 |
-| 本地语音 | GPT-SoVITS／本地 Qwen 接口、自动朗读、语音服务启动与错误提示 |
-| 日常动作 | 思考进出场、TTS 朗读时说话、互动后恢复状态、两分钟长待机后暂停闲聊 |
-| 拖动交互 | 普通拖动、整幅图像轻微倾斜与松手回弹，右拖朝左、左拖朝右 |
-| 天气与提醒 | macOS 当前定位天气、工作休息提醒、课程与 Deadline 导入、当天定时事项 |
+| 桌面模式 | 透明、无边框、置顶、拖动；右键进入工作台，双击打开独立通讯窗口 |
+| 新版人物 | 十二段本地透明动画，待机／思考／说话／情绪与互动；高分屏绘制、分页缓存，旧版另存归档分支 |
+| 对话工作台 | 参考 Codex 的会话与项目布局；多会话切换、输入草稿、项目文件只读预览、可收起面板 |
+| 模型联动 | 桌面与工作台共享一个播放器；右下角模型有独立保留列，聊天记录与输入框宽度对齐 |
+| AI 对话 | 兼容 OpenAI Chat Completions、流式显示、独立角色卡、近期多轮上下文、停止生成与新对话 |
+| 语音 | Fish 云端语音及 GPT-SoVITS／本地 Qwen 接口；显示正文、朗读口语摘要，动作跟随语音生命周期 |
+| 账户短报 | 工作台点击可露，文字与语音汇报消耗／余额；OpenAI 使用组织 Costs 与手动同步后的余额估算 |
+| 账户设置 | 左下角小蝙蝠「设置／管理」入口；macOS 钥匙串保存 Admin key，保存状态与输入内容分开显示 |
+| 主题与排版 | DSH 可露主题配色、按钮图标、蓝青选中层；简中字体、无用户头像的切角气泡，界面音效已移除 |
+| 固定触碰语音 | 六条台词首次成功生成后缓存，重启后复用；日常聊天与查账仍实时合成 |
+| 天气与提醒 | 按本地时间问候、简报当地天气且不念地名；工作休息提醒、课程／Deadline 导入与当天定时事项 |
+
+项目文件目前用于本机只读预览，不会自动作为模型上下文；开发环境感知、工具执行、自动改代码与跨重启长期记忆仍未实现。
 
 ## 快速开始
 
-需要 **JDK 21**。项目使用 Maven Wrapper，无需另外安装 Maven。运行完整桌宠需要图形桌面环境；AI 与语音需分别配置。
+需要 **JDK 21 与 Python 3**。项目使用 Maven Wrapper，无需另外安装 Maven。运行完整桌宠需要图形桌面环境；AI 与语音需分别配置。
 
 ### 运行桌宠
 
 ```bash
 git clone https://github.com/lyclccylcq/Closure.git
 cd Closure
+```
+
+首次运行前，按[本机模型导入说明](docs/character/new-model.md)取得固定版本的角色动画，并安装支持 `libvpx-vp9` 的 FFmpeg。随后导入并启动：
+
+```bash
+python3 scripts/import_pet_model.py "/本机资源包/assets/video"
 ./mvnw javafx:run
 ```
 
-首次使用新版人物，请先按[本机模型导入说明](docs/character/new-model.md)导入资源：`python3 scripts/import_pet_model.py "/本机资源包/assets/video"`。角色动画保存在本机，不随公开仓库分发。
+角色动画保存在 `~/.closure/assets/pet/`，不随公开仓库分发；只有导入时需要 FFmpeg，应用运行时无需它。
 
 普通 Maven 启动读取本机的 AI 和语音配置。使用 Fish 朗读请配置 API key 后运行对应脚本。[Fish 配置与启动](#fish-云端语音)
 
@@ -61,43 +71,44 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 
 ## 工作台
 
-右键桌宠，选择「工作台」。从左侧新建会话或打开本地项目。标题栏的「侧栏」和「项目文件」可以分别展开或收起对应区域。项目面板在本机只读预览 UTF-8 文本，收起后会保留当前文件。工作台关窗重开可继续当前进程中的会话。
+右键桌面可露，选择「工作台」。应用启动时不会创建或自动打开工作台；桌面模式仍可双击模型打开独立通讯窗口。
 
-打开工作台后，可露的实时模型显示在会话区右下角，桌面模型隐藏。她继续随思考、朗读和点击互动切换动作，输入框和发送按钮为模型留出独立位置。关闭或最小化工作台、或从内置模型右键选择「回到桌面」，会恢复桌面模型。
+- **会话与项目**：左侧新建、切换会话，或打开本地项目。标题栏「侧栏」「项目文件」分别控制面板显隐；项目面板只读预览 UTF-8 文本。关闭重开可保留当前进程中的会话和草稿，重启应用不会保留聊天历史。
+- **布局与模型**：进入后隐藏桌面模型，同一播放器的实时画面显示在工作台右下角。模型所在的右侧整列独立留空，聊天记录和输入框共用左侧内容列；关闭、隐藏或最小化工作台会恢复桌面模型。
+- **聊天与语音**：新会话居中输入，开始对话后输入框移到下方；Enter 发送，Shift+Enter 换行。使用运行目录中的 AI 配置和共享朗读服务，当前会话完成后朗读 `speechText`；切换会话或隐藏窗口会停止对应语音，后台回复仍保留文字。
+- **点击查账**：点击右下角可露，用同一次查询汇报消耗与余额。文字显示在模型上方的临时气泡，配合角色语音，不显示常驻账本。查询保持手形光标，文字提示进度；等待超过 15 秒会结束本次等待并允许重试。
+- **设置／管理**：左下角的小蝙蝠按钮打开独立小窗口，提供 Admin key 保存／清除、保存状态、主动查询和余额同步。工作台模型没有右键菜单；打开设置或保存密钥不会自动查询、播报。关闭工作台时同时关闭设置并取消未完成查询。
 
-工作台使用深靛色和像素美术。新会话居中输入，开始对话后输入框移到窗口下方。Enter 发送，Shift+Enter 换行。[主题素材来源与授权](src/main/resources/ui/workbench/NOTICE.md)
+主题参考 DSH 可露皮肤的深靛紫配色、按钮图标与蓝青选中涂层，正文使用随应用分发的 Noto Sans SC 常规／粗体。用户消息没有头像和名称，采用随内容收缩的紫灰切角气泡。界面点击与完成音效及其开关已移除，角色 TTS 保留。[主题素材与本机导入](docs/art/README.md) · [字体来源与许可](src/main/resources/ui/fonts/source-manifest.json)
 
-聊天和中文界面随应用分发 Noto Sans SC 常规、粗体，避免依赖系统字体集合的字形回退。英语标志保留主题字体。聊天记录与输入框随窗口扩宽，短消息气泡按内容收缩。[字体来源与许可](src/main/resources/ui/fonts/source-manifest.json)
+## API 账户与余额估算
 
-正式启动时，工作台使用运行目录中的 AI 配置，并共享桌宠已有的朗读服务。当前会话回复完成后朗读 `speechText`。切换会话或隐藏工作台会停止该会话的语音，后台完成的回复保留文字。每个会话的「停止」只取消自己正在持有的语音。
+桌面右键提供相互独立的「账户管理…」和「账户查询」；后者包含「今日消耗」「查询余额」「同步余额…」。工作台通过点击可露取得短报，或从左下角「设置／管理」操作。账户数据不会交给聊天模型，管理密钥不会用于对话或 TTS。
 
-工作台右下角的可露提供 **点击查账、文字与语音汇报**：点击一次，用同一次查询汇报今日消耗与估算余额；文字显示在模型上方的临时气泡中，不显示常驻账本。工作台模型没有右键菜单；左下角「设置／管理」打开独立小窗口，可保存/清除 OpenAI Admin API key、查看保存状态、查询消耗/余额，以及打开余额同步。进入设置或保存密钥不会自动查询或朗读。查询期间保持手形光标，用文字提示进度，超过 15 秒会提示重试。关闭工作台时一并关闭其设置窗口并取消未完成查询。普通桌面的触碰与右键账户入口保持原有行为。用户消息继续使用无头像的紫灰切角气泡。
+### OpenAI 官方连接
 
-按钮、图标与蓝青色选中涂层参考 DSH 可露主题，正文继续使用已修正的简体中文字体。界面点击与查账完成音效及其开关已移除，角色 TTS 语音保留。设置按钮使用资源库的小蝙蝠图标。[素材来源与本机导入](docs/art/README.md)。
+普通对话 key 与 **OpenAI Admin API key** 分开配置。Admin key 用于读取组织 Costs，消费按组织汇总，可能包含其他应用的调用；日期以 UTC 划分，官方数据可能延迟。这里只查询费用，不朗读 tokens、请求数或月度统计。
 
-右键可露，平级的「账户管理…」与「账户查询」分别处理设置和日常查询。账户查询包含「今日消耗」「查询余额」「同步余额…」，结果通过模型气泡与现有语音汇报，不打开工作台，也不把账户数据交给聊天模型。工作台账户入口位于左下角「设置／管理」，启动时不会自动查询。
+| 操作 | 当前行为 |
+| --- | --- |
+| 日常查询 | 简报今日消耗，金额保留一位小数；未同步余额时不猜余额 |
+| 充值后同步 | 先在官方账单确认当前美元余额，再在「同步余额…」填写；本机记录余额与消费基准 |
+| 后续估算 | 用同步余额减去基准之后的新增美元消耗，得到估算余额；内部计算保留精度 |
+| 低余额提醒 | 未舍入的估算余额低于 5 美元时追加“采购费不足”等角色台词；耗尽时使用不同提醒 |
 
-OpenAI 官方连接在独立「账户管理…」窗口设置 **Admin API key**。这里仅保存、清除和确认保存状态，保存不会查询账单或播报。macOS 使用**系统钥匙串**，退出后保留，下次查询自动读取；输入提交后立即清空，已保存值不回填；输入框会明确显示「已保存到钥匙串 · 留空不更改」，空白不覆盖旧密钥。保存状态独立于当前对话 API 配置读取。保存/读取/清除在后台完成，钥匙串不可用时明确提示，不降级为明文文件；非 macOS 标注会话模式。
+**Admin Costs 接口不返回剩余充值余额。** 估算不能代表官方实时余额；充值、退款、赠款或额度过期后应重新同步，费用延迟也会影响准确性。仅在用户主动查询时汇报，不自动充值或后台轮询。
 
-管理窗口会显示“管理密钥已保存”“当前运行已配置”或“尚未配置”。看到“已保存”时可直接查询，输入框仅供更换密钥；留空不代表保存丢失。钥匙串访问受限会提示解锁或允许访问后点击「刷新状态」重试，OpenAI 401/403 会单独提示有效性或组织权限问题，两者都不会自动删除保存值或要求重新填写。
+macOS 将 Admin key 保存到**系统钥匙串**，退出后保留，后续查询自动读取；其他系统当前使用会话模式。已保存值不回填密码框，空框显示「已保存到钥匙串 · 留空不更改」，只有更换时才输入，空白不会覆盖旧值。保存状态只确认本机凭据存在，不代表网络、密钥有效性或组织权限已经验证；钥匙串访问失败、OpenAI 权限错误和网络失败需要按具体提示区分，不能把查询失败当作零余额或密钥丢失。
 
-密钥读取顺序为当前会话、已保存的钥匙串值、`CLOSURE_OPENAI_ADMIN_KEY` 启动环境变量。点击「清除管理密钥」会删除保存的凭据并停止本次运行回退环境变量；外部设置的环境变量仍由启动环境管理。普通退出只清内存，不删除钥匙串条目，也不覆盖普通对话 key。密钥通过私有标准输入传给系统钥匙串工具，不写入配置、余额记录、临时脚本、命令参数或日志，也不送入聊天/语音。升级前仅在内存中的密钥需在本地再保存一次；不要把密钥发送到聊天或提交到仓库。
+读取顺序为当前会话、钥匙串保存值、`CLOSURE_OPENAI_ADMIN_KEY` 启动环境变量。普通退出只清内存，不删除钥匙串条目；「清除密钥」才删除保存值，并停止本次运行回退环境变量。密钥通过私有管道传给系统工具，不写入配置、余额记录、命令参数或日志。
 
-OpenAI 日常只显示和播报**今日消耗**，金额保留一位小数，内部计算仍保留精度。消费按所配置 Admin key 的**组织**汇总，包含其他应用的调用；日期以 UTC 划分，官方数据可能延迟。不再朗读月统计、tokens、请求数和整段说明。查询只读取官方 Costs 接口；管理密钥不会用于对话、TTS 或兼容中转。
+余额同步记录位于 `~/.closure/billing/openai-funds.json`，只含余额、消费基准、时间和不可逆账户指纹，不保存密钥；重启后使用相同管理密钥可继续估算，更换密钥需重新同步。[创建 Admin API key](https://platform.openai.com/settings/organization/admin-keys)需相应组织权限。[官方 Costs 接口](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)
 
-充值后，在 OpenAI 官方账单确认当前余额，从「账户查询 → 同步余额…」填写美元金额。应用记录这次余额和当时的消费基准，后续按新增美元消耗计算**估算余额**，跨日期和月份继续跟踪。充值、退款、赠款或额度过期后可再次同步校准；官方消费延迟也可能造成偏差，这份估算不代表官方实时余额。未同步时只报消耗，不猜余额。
+### 其他兼容平台
 
-估算余额低于 5 美元时，可露会在消费短报后追加“采购费不足”等台词；耗尽时使用不同提醒。判断使用未舍入数值，其他币种和令牌额度不会套用美元阈值。这里只在用户查询时汇报，不自动充值或后台轮询。
+目前适配 DeepSeek 官方余额接口、SiliconFlow 账户接口及 New API／One API 兼容额度接口。平台识别依据当前 API 地址和同站点接口响应，不能只凭 token 格式识别。令牌额度与账户余额分别标明；没有币种时保留原始单位，令牌未设上限也不表示账户资金无限。接口不支持、权限不足或网络失败会提示，不能当作零余额。
 
-同步记录保存在本机 `~/.closure/billing/openai-funds.json`，只含余额、消费基准、时间和不可逆账户指纹，不保存密钥。重启后沿用相同管理密钥即可继续估算；更换密钥需重新同步。重新同步会校准当前记录，与删除钥匙串凭据分别管理。
-
-[创建 Admin API key](https://platform.openai.com/settings/organization/admin-keys)需相应组织权限；接口参考：[Costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)、[Completions usage](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions)、[Administration](https://developers.openai.com/api/reference/administration/overview)。
-
-当前支持 DeepSeek 官方余额接口、SiliconFlow 账户接口及 New API / One API 兼容额度接口。平台识别依据当前 API 地址和同一站点的实际接口响应，不能仅凭 token 格式识别。令牌额度与账户余额分别标明；令牌未设上限不表示账户资金无限，未提供币种时保留原始额度单位。未开放余额接口、权限不足或网络失败会明确提示，不能把查询失败当作零余额。
-
-协议参考：[DeepSeek 余额](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)、[New API 令牌额度](https://doc.newapi.pro/en/api/token-usage/)、[New API 兼容接口](https://github.com/QuantumNous/new-api/blob/main/controller/billing.go)、[SiliconFlow 账户信息](https://github.com/siliconflow/siliconcloud/blob/main/openapi.yaml)。
-
-工作台的可露形象支持本地透明动画。安装 FFmpeg 后，使用 `python3 scripts/import_workbench_mascot.py "/本机资源包/assets/video/idle.webm"` 导入。动画存放于 `~/.closure/assets/workbench/`，随工作台显示播放、隐藏暂停。桌宠右键的「工作台」可直接进入，菜单与工作台共用深靛配色。
+[DeepSeek 余额](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/) · [New API 令牌额度](https://doc.newapi.pro/en/api/token-usage/) · [New API 兼容接口](https://github.com/QuantumNous/new-api/blob/main/controller/billing.go) · [SiliconFlow 账户信息](https://github.com/siliconflow/siliconcloud/blob/main/openapi.yaml)
 
 ## AI 对话与记忆
 
@@ -185,23 +196,30 @@ bash deploy/location/install-macos-location.sh
 
 ## 开发与验证
 
+开发、CI 和合并交付只验证与改动有关的范围，不默认跑全量 Maven、全目录 Python 测试或无关窗口。先在功能分支上确定实际基线与当前提交，再查看选择理由；基线应按本次任务调整。
+
 ```bash
-./mvnw -B -Djava.awt.headless=true test
-./mvnw -B -DskipTests package
-python3 scripts/verify_startup.py
+export CLOSURE_TEST_BASE="$(git rev-parse origin/main)"
+export CLOSURE_TEST_HEAD="$(git rev-parse HEAD)"
+python3 scripts/check_affected.py plan
+python3 scripts/check_affected.py contract
+python3 scripts/check_affected.py unit
+python3 scripts/check_affected.py runtime
 ```
 
-启动检查需要图形环境，验证实际透明窗口与人物资源，跳过 AI、TTS、天气、提醒和声音服务。CI 使用离线测试与模拟服务，不消费真实模型额度，也不能代替回复效果和听感验收。
+选择器将提交解析为精确 SHA，按路径运行相关契约、单元测试、构建与运行项；文档改动不会触发 Java 或原生窗口回归。未知运行路径必须补映射，不能静默少测或回退全量。合并树与受审树一致时沿用单测和 CI 证据，交付阶段只执行相关构建／运行项。[测试范围规则](docs/ai/test-scope.md)
+
+实际窗口检查需要图形环境。离线启动检查会跳过 AI、TTS、天气和提醒等服务；CI 使用离线测试与模拟服务，不消费真实模型额度，也不能代替真实服务连通性、回复效果和听感验收。
 
 ```text
 src/main/java/app/ai          模型客户端、请求与配置
 src/main/java/app/character   人物状态、动作调度与新版透明动画
 src/main/java/app/service     对话、上下文、朗读与服务编排
-src/main/java/app/ui          桌宠、聊天与提醒窗口
+src/main/java/app/ui          桌宠、工作台、聊天、账户与提醒窗口
 src/main/java/app/voice       本地与云端语音适配
 src/main/java/app/reminder    课程、Deadline 和定时提醒
 src/main/java/app/weather     定位天气与启动问候
-src/main/resources           人物资源、动画、音频与提示词
+src/main/resources           界面样式、字体、公开配置与提示词
 docs                         配置、设计、评估与开发记录
 ```
 
@@ -221,7 +239,3 @@ docs                         配置、设计、评估与开发记录
 本项目为非官方、非商业的同人学习与技术研究项目，与《明日方舟》官方及鹰角网络无关联。角色形象、美术与语音相关权利归各自权利方，使用社区音源不等于取得其商业授权。
 
 旧模型的来源声明、许可和历史实现一并保存在[归档分支](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)。
-
-## 开发测试范围
-
-开发、CI、交付共用按改动路径选择的测试计划，禁止默认全量回归。先运行 `python3 scripts/check_affected.py plan` 查看原因，再执行相关阶段；合并后仅做有关构建/运行项。[测试范围规则](docs/ai/test-scope.md)
