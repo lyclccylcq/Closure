@@ -22,7 +22,7 @@ class SelectionTests(unittest.TestCase):
         self.assertNotIn("NewModelWindowTest",scope["native"])
 
     def test_settings_presentation_only_selects_its_ui_and_owned_query_contracts(self):
-        scope=checks.select(["src/main/java/app/ui/account/AccountManagerWindow.java","src/main/java/app/ui/account/BalanceSyncWindow.java"])
+        scope=checks.select(["src/main/java/app/ui/account/AccountManagerWindow.java","src/main/java/app/ui/account/BalanceSyncWindow.java","src/test/java/app/ui/account/AccountManagerWindowTest.java"])
         self.assertEqual(scope["groups"],["account-settings"])
         self.assertEqual(scope["java"],["app.ui.account.AccountQueriesTest"])
         self.assertIn("AccountManagerWindowTest",scope["native"])

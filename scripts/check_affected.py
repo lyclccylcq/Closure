@@ -193,7 +193,7 @@ def groups_for(path, dependency_delta=None):
     if path.startswith("src/"):
         if Path(path).name in {"RuntimeBalanceService.java", "PersistentAdminServiceTest.java", "PersistentAdminRestartWindowTest.java", "PersistentAdminRestartProbe.java"}:
             return {"admin-state"}, []
-        if Path(path).name in {"AccountManagerWindow.java", "BalanceSyncWindow.java"}:
+        if Path(path).name in {"AccountManagerWindow.java", "BalanceSyncWindow.java", "AccountManagerWindowTest.java", "AccountFundsWindowTest.java"}:
             return {"account-settings"}, []
         if Path(path).name in {"AccountQueries.java", "PetAccountMenus.java", "AccountQueriesTest.java", "AccountMenuWindowTest.java"}:
             return {"account-query"}, []
