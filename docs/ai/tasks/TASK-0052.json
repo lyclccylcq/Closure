@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0052",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Workbench text reports and bottom-left account settings",
+  "objective": "Restore text with shared speech when clicking the workbench pet. Remove all workbench model context menus and put account management/query/calibration in a compact settings window opened from the lower-left navigation.",
+  "architecture": [
+    "Codex direct implementation in an independent managed worktree, with exact reviewed base/head and trusted checks; no Claude.",
+    "Restore normal account bubble routing in workbench mode. Keep the existing transient scrollable bubble, concise one-decimal speech, low-funds lines, shared model and query cancellation/ownership. No persistent ledger is reintroduced.",
+    "Remove the dock context-menu callback end-to-end. Desktop pet menus remain unchanged; dock primary click/keyboard queries remain.",
+    "Add a Settings/Management button below the expanding session list in the navigation sidebar. Marshal its action from FX to EDT; use the current window identity and disposed/visible guards.",
+    "Reuse AccountManagerWindow credential behavior with an optional workbench tools section and distinct title/name. Add explicit query and balance synchronization actions, using the shared account connection/controller. Opening/saving settings never auto-queries or speaks; input remains masked and cleared after save, stored keys never prefill.",
+    "Close workbench settings/calibration and cancel workbench-owned pending queries on hide/dispose. Reopening must work and must not close the shared account connection.",
+    "Only related query formatting/ownership, settings UI, docking, workbench layout and startup checks run. Map settings presentation changes explicitly without provider/Keychain restart or unrelated native suites."
+  ],
+  "non_goals": [
+    "No changes to chat model API credentials/endpoints, account providers, Keychain storage, funding calculations, fonts, character art, user bubbles or prompts. No real account/model/TTS calls."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/AccountQueries.java",
+    "src/main/java/app/ui/account/PetAccountMenus.java",
+    "src/main/java/app/ui/account/AccountManagerWindow.java",
+    "src/main/java/app/ui/account/BalanceSyncWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchPetDock.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/account/AccountMenuWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Clicking/keyboard-activating the workbench model queries once and displays its concise text report while using the existing speech pipeline; no persistent ledger appears.",
+      "verification": "Native model/query fixture, speech spy and bubble assertions; duplicate, stale/close guards remain covered."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Right-clicking the workbench model has no menu or account action. Desktop interactions remain.",
+      "verification": "Actual dock context event causes no popup/settings/query; existing desktop menu operations still pass."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "A visible lower-left Settings/Management button opens a compact themed API management window with save/state, query and balance-sync access. Opening or saving never queries automatically.",
+      "verification": "Native FX-to-Swing button flow, bottom position bounds, settings controls/save/state/sync/query tests and screenshots."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Settings reuse secure credential behavior, query busy/cancellation and shared lifecycle; hide/reopen/dispose are safe and preserve sessions/model/layout.",
+      "verification": "Credential-only form and funds UI fixtures plus settings/workbench cancellation/reopen and docking regressions; synthetic credentials only."
+    },
+    {
+      "id": "AC-5",
+      "requirement": "Only exact affected checks run; review, PR/main CI and scoped merged delivery pass before updating the original desktop launcher.",
+      "verification": "Frozen scope/log hashes, complete diff review, same review/merge tree, exact source and preserved asset audit, original-entry offline smoke."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "The API account form manages the existing OpenAI Admin key for billing, not the dialogue-model connection. Balance remains an estimate after calibration.",
+    "Validation uses synthetic services and silent speech, not paid integrations."
+  ],
+  "rollback": "Revert this task merge; no stored keys, funding records, runtime configurations or local artwork are migrated or deleted.",
+  "review_budget": {
+    "max_diff_bytes": 150000
+  }
+}
