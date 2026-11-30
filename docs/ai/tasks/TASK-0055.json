@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0055",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Unify the workbench welcome background with its conversation surface",
+  "objective": "Remove the visible purple rectangle and contrasting inset strip in a new workbench conversation while retaining the existing chat/model layout.",
+  "architecture": [
+    "Codex directly implements a small CSS fix in an isolated managed worktree; preserve existing workspaces and private/runtime/art configuration. No Claude or subagents.",
+    "Both base and final themed workbench-welcome CSS declarations become transparent so the existing conversation/chat surface shows through. Keep the surrounding surface color, sidebar, toolbar, composer styling, spacing and companion column geometry.",
+    "The workbench stylesheet currently selects an unrelated asset-loading unit test. Give this stylesheet its own style scope containing the existing native art/window/typography/dock fixtures, without asset, account, voice, weather or model unit suites. Add a focused selector-policy example, not a CSS unit test.",
+    "Generate the exact base/head plan before checks. Run only selector policy contracts, build, and the four existing workbench style/layout native fixtures; inspect real welcome and dock screenshots with empty-background pixel samples.",
+    "After exact reviewed PR/main CI and same-tree delivery, update the clean source checkout and original desktop entry, preserve the real model and seven-icon local theme, and smoke the existing entry offline. Do not invoke real API/TTS/billing/weather services."
+  ],
+  "non_goals": [
+    "No chat/controller/account behavior changes, geometry changes, new assets/fonts, prompt changes, key recovery or unrelated regression tests."
+  ],
+  "allowed_paths": [
+    "src/main/resources/ui/workbench.css",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "New-conversation empty space uses one continuous background with no purple welcome block or contrasting inset strip.",
+      "verification": "Review both welcome CSS rules, actual standalone/docked welcome screenshots and background pixel samples versus outer conversation margins."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Sidebar/panel behavior, message/input width alignment and reserved right-hand model space remain unchanged.",
+      "verification": "No layout values or Java production files change; the four related existing native art/window/typography/dock fixtures and screenshots pass."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Validation excludes unrelated asset/backend/keychain/provider tests; exact review/CI, same-tree runtime and installed desktop entry pass.",
+      "verification": "Head-bound selector plan/logs, focused policy regression, full diff review, exact PR/main CI and preserved-source/art/launcher audit. No real service calls."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Base and themed CSS blocks both define the welcome background; update both to avoid leaving an inconsistent fallback.",
+    "The shared stylesheet also styles controls, so retain native art/typography coverage without pulling in unrelated unit/backend suites."
+  ],
+  "rollback": "Revert this task merge and point the desktop launcher back to its previous installed release; no stored credentials or asset contents change.",
+  "review_budget": {
+    "max_diff_bytes": 40000
+  }
+}

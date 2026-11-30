@@ -90,7 +90,7 @@
 }
 
 .workbench-welcome {
-    -fx-background-color: radial-gradient(center 50% 43%, radius 66%, #211a3b 0%, #121223 81%);
+    -fx-background-color: transparent;
 }
 
 .workbench-welcome-name {
@@ -357,7 +357,7 @@
 .workbench-glyph { -fx-fill: #eee5ff; }
 .workbench-conversation, .workbench-chat { -fx-background-color: #10101f; }
 .workbench-welcome {
-    -fx-background-color: radial-gradient(center 50% 43%, radius 70%, #211a38, #10101f);
+    -fx-background-color: transparent;
 }
 .workbench-session-list .list-cell:filled:hover, .workbench-file-tree .tree-cell:filled:hover {
     -fx-background-color: #28223d;
