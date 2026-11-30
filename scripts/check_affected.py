@@ -37,6 +37,8 @@ GROUPS = {
                       ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-surface": ([], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "theme-import": ([], ["test_workbench_assets"], []),
+    "account-settings": (["app/ui/account/AccountQueriesTest.java"], [],
+                         ["AccountMenuWindowTest", "AccountManagerWindowTest", "AccountFundsWindowTest", "PetWorkbenchDockTest"]),
     "account-query": (["app/ui/account/AccountQueriesTest.java", "app/billing/BalanceReportTest.java"], [],
                       ["AccountMenuWindowTest", "PetWorkbenchDockTest"]),
     "account": (["app/ui/account/AccountQueriesTest.java", "app/billing/RuntimeBalanceServiceTest.java",
@@ -187,6 +189,8 @@ def groups_for(path, dependency_delta=None):
     if path == "src/main/resources/ui/workbench.css" or Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "workbench-art"}, []
     if path.startswith("src/"):
+        if Path(path).name in {"AccountManagerWindow.java", "BalanceSyncWindow.java"}:
+            return {"account-settings"}, []
         if Path(path).name in {"AccountQueries.java", "PetAccountMenus.java", "AccountQueriesTest.java", "AccountMenuWindowTest.java"}:
             return {"account-query"}, []
         if any(name in path for name in ["WorkbenchAssets", "WorkbenchFeedback", "WorkbenchArtWindowTest", "WorkbenchTheme"]):
@@ -279,7 +283,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "account-query"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "account-query", "account-settings"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

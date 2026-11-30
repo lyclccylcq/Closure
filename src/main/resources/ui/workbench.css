@@ -390,3 +390,17 @@
     -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; -fx-border-width: 0;
 }
 .workbench .scroll-bar .thumb { -fx-background-color: #5d4a79; -fx-background-radius: 5; }
+
+.workbench-settings {
+    -fx-background-color: linear-gradient(to bottom, #29223f, #1c192f);
+    -fx-border-color: #594775;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 9 12;
+    -fx-graphic-text-gap: 9;
+    -fx-text-fill: #e8e0f7;
+}
+.workbench-settings:hover, .workbench-settings:focused {
+    -fx-background-color: linear-gradient(to bottom, #3b2e58, #28203e);
+    -fx-border-color: #a884db;
+}

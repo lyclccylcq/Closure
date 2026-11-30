@@ -16,7 +16,6 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 import java.awt.image.BufferedImage;
-import java.util.function.BiConsumer;
 
 /** The shared renderer is an account companion in the workbench, not a second desktop pet. */
 final class WorkbenchPetDock extends VBox {
@@ -27,21 +26,20 @@ final class WorkbenchPetDock extends VBox {
     private WritableImage pixels;
     private boolean busy;
 
-    WorkbenchPetDock(Runnable query, BiConsumer<Integer, Integer> menu) {
+    WorkbenchPetDock(Runnable query) {
         super(6); setId("workbench-pet-dock"); getStyleClass().add("workbench-account-companion");
         setAlignment(Pos.BOTTOM_CENTER); setMinWidth(196); setPrefWidth(196); setMaxWidth(196); setMaxHeight(Region.USE_PREF_SIZE);
         image.setId("workbench-mascot"); image.getProperties().put("source", "desktop-model");
         image.setFitWidth(180); image.setFitHeight(180); image.setPreserveRatio(true);
         image.setCursor(javafx.scene.Cursor.HAND); image.setFocusTraversable(true);
         image.setAccessibleRole(AccessibleRole.BUTTON); image.setAccessibleText("查询并汇报今日消耗与估算余额");
-        Tooltip.install(image, new Tooltip("点击查消耗与余额 · 右键打开账户工具"));
+        Tooltip.install(image, new Tooltip("点击查询并汇报消耗与余额"));
         image.setOnMouseClicked(event -> {
             if (!busy && event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 1) query.run();
         });
         image.setOnKeyPressed(event -> {
             if (!busy && (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE)) { query.run(); event.consume(); }
         });
-        image.setOnContextMenuRequested(event -> { menu.accept((int) Math.round(event.getScreenX()), (int) Math.round(event.getScreenY())); event.consume(); });
         bubble.setId("workbench-pet-bubble"); bubble.getStyleClass().add("workbench-pet-bubble");
         bubble.setWrapText(true); bubble.setMinWidth(0); bubble.setMaxWidth(Double.MAX_VALUE);
         bubble.setMinHeight(Region.USE_PREF_SIZE); bubble.setVisible(false);

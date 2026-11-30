@@ -33,7 +33,7 @@ class WorkbenchArtWindowTest {
                 var local=WorkbenchAssets.local();
                 for(String role:List.of("click","coin"))if(local.path(role).isPresent())
                     assertDoesNotThrow(()->new AudioClip(local.path(role).orElseThrow().toUri().toString())); // decode only, no play
-                for(String id:List.of("workbench-new-session","workbench-project-entry","workbench-toggle-navigation","workbench-toggle-sounds","workbench-send"))
+                for(String id:List.of("workbench-new-session","workbench-project-entry","workbench-toggle-navigation","workbench-toggle-sounds","workbench-send","workbench-settings"))
                     assertNotNull(((ButtonBase)view.lookup("#"+id)).getGraphic(),id);
                 if(local.path("new-session").isPresent())assertEquals(local.path("new-session").orElseThrow(),Path.of(java.net.URI.create(WorkbenchTheme.NEW_SESSION.getUrl())));
                 assertEquals(UiFonts.DEFAULT_FAMILY,((Label)view.lookup(".workbench-title")).getFont().getFamily());
@@ -58,6 +58,7 @@ class WorkbenchArtWindowTest {
             // Use the already installed frame, without constructing a second renderer.
             var frame=app.character.animation.sprite.SpriteModel.local().frame("idle",0);
             swing(()->{window.showPetFrame(frame);return null;});
+            window.showPetBubble("博士，今天消耗了约0.1美元；估算余额还有约8.9美元。",javafx.util.Duration.seconds(20));
             fx(()->{
                 var view=(WorkbenchView)((JFXPanel)window.getContentPane()).getScene().getRoot();
                 view.applyCss();view.layout();
@@ -67,7 +68,7 @@ class WorkbenchArtWindowTest {
                 ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),"png",output.resolve("workbench-ledger.png").toFile());
                 return null;
             });
-            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true soundsToggle=true silentAudioDecode=true voiceOnlyCompanion=true");
+            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true soundsToggle=true silentAudioDecode=true textReport=true bottomSettings=true");
         } finally { swing(()->{window.dispose();return null;}); }
     }
 }

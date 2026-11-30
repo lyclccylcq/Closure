@@ -122,7 +122,7 @@ public final class AccountQueries implements AutoCloseable {
     static String message(Throwable error) {
         if (error instanceof BalanceException failure) {
             if (failure.action() == BalanceException.Action.CONFIGURE_OPENAI_ADMIN)
-                return "博士，还没配置管理密钥，请从右键菜单打开“账户管理…”保存。";
+                return "博士，还没配置管理密钥。请打开工作台的“设置／管理”，或桌面右键的“账户管理…”保存。";
             return failure.getMessage();
         }
         return "博士，账本暂时没查到，稍后再试一下吧。";

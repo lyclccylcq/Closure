@@ -26,7 +26,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiConsumer;
 
 public final class WorkbenchWindow extends JFrame {
     private volatile boolean disposed;
@@ -41,7 +40,7 @@ public final class WorkbenchWindow extends JFrame {
     private final AtomicReference<PetFrame> petFrame = new AtomicReference<>();
     private final AtomicBoolean petFrameQueued = new AtomicBoolean();
     private Runnable petInteraction = () -> { };
-    private BiConsumer<Integer, Integer> petMenu = (x, y) -> { };
+    private Runnable settingsAction = () -> { };
     private record PetFrame(long epoch, BufferedImage image) { }
 
     public WorkbenchWindow() {
@@ -115,6 +114,9 @@ public final class WorkbenchWindow extends JFrame {
             if (!disposed) {
                 try {
                     view = new WorkbenchView(sessions, this::chooseProject, speech, activity);
+                    view.setSettingsAction(() -> SwingUtilities.invokeLater(() -> {
+                        if (!disposed && windowVisible) settingsAction.run();
+                    }));
                     view.setVisible(windowVisible);
                     panel.setScene(new Scene(view));
                     publishPetFrame();
@@ -165,16 +167,14 @@ public final class WorkbenchWindow extends JFrame {
             if (frame != null && frame.epoch() == petEpoch.get() && windowVisible) {
                 view.showPetFrame(frame.image(), () -> SwingUtilities.invokeLater(() -> {
                     if (!disposed && windowVisible) petInteraction.run();
-                }), (x, y) -> SwingUtilities.invokeLater(() -> {
-                    if (!disposed && windowVisible) petMenu.accept(x, y);
                 }));
             }
         });
     }
 
-    public void setPetActions(Runnable interact, BiConsumer<Integer, Integer> menu) {
-        petInteraction = interact; petMenu = menu;
-    }
+    public void setPetActions(Runnable interact) { petInteraction = java.util.Objects.requireNonNull(interact); }
+
+    public void setSettingsAction(Runnable action) { settingsAction = java.util.Objects.requireNonNull(action); }
 
     public void clearPetFrames() {
         petEpoch.incrementAndGet(); petFrame.set(null); hidePetBubble();

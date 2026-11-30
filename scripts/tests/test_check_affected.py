@@ -13,6 +13,15 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_settings_presentation_only_selects_its_ui_and_owned_query_contracts(self):
+        scope=checks.select(["src/main/java/app/ui/account/AccountManagerWindow.java","src/main/java/app/ui/account/BalanceSyncWindow.java"])
+        self.assertEqual(scope["groups"],["account-settings"])
+        self.assertEqual(scope["java"],["app.ui.account.AccountQueriesTest"])
+        self.assertIn("AccountManagerWindowTest",scope["native"])
+        self.assertIn("AccountFundsWindowTest",scope["native"])
+        self.assertNotIn("PersistentAdminRestartWindowTest",scope["native"])
+        self.assertNotIn("MacOsKeychainNativeTest",scope["native"])
+
     def test_shared_user_bubble_style_maps_to_chat_layout_without_account_backends(self):
         scope=checks.select(["src/main/java/app/ui/chat/MessageBubble.java","src/main/resources/ui/message-bubbles.css"])
         self.assertEqual(scope["groups"],["chat-ui"])
@@ -35,7 +44,7 @@ class SelectionTests(unittest.TestCase):
                                "src/main/java/app/billing/BalanceReport.java"])
         self.assertIn("AccountMenuWindowTest", scope["native"])
         self.assertIn("AccountManagerWindowTest", scope["native"])
-        self.assertIn("PersistentAdminRestartWindowTest", scope["native"])
+        self.assertNotIn("PersistentAdminRestartWindowTest", scope["native"])
         self.assertIn("app.billing.BalanceReportTest", scope["java"])
         self.assertFalse(any("animation.sprite" in name or ".voice." in name or ".weather." in name for name in scope["java"]))
         self.assertNotIn("StartupGreetingWindowTest", scope["native"])
@@ -54,7 +63,7 @@ class SelectionTests(unittest.TestCase):
     def test_billing_changes_exclude_model_weather_and_font_windows(self):
         scope = checks.select(["src/main/java/app/billing/MacOsAdminKeyStore.java",
                                "src/main/java/app/ui/account/AccountManagerWindow.java"])
-        self.assertEqual(scope["groups"], ["account", "billing"])
+        self.assertEqual(scope["groups"], ["account-settings", "billing"])
         self.assertIn("app.billing.MacOsAdminKeyStoreTest", scope["java"])
         self.assertIn("PersistentAdminRestartWindowTest", scope["native"])
         self.assertNotIn("NewModelWindowTest", scope["native"])
