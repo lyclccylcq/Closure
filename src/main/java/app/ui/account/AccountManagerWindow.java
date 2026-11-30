@@ -9,7 +9,7 @@ import java.awt.Component;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 
-/** Credential settings only. Never queries usage, syncs funding or starts speech. */
+/** Credential form with optional workbench tools; opening or saving never queries or speaks. */
 public final class AccountManagerWindow extends AccountDialog {
     private final BalanceService balances;
     private final Runnable beforeChange;
