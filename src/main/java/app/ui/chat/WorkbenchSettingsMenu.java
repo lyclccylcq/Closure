@@ -21,7 +21,8 @@ final class WorkbenchSettingsMenu {
         menu.setId("workbench-settings-menu");
         menu.getStyleClass().add("workbench-settings-menu");
         menu.setStyle(UiFonts.fxStyle("-fx-font-size: 13px;"));
-        menu.getScene().getStylesheets().add(Objects.requireNonNull(
+        // PopupWindow copies owner scene stylesheets on show; root-local CSS survives it.
+        menu.getScene().getRoot().getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/ui/settings-menu.css")).toExternalForm());
         menu.setAutoHide(true);
         menu.setHideOnEscape(true);
