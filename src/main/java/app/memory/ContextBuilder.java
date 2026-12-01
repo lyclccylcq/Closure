@@ -16,6 +16,10 @@ public final class ContextBuilder {
     // UTF-8 byte count is a deliberately conservative token upper estimate, not an exact tokenizer.
     public static int estimate(String text) { return text.getBytes(StandardCharsets.UTF_8).length+24; }
     public static Context build(ConversationStore store,String session,String system,String input) {
+        // Data and memory-version must describe the same snapshot across concurrent sessions.
+        synchronized(store){return assemble(store,session,system,input);}
+    }
+    private static Context assemble(ConversationStore store,String session,String system,String input){
         for(var memory:store.allMemories())if(memory.expires()>0 && memory.expires()<=store.clock().millis())store.forget(memory.id());
         var current=store.session(session);String project=current.project();
         int window;

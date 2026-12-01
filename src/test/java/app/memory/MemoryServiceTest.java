@@ -85,4 +85,12 @@ class MemoryServiceTest {
         }
     }
 
+    @Test void shutdownDrainsQueuedSessionSelectionWrites()throws Exception{
+        var registry=new Conversations(temp,()->new Client());
+        String last=registry.create("/synthetic/project").get().conversationId();
+        for(int i=0;i<40;i++)registry.active(i==39?last:"daily");
+        registry.close();
+        try(var store=new ConversationStore(temp)){assertEquals(last,store.setting("active-session","daily"));}
+    }
+
 }

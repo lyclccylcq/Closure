@@ -22,7 +22,7 @@ public final class Conversations implements AutoCloseable {
     private final Map<String,ChatService> services=new ConcurrentHashMap<>();
     private final ExecutorService io=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"conversation-storage");t.setDaemon(true);return t;});
     private ConversationStore storage;
-    private volatile boolean closed;
+    private volatile boolean closed,closing;
 
     public Conversations(Path directory,Supplier<AiModelClient> clients) { this.directory=directory;this.clients=clients; }
     public static synchronized Conversations application() {
@@ -35,10 +35,13 @@ public final class Conversations implements AutoCloseable {
         return application;
     }
     private synchronized ConversationStore store() { if(closed)throw new IllegalStateException("会话管理已关闭");if(storage==null)storage=new ConversationStore(directory);return storage; }
-    public <T> CompletableFuture<T> read(Function<ConversationStore,T> action) { return CompletableFuture.supplyAsync(()->action.apply(store()),io); }
+    public <T> CompletableFuture<T> read(Function<ConversationStore,T> action) {
+        if(closed||closing)return CompletableFuture.failedFuture(new IllegalStateException("会话管理已关闭"));
+        try{return CompletableFuture.supplyAsync(()->action.apply(store()),io);}catch(java.util.concurrent.RejectedExecutionException closed){return CompletableFuture.failedFuture(closed);}
+    }
     public ChatService daily() { return service(new ConversationStore.Session("daily","日常通讯","","",0)); }
     public ChatService service(ConversationStore.Session session) {
-        if(closed)throw new IllegalStateException("会话管理已关闭");
+        if(closed||closing)throw new IllegalStateException("会话管理已关闭");
         return services.computeIfAbsent(session.id(),id->new ChatService(clients.get(),this::store,session));
     }
     public CompletableFuture<ChatService> create(String project) { return read(s->s.create(project)).thenApply(this::service); }
@@ -52,7 +55,9 @@ public final class Conversations implements AutoCloseable {
     }
     public CompletableFuture<Void> delete(String id) { return change(s->s.delete(id)).thenRun(()->{ChatService old=services.remove(id);if(old!=null)old.close();}); }
     @Override public void close() {
-        if(closed)return;
+        synchronized(this){if(closed||closing)return;closing=true;}
+        io.shutdown();
+        try{io.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
         var closes=services.values().stream().map(ChatService::shutdown).toArray(CompletableFuture[]::new);
         try{CompletableFuture.allOf(closes).get(5,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception ignored){}
         synchronized(this){closed=true;if(storage!=null)storage.close();}
