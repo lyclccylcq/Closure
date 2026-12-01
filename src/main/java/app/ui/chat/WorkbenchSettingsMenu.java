@@ -15,15 +15,14 @@ import java.util.Objects;
 /** The workbench settings popup owns its styling and follows the workbench lifetime. */
 final class WorkbenchSettingsMenu {
     private final ContextMenu menu = new ContextMenu();
+    private final String stylesheet = Objects.requireNonNull(
+            getClass().getResource("/ui/settings-menu.css")).toExternalForm();
 
     WorkbenchSettingsMenu(Runnable openAccounts, Runnable openMemory) {
         UiFonts.javaFxFamily();
         menu.setId("workbench-settings-menu");
         menu.getStyleClass().add("workbench-settings-menu");
         menu.setStyle(UiFonts.fxStyle("-fx-font-size: 13px;"));
-        // PopupWindow copies owner scene stylesheets on show; root-local CSS survives it.
-        menu.getScene().getRoot().getStylesheets().add(Objects.requireNonNull(
-                getClass().getResource("/ui/settings-menu.css")).toExternalForm());
         menu.setAutoHide(true);
         menu.setHideOnEscape(true);
         menu.setConsumeAutoHidingEvents(true);
@@ -40,6 +39,9 @@ final class WorkbenchSettingsMenu {
         if (menu.isShowing()) {
             hide();
         } else if (anchor.getScene() != null && anchor.getScene().getWindow().isShowing()) {
+            // PopupControl inherits parent stylesheets from its owner node on every show.
+            var stylesheets = anchor.getScene().getRoot().getStylesheets();
+            if (!stylesheets.contains(stylesheet)) stylesheets.add(stylesheet);
             menu.show(anchor, Side.TOP, 0, -8);
         }
     }

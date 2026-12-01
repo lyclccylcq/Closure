@@ -62,12 +62,14 @@ class WorkbenchSettingsMenuTest {
                     Parent surface = menu.getScene().getRoot();
                     surface.applyCss(); surface.layout();
                     capture(surface, "settings-popup");
-                    System.out.println("SETTINGS_POPUP_BOUNDS width=" + menu.getWidth() + " height=" + menu.getHeight() + " root=" + surface.getBoundsInLocal());
-                    assertTrue(menu.getWidth() >= 240 && menu.getWidth() < 280);
-                    assertTrue(menu.getHeight() >= 80 && menu.getHeight() < 115);
+                    var panel = menu.getSkin().getNode();
+                    var bounds = panel.localToScreen(panel.getLayoutBounds());
+                    System.out.println("SETTINGS_POPUP_BOUNDS panel=" + bounds + " windowWidth=" + menu.getWidth());
+                    assertTrue(bounds.getWidth() >= 240 && bounds.getWidth() < 280);
+                    assertTrue(bounds.getHeight() >= 80 && bounds.getHeight() < 115);
                     var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
-                    assertTrue(menu.getY() + menu.getHeight() <= anchor.getMinY() - 4);
-                    assertEquals(anchor.getMinX(), menu.getX(), 2);
+                    assertTrue(bounds.getMaxY() <= anchor.getMinY() - 4);
+                    assertEquals(anchor.getMinX(), bounds.getMinX(), 2);
                     for (var item : menu.getItems()) {
                         assertNotNull(item.getGraphic());
                         Parent row = (Parent) item.getStyleableNode();
