@@ -176,7 +176,7 @@ class PetWorkbenchDockTest {
             await(() -> fx(() -> Math.abs(view().getWidth() - 1040) < 2));
             fx(() -> {
                 assertLongTranscript(); capture("dock-conversation-compact");
-                ((ToggleButton) view().lookup("#workbench-toggle-files")).fire();
+                ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
                 return null;
             });
             fx(() -> {
@@ -186,7 +186,7 @@ class PetWorkbenchDockTest {
             });
             fx(() -> {
                 assertLongTranscript(); capture("dock-panels");
-                ((ToggleButton) view().lookup("#workbench-toggle-files")).fire();
+                ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
                 ((ToggleButton) view().lookup("#workbench-toggle-navigation")).fire();
                 return null;
             });
@@ -321,7 +321,7 @@ class PetWorkbenchDockTest {
     private Label assistant() { return (Label) view().lookup(".workbench-assistant-message"); }
     private ListView<?> sessions() { return (ListView<?>) view().lookup("#workbench-sessions"); }
     private void capture(String name) throws Exception {
-        String output = System.getProperty("closure.dockEvidence"); if (output == null) return;
+        String output = System.getProperty("closure.dockEvidence", "target/dock");
         Path folder = Path.of(output); Files.createDirectories(folder);
         ImageIO.write(SwingFXUtils.fromFXImage(view().snapshot(null, null), null), "png", folder.resolve(name + ".png").toFile());
     }

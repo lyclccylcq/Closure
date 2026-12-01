@@ -34,6 +34,10 @@ class WorkbenchArtWindowTest {
                     assertNotNull(((ButtonBase)view.lookup("#"+id)).getGraphic(),id);
                 if(local.path("new-session").isPresent())assertEquals(local.path("new-session").orElseThrow(),Path.of(java.net.URI.create(WorkbenchTheme.NEW_SESSION.getUrl())));
                 assertEquals(UiFonts.DEFAULT_FAMILY,((Label)view.lookup(".workbench-title")).getFont().getFamily());
+                var brand=(Label)view.lookup(".workbench-brand");
+                assertTrue(brand.getTextFill() instanceof Color);
+                assertTrue(contrast((Color)brand.getTextFill(),Color.web("#201b36"))>=4.5,"Logo text remains legible against its background");
+                var logo=(ImageView)view.lookup("#workbench-logo");assertNotNull(logo.getEffect());assertTrue(logo.getFitWidth()>=24);
                 assertNull(view.lookup("#workbench-toggle-sounds"));
                 var settings=(Button)view.lookup("#workbench-settings");
                 assertTrue(settings.getGraphic() instanceof ImageView);
@@ -69,7 +73,9 @@ class WorkbenchArtWindowTest {
                 ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),"png",output.resolve("workbench-ledger.png").toFile());
                 return null;
             });
-            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true noUiSounds=true batSettings=true batFallback=true textReport=true bottomSettings=true");
+            System.out.println("CLOSURE_WORKBENCH_ART_NATIVE_PASS selectedBlueCyan=true icons=true simplifiedChineseFont=true noUiSounds=true batSettings=true logoContrast=true batFallback=true textReport=true bottomSettings=true");
         } finally { swing(()->{window.dispose();return null;}); }
-    }
+    }    private static double contrast(Color first,Color second) {double a=luminance(first),b=luminance(second);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);}
+    private static double luminance(Color color) {double[] rgb={color.getRed(),color.getGreen(),color.getBlue()};for(int i=0;i<3;i++)rgb[i]=rgb[i]<=.04045?rgb[i]/12.92:Math.pow((rgb[i]+.055)/1.055,2.4);return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];}
+
 }

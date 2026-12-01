@@ -109,7 +109,7 @@ class ChatTypographyLayoutTest {
                 assertUsableWidth();
                 assertBounds();
                 capture("chat-layout-narrow");
-                ((ToggleButton) view().lookup("#workbench-toggle-files")).fire();
+                ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
                 return null;
             });
             fx(() -> {

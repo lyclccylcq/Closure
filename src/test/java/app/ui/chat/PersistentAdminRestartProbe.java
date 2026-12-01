@@ -30,7 +30,8 @@ public final class PersistentAdminRestartProbe {
                     var input=named(window,"account-admin-key",JPasswordField.class);var save=named(window,"account-admin-save",JButton.class);
                     assertEquals(0,input.getPassword().length);assertFalse(save.isEnabled());
                     assertEquals(app.billing.AdminKeyState.SAVED,input.getClientProperty("closure.adminKeyState"));
-                    assertTrue(input.getAccessibleContext().getAccessibleDescription().contains("留空不更改"));
+                    assertEquals(Boolean.TRUE,input.getClientProperty("closure.adminKeyMasked"));
+                    assertTrue(input.getAccessibleContext().getAccessibleDescription().contains("已隐藏"));
                     input.setText("synthetic-replacement-check");assertTrue(save.isEnabled());input.setText("");input.postActionEvent();assertFalse(save.isEnabled());return null;
                 });
                 var report=balances.query().get(6,TimeUnit.SECONDS);assertTrue(report.costSpeechText().contains("1.2美元"));

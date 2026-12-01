@@ -35,8 +35,8 @@ final class WorkbenchView extends BorderPane {
     private final BorderPane conversation = new BorderPane();
     private final Label conversationTitle = new Label();
     private final SplitPane content = new SplitPane();
-    private final ToggleButton showFiles = new ToggleButton("项目文件", WorkbenchTheme.icon(WorkbenchTheme.DIRECTORY));
-    private double projectWidth = 306;
+    private final ToggleButton showSummary = new ToggleButton("摘要", WorkbenchTheme.glyph("changes"));
+    private double summaryWidth = 306;
     private WorkbenchPetDock petDock;
     private Runnable openSettings = () -> {};
 
@@ -72,7 +72,7 @@ final class WorkbenchView extends BorderPane {
         folder.setMaxWidth(Double.MAX_VALUE);
         folder.textProperty().bind(project.directory().map(WorkbenchProjectPane::fileName).orElse("打开项目"));
         folder.setOnAction(event -> {
-            showFiles.setSelected(true);
+            showSummary.setSelected(true);
             if (project.directory().get() == null) project.chooseDirectory();
         });
 
@@ -122,7 +122,7 @@ final class WorkbenchView extends BorderPane {
         Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
         settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
-        settings.setTooltip(new Tooltip("API 管理、余额同步与查询"));
+        settings.setTooltip(new Tooltip("API 管理与余额同步"));
         settings.setOnAction(event -> { openSettings.run(); });
         VBox navigation = new VBox(10, identity, add, WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settings);
@@ -150,16 +150,16 @@ final class WorkbenchView extends BorderPane {
             setLeft(visible ? navigation : null);
         });
 
-        showFiles.setId("workbench-toggle-files");
-        showFiles.getStyleClass().add("workbench-panel-toggle");
-        showFiles.setTooltip(new Tooltip("显示或隐藏项目文件"));
-        showFiles.selectedProperty().addListener((property, oldValue, visible) -> { setFilesVisible(visible); });
-        HBox toolbar = new HBox(11, showNavigation, conversationTitle, showFiles);
+        showSummary.setId("workbench-toggle-summary");
+        showSummary.getStyleClass().add("workbench-panel-toggle");
+        showSummary.setTooltip(new Tooltip("显示或隐藏项目改动摘要"));
+        showSummary.selectedProperty().addListener((property, oldValue, visible) -> { setSummaryVisible(visible); });
+        HBox toolbar = new HBox(11, showNavigation, conversationTitle, showSummary);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("workbench-toolbar");
         conversation.setTop(toolbar);
 
-        project.setId("workbench-project-pane");
+        project.setId("workbench-summary-pane");
         project.setMinWidth(245);
         SplitPane.setResizableWithParent(project, false);
         content.getStyleClass().add("workbench-panels");
@@ -168,13 +168,14 @@ final class WorkbenchView extends BorderPane {
         newSession();
     }
 
-    private void setFilesVisible(boolean visible) {
+    private void setSummaryVisible(boolean visible) {
         if (visible) {
             content.getItems().add(project);
+            project.refresh();
             double available = content.getWidth();
-            content.setDividerPositions(available > 0 ? 1 - projectWidth / available : 0.65);
+            content.setDividerPositions(available > 0 ? 1 - summaryWidth / available : 0.65);
         } else {
-            if (project.getWidth() > 0) projectWidth = project.getWidth();
+            if (project.getWidth() > 0) summaryWidth = project.getWidth();
             content.getItems().remove(project);
         }
     }
@@ -186,7 +187,7 @@ final class WorkbenchView extends BorderPane {
     }
 
     void openProject(Path directory) {
-        showFiles.setSelected(true);
+        showSummary.setSelected(true);
         project.openProject(directory);
     }
 

@@ -13,6 +13,22 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_git_summary_maps_to_its_real_git_contract_and_ui_without_backends(self):
+        scope=checks.select(["src/main/java/app/ui/chat/ProjectChanges.java","src/main/java/app/ui/chat/WorkbenchProjectPane.java"])
+        self.assertEqual(scope["java"],["app.ui.chat.ProjectChangesTest"])
+        self.assertIn("WorkbenchWindowTest",scope["native"])
+        self.assertNotIn("AccountMenuWindowTest",scope["native"])
+        self.assertNotIn("StartupGreetingWindowTest",scope["native"])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+
+    def test_restart_mask_probe_does_not_pull_in_billing_unit_suites(self):
+        scope=checks.select(["src/test/java/app/ui/chat/PersistentAdminRestartProbe.java"])
+        self.assertEqual(scope["java"],[])
+        self.assertEqual(scope["native"],["PersistentAdminRestartWindowTest"])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+
     def test_workbench_styles_keep_ui_coverage_without_asset_or_backend_units(self):
         scope=checks.select(["src/main/resources/ui/workbench.css"])
         self.assertEqual(scope["java"],[])

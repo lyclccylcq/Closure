@@ -15,7 +15,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.TreeView;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -71,7 +70,7 @@ class WorkbenchWindowTest {
     }
 
     @Test
-    void workbenchRetainsSessionsAndPreviewsOnlyTheSelectedProjectFile() throws Exception {
+    void workbenchRetainsSessionsAndPreviewsOnlySelectedProjectChanges() throws Exception {
         previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
         if (previousMascotDirectory == null) {
             Path mascot = Files.createDirectory(temporary.resolve("mascot"));
@@ -104,6 +103,11 @@ class WorkbenchWindowTest {
         Files.write(project.resolve("sample.bin"), new byte[] {0, 1, 2});
         Path unrelated = Files.writeString(temporary.resolve("outside.txt"), "outside the selected project");
         Files.createSymbolicLink(project.resolve("z-outside.txt"), unrelated);
+
+        Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("工作台从这里预览项目文件。","初始内容。"));
+        git(project,"init","-q");git(project,"config","user.name","Fixture");git(project,"config","user.email","fixture@example.invalid");git(project,"config","commit.gpgSign","false");
+        git(project,"add","src","README.md","sample.bin");git(project,"commit","-qm","initial");
+        Files.writeString(sources.resolve("WorkspaceTask.java"),source);Files.write(project.resolve("sample.bin"),new byte[]{0,3,4});
 
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
                 new VoiceProfile("synthetic", temporary.resolve("unused.wav"), "Synthetic", "zh")),
@@ -226,44 +230,21 @@ class WorkbenchWindowTest {
             view().openProject(project);
             return null;
         });
-        await(() -> files().getRoot() != null && files().getRoot().getChildren().size() == 4);
-        fx(() -> {
-            assertEquals("示例项目", button("workbench-project-entry").getText());
-            files().getRoot().getChildren().getFirst().setExpanded(true);
-            return null;
-        });
-        await(() -> files().getExpandedItemCount() == 5
-                && files().getTreeItem(1).getValue().toString().contains("WorkspaceTask.java"));
-        fx(() -> {
-            files().getSelectionModel().select(4);
-            return null;
-        });
-        await(() -> shows("无法读取此文件"));
-        fx(() -> {
-            files().getSelectionModel().select(3);
-            return null;
-        });
-        await(() -> shows("此文件无法按 UTF-8 文本预览"));
-        fx(() -> {
-            files().getSelectionModel().select(2);
-            files().getSelectionModel().select(1);
-            return null;
-        });
-        await(() -> source.equals(preview().getText()));
-
-        fx(() -> {
-            var selected = files().getSelectionModel().getSelectedItem();
-            filesToggle().fire();
-            conversationWidth();
-            assertNull(files());
-            assertTrue(shows(answer));
-            button("workbench-project-entry").fire();
-            assertTrue(filesToggle().isSelected());
-            conversationWidth();
-            assertSame(selected, files().getSelectionModel().getSelectedItem());
-            assertEquals(source, preview().getText());
-            return null;
-        });
+        await(() -> files().getItems().size() == 3);
+        fx(() -> { assertEquals("示例项目",button("workbench-project-entry").getText());selectChange("z-outside.txt");return null; });
+        await(() -> preview().getText().contains("符号链接"));assertFalse(fx(()->preview().getText()).contains("outside the selected project"));
+        fx(() -> {selectChange("sample.bin");return null;});await(()->preview().getText().contains("Binary files"));
+        fx(() -> {selectChange("src/WorkspaceTask.java");return null;});
+        await(() -> preview().getText().contains("+                    // 工作台从这里预览项目文件。") || preview().getText().contains("工作台从这里预览项目文件。"));
+        assertTrue(fx(()->preview().getText()).contains("-"));assertFalse(fx(()->preview().isEditable()));
+        Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("工作台从这里预览项目文件。","刷新后的注释。"));
+        fx(()->{button("workbench-refresh-summary").fire();return null;});await(()->preview().getText().contains("刷新后的注释。"));
+        Path plain=Files.createDirectory(temporary.resolve("无 Git 项目"));
+        fx(()->{view().openProject(plain);return null;});await(()->shows("此目录未使用 Git"));
+        fx(()->{view().openProject(plain);view().openProject(project);return null;});await(()->files().getItems().size()==3);
+        fx(()->{selectChange("src/WorkspaceTask.java");return null;});await(()->preview().getText().contains("刷新后的注释。"));
+        fx(() -> {filesToggle().fire();assertNull(files());button("workbench-project-entry").fire();assertTrue(filesToggle().isSelected());return null;});
+        await(()->files()!=null && files().getItems().size()==3 && preview().getText().contains("刷新后的注释。"));
 
         swing(() -> {
             window.setVisible(false);
@@ -274,7 +255,7 @@ class WorkbenchWindowTest {
         fx(() -> {
             assertEquals(2, sessions().getItems().size());
             assertTrue(shows(answer));
-            assertEquals(source, preview().getText());
+            assertTrue(preview().getText().contains("刷新后的注释。"));
             capture("workbench-preview");
             return null;
         });
@@ -304,7 +285,7 @@ class WorkbenchWindowTest {
         int previousStops = speechStops.get();
         swing(() -> { window.setVisible(false); return null; });
         await(() -> speechStops.get() > previousStops);
-        System.out.println("CLOSURE_WORKBENCH_NATIVE_PASS speech=true mascot=true layout=true theme=true sessions=true multiline=true restore=true preview=true");
+        System.out.println("CLOSURE_WORKBENCH_NATIVE_PASS speech=true mascot=true layout=true theme=true sessions=true multiline=true restore=true preview=true gitChanges=true refresh=true nonGit=true readOnly=true");
     }
 
     private void assertButtonGraphic(String id) {
@@ -313,8 +294,13 @@ class WorkbenchWindowTest {
         assertTrue(graphic.getImage().getWidth() > 0);
     }
 
+    private void selectChange(String path) { files().getSelectionModel().select(files().getItems().stream().filter(c->c.path().equals(path)).findFirst().orElseThrow()); }
+    private static void git(Path directory,String...args)throws Exception {
+        var argv=new ArrayList<>(List.of("git","-c","core.hooksPath=/dev/null"));argv.addAll(List.of(args));var builder=new ProcessBuilder(argv).directory(directory.toFile()).redirectErrorStream(true);
+        builder.environment().put("GIT_CONFIG_NOSYSTEM","1");builder.environment().put("GIT_CONFIG_GLOBAL","/dev/null");var process=builder.start();String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertEquals(0,process.waitFor(),output);
+    }
     private void capture(String name) throws IOException {
-        if (!Boolean.getBoolean("closure.workbenchPreview")) return;
+
         view().applyCss();
         view().layout();
         Path screenshot = Path.of("target", name + ".png").toAbsolutePath();
@@ -333,12 +319,12 @@ class WorkbenchWindowTest {
         return (ListView<?>) view().lookup("#workbench-sessions");
     }
 
-    private TreeView<?> files() {
-        return (TreeView<?>) view().lookup("#workbench-project-tree");
+    private ListView<ProjectChanges.Change> files() {
+        return (ListView<ProjectChanges.Change>) view().lookup("#workbench-changes-list");
     }
 
     private TextArea preview() {
-        return (TextArea) view().lookup("#workbench-file-preview");
+        return (TextArea) view().lookup("#workbench-change-preview");
     }
 
     private TextArea editor() {
@@ -350,7 +336,7 @@ class WorkbenchWindowTest {
     }
 
     private ToggleButton filesToggle() {
-        return (ToggleButton) view().lookup("#workbench-toggle-files");
+        return (ToggleButton) view().lookup("#workbench-toggle-summary");
     }
 
     private double conversationWidth() {

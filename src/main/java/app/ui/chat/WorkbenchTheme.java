@@ -23,7 +23,13 @@ final class WorkbenchTheme {
 
     private WorkbenchTheme() {}
 
-    static ImageView logo() { return icon(localImage("brand", "plus-pixel.png")); }
+    static ImageView logo() {
+        ImageView view = icon(localImage("brand", "plus-pixel.png"));
+        view.setId("workbench-logo"); view.setFitWidth(28); view.setFitHeight(24);
+        view.setEffect(new javafx.scene.effect.ColorAdjust(0, -0.35, 0.75, 0.15));
+        view.setAccessibleText("Closure 标识");
+        return view;
+    }
     static ImageView accountIcon(boolean busy) { return icon(localImage(busy ? "refresh" : "more", "plus-pixel.png")); }
 
     static javafx.scene.Node settingsIcon() { return settingsIcon(LOCAL); }
@@ -47,6 +53,7 @@ final class WorkbenchTheme {
         SVGPath icon = new SVGPath();
         icon.setContent(switch (kind) {
             case "send" -> "M2 8 L8 2 L14 8 L12 10 L9 7 L9 15 L7 15 L7 7 L4 10 Z";
+            case "changes" -> "M2 3 H14 V5 H2 Z M2 7 H10 V9 H2 Z M2 11 H14 V13 H2 Z";
             case "stop" -> "M3 3 H13 V13 H3 Z";
             default -> "M2 2 H14 V14 H2 Z M4 4 V12 H6 V4 Z M8 4 V12 H12 V4 Z";
         });
