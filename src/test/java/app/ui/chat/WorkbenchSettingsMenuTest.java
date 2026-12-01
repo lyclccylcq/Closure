@@ -15,6 +15,9 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.PickResult;
 import javafx.scene.paint.Color;
 import javafx.stage.Window;
 import org.junit.jupiter.api.Test;
@@ -23,8 +26,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
-import java.awt.Robot;
-import java.awt.event.InputEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
@@ -102,18 +103,21 @@ class WorkbenchSettingsMenuTest {
 
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(menu::isShowing);
-                var outside = fx(() -> root(workbench).lookup("#workbench-toggle-navigation")
-                        .localToScreen(root(workbench).lookup("#workbench-toggle-navigation").getBoundsInLocal()));
-                Robot robot = new Robot();
-                robot.mouseMove((int) outside.getCenterX(), (int) outside.getCenterY());
-                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
-                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+                fx(() -> {
+                    var outside = root(workbench).lookup("#workbench-toggle-navigation");
+                    var bounds = outside.localToScreen(outside.getBoundsInLocal());
+                    // Use the real owner-window event chain without OS mouse permissions.
+                    outside.fireEvent(new MouseEvent(MouseEvent.MOUSE_PRESSED, 1, 1,
+                            bounds.getCenterX(), bounds.getCenterY(), MouseButton.PRIMARY, 1,
+                            false, false, false, false, true, false, false, false, false, true,
+                            new PickResult(outside, 1, 1)));
+                    return null;
+                });
                 await(() -> !menu.isShowing());
 
                 fx(() -> {
-                    // The outside click is consumed; restore navigation if a platform forwarded it.
                     ToggleButton sidebar = (ToggleButton) root(workbench).lookup("#workbench-toggle-navigation");
-                    if (!sidebar.isSelected()) sidebar.fire();
+                    assertTrue(sidebar.isSelected(), "Outside dismissal consumes the owner click");
                     settings(workbench).fire();
                     assertTrue(menu.isShowing());
                     sidebar.fire();
