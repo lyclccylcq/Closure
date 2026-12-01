@@ -246,6 +246,9 @@ class WorkbenchWindowTest {
         fx(() -> {filesToggle().fire();assertNull(files());button("workbench-project-entry").fire();assertTrue(filesToggle().isSelected());return null;});
         await(()->files()!=null && files().getItems().size()==3 && preview().getText().contains("刷新后的注释。") && !button("workbench-refresh-summary").isDisabled());
 
+        // Capture the ready summary before JFXPanel is temporarily hidden by the restore check.
+        fx(() -> { capture("workbench-preview"); return null; });
+
         swing(() -> {
             window.setVisible(false);
             window.setVisible(true);
@@ -256,7 +259,6 @@ class WorkbenchWindowTest {
             assertEquals(2, sessions().getItems().size());
             assertTrue(shows(answer));
             assertTrue(preview().getText().contains("刷新后的注释。"));
-            capture("workbench-preview");
             return null;
         });
 
