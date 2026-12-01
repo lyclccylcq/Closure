@@ -38,7 +38,7 @@ class MemoryServiceTest {
     }
     @Test void queuedCancelledFailedAndLateCallbacksDoNotAddFacts()throws Exception{
         Client client=new Client();try(var registry=new Conversations(temp,()->client)){
-            registry.change(s->s.setting("auto-memory","true")).get();var daily=registry.daily();
+            registry.change(s->s.putSetting("auto-memory","true")).get();var daily=registry.daily();
             var first=send(daily,"我希望回复简短一些");var old=client.take();var queued=new Result();var handle=daily.streamReply("排队输入",queued);daily.cancelReplies(List.of(handle));assertThrows(ExecutionException.class,queued::get);
             old.listener().onToken("{\"displayText\":\"残片");old.listener().onError(new IllegalStateException("fake"));assertThrows(ExecutionException.class,first::get);old.complete();
             assertTrue(registry.read(s->s.allMemories().isEmpty()).get());assertTrue(registry.read(s->s.transcript("daily",true).isEmpty()).get());
@@ -54,7 +54,7 @@ class MemoryServiceTest {
     }
     @Test void automaticExtractionIsOptInRejectsQuotesTemporaryStatesAndCredentials()throws Exception{
         try(var s=new ConversationStore(temp)){
-            MemoryRules.automatic(s,"以后叫我小林","source");assertTrue(s.memories("").isEmpty());s.setting("auto-memory","true");
+            MemoryRules.automatic(s,"以后叫我小林","source");assertTrue(s.memories("").isEmpty());s.putSetting("auto-memory","true");
             for(String value:List.of("他说“以后叫我小林”","假设我喜欢简短回答","我希望回复今天简短一些"))MemoryRules.automatic(s,value,"source");assertTrue(s.memories("").isEmpty());
             MemoryRules.automatic(s,"以后叫我小林","source");assertEquals("称呼",s.memories("").getFirst().key());
             assertThrows(IllegalArgumentException.class,()->MemoryRules.execute(s,"","记住：api key=sk-synthetic123456789000","source"));

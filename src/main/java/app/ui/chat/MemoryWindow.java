@@ -48,8 +48,8 @@ final class MemoryWindow extends Stage {
         Button clear=button("清空全部记忆","memory-clear",()->{if(confirm("清空全部长期记忆？聊天记录会保留，相关来源将退出后续上下文。"))changed(conversations.change(ConversationStore::clearMemories),"长期记忆已清空。");});
         memories.getSelectionModel().selectedItemProperty().addListener((p,a,m)->{if(m==null)return;key.setText(m.key());key.setDisable(true);scope.getSelectionModel().select(m.scope().isEmpty()?0:1);scope.setDisable(true);value.setText(m.value());source.setText("来源："+m.source()+"\n更新："+java.time.Instant.ofEpochMilli(m.updated())+(m.expires()==0?"":" · 有效至 "+java.time.Instant.ofEpochMilli(m.expires())));});
         source.setWrapText(true);automatic.setId("memory-automatic");budget.setId("memory-budget");
-        automatic.setOnAction(e->{if(!loading)changed(conversations.change(s->s.setting("auto-memory",Boolean.toString(automatic.isSelected()))),"自动记忆设置已保存。");});
-        Button saveBudget=button("保存预算","memory-budget-save",()->changed(conversations.change(s->s.setting("context-window",budget.getValue().toString())),"上下文预算已保存，包含 4096 的回复预留。"));
+        automatic.setOnAction(e->{if(!loading)changed(conversations.change(s->s.putSetting("auto-memory",Boolean.toString(automatic.isSelected()))),"自动记忆设置已保存。");});
+        Button saveBudget=button("保存预算","memory-budget-save",()->changed(conversations.change(s->s.putSetting("context-window",budget.getValue().toString())),"上下文预算已保存，包含 4096 的回复预留。"));
         VBox memoryPage=new VBox(9,automatic,new Label("记忆只在本机保存；更正与遗忘会停止旧记忆下的未完成回复。"),memories,scope,key,value,source,new HBox(8,fresh,save,forget,clear),new Label("上下文窗口预算（保守估算，非精确 token 数）"),new HBox(8,budget,saveBudget));
         memories.setPrefHeight(150);VBox.setVgrow(memories,Priority.ALWAYS);memoryPage.setPadding(new Insets(12));
         search.setId("memory-search");search.setPromptText("搜索选中会话所属范围的历史原文");search.setOnAction(e->search());

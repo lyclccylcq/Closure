@@ -45,7 +45,7 @@ public final class Conversations implements AutoCloseable {
     public ChatService temporary() { return new ChatService(clients.get()); }
     public CompletableFuture<List<ConversationStore.Session>> sessions() { return read(ConversationStore::sessions); }
     public CompletableFuture<String> active() { return read(s->s.setting("active-session","daily")); }
-    public void active(String id) { read(s->{s.setting("active-session",id);return null;}); }
+    public void active(String id) { read(s->{s.putSetting("active-session",id);return null;}); }
     public void invalidateViews() { services.values().forEach(ChatService::refreshFromStore); }
     public CompletableFuture<Void> change(java.util.function.Consumer<ConversationStore> action) {
         return read(s->{action.accept(s);return (Void)null;}).thenRun(this::invalidateViews);

@@ -15,7 +15,7 @@ class ConversationStoreTest {
         String project;
         try(var s=new ConversationStore(temp)){
             project=s.create("/synthetic/project-a").id();turn(s,"daily","one","合成对话","收到",List.of());
-            s.begin(project,"pending","未完成输入");s.draft(project,"恢复草稿");s.setting("active-session",project);
+            s.begin(project,"pending","未完成输入");s.draft(project,"恢复草稿");s.putSetting("active-session",project);
             s.remember("","回复偏好","简短回答","one",0);assertThrows(ConversationStore.StorageException.class,()->new ConversationStore(temp));
         }
         try(var s=new ConversationStore(temp)){

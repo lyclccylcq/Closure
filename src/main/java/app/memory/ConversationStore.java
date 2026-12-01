@@ -109,7 +109,7 @@ public final class ConversationStore implements AutoCloseable {
     public synchronized String setting(String key,String fallback) {
         return read(() -> { try(PreparedStatement p=db.prepareStatement("SELECT value FROM settings WHERE key=?")) { bind(p,key);try(ResultSet r=p.executeQuery()) { return r.next()?r.getString(1):fallback; } } });
     }
-    public synchronized void setting(String key,String value) { read(() -> update("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",key,value)); }
+    public synchronized void putSetting(String key,String value) { read(() -> update("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",key,value)); }
     public synchronized long version() { return Long.parseLong(setting("memory-version","0")); }
     private void invalidate() throws SQLException { update("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='memory-version'");update("DELETE FROM summaries"); }
     public synchronized void begin(String session,String id,String user) {

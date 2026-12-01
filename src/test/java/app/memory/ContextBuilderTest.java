@@ -28,7 +28,7 @@ class ContextBuilderTest {
     }
     @Test void oversizedCurrentInputIsRejectedWithoutSilentTruncation(){
         try(var s=new ConversationStore(temp)){
-            s.setting("context-window","12000");assertThrows(IllegalArgumentException.class,()->ContextBuilder.build(s,"daily","角色","中".repeat(6000)));
+            s.putSetting("context-window","12000");assertThrows(IllegalArgumentException.class,()->ContextBuilder.build(s,"daily","角色","中".repeat(6000)));
             ConversationStoreTest.turn(s,"daily","huge","中".repeat(20_000),"长文",List.of());
             var c=ContextBuilder.build(s,"daily","角色","接着讨论");assertTrue(ContextBuilder.total(c.messages())<12000-4096);assertEquals("接着讨论",c.messages().getLast().getContent());
         }
