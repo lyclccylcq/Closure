@@ -1,0 +1,61 @@
+package app.memory;
+
+import app.ai.AiModelClient;
+import app.ai.AiModelConfig;
+import app.ai.OpenAiCompatibleChatClient;
+import app.service.ChatService;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/** One application registry; windows borrow services and never own their lifetime. */
+public final class Conversations implements AutoCloseable {
+    private static volatile Conversations application;
+    private final Path directory;
+    private final Supplier<AiModelClient> clients;
+    private final Map<String,ChatService> services=new ConcurrentHashMap<>();
+    private final ExecutorService io=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"conversation-storage");t.setDaemon(true);return t;});
+    private ConversationStore storage;
+    private volatile boolean closed;
+
+    public Conversations(Path directory,Supplier<AiModelClient> clients) { this.directory=directory;this.clients=clients; }
+    public static synchronized Conversations application() {
+        if(application==null) {
+            application=new Conversations(Path.of(System.getProperty("closure.conversationsDirectory",Path.of(System.getProperty("user.home"),".closure","conversations").toString())),()->{
+                try{return new OpenAiCompatibleChatClient(AiModelConfig.fromEnvironment());}catch(RuntimeException invalid){return null;}
+            });
+            Runtime.getRuntime().addShutdownHook(new Thread(()->application.close(),"closure-conversations-close"));
+        }
+        return application;
+    }
+    private synchronized ConversationStore store() { if(closed)throw new IllegalStateException("会话管理已关闭");if(storage==null)storage=new ConversationStore(directory);return storage; }
+    public <T> CompletableFuture<T> read(Function<ConversationStore,T> action) { return CompletableFuture.supplyAsync(()->action.apply(store()),io); }
+    public ChatService daily() { return service(new ConversationStore.Session("daily","日常通讯","","",0)); }
+    public ChatService service(ConversationStore.Session session) {
+        if(closed)throw new IllegalStateException("会话管理已关闭");
+        return services.computeIfAbsent(session.id(),id->new ChatService(clients.get(),this::store,session));
+    }
+    public CompletableFuture<ChatService> create(String project) { return read(s->s.create(project)).thenApply(this::service); }
+    public ChatService temporary() { return new ChatService(clients.get()); }
+    public CompletableFuture<List<ConversationStore.Session>> sessions() { return read(ConversationStore::sessions); }
+    public CompletableFuture<String> active() { return read(s->s.setting("active-session","daily")); }
+    public void active(String id) { read(s->{s.setting("active-session",id);return null;}); }
+    public void invalidateViews() { services.values().forEach(ChatService::refreshFromStore); }
+    public CompletableFuture<Void> change(java.util.function.Consumer<ConversationStore> action) {
+        return read(s->{action.accept(s);return (Void)null;}).thenRun(this::invalidateViews);
+    }
+    public CompletableFuture<Void> delete(String id) { return change(s->s.delete(id)).thenRun(()->{ChatService old=services.remove(id);if(old!=null)old.close();}); }
+    @Override public void close() {
+        if(closed)return;
+        var closes=services.values().stream().map(ChatService::shutdown).toArray(CompletableFuture[]::new);
+        try{CompletableFuture.allOf(closes).get(5,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception ignored){}
+        synchronized(this){closed=true;if(storage!=null)storage.close();}
+        io.shutdown();services.clear();
+    }
+}

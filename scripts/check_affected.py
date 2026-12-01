@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "MemoryWindowTest": "nativeMemoryTest",
     "WorkbenchArtWindowTest": "nativeWorkbenchArtTest",
     "AccountMenuWindowTest": "nativeAccountMenuTest",
     "AccountManagerWindowTest": "nativeAccountManagerTest",
@@ -33,6 +34,8 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "conversation-memory": (["app/memory/*Test.java", "app/service/ChatServiceTest.java", "app/service/ConversationHistoryTest.java"], [], ["MemoryWindowTest", "ChatWindowLifecycleTest"]),
+    "memory-ui": ([], [], ["MemoryWindowTest", "ChatWindowLifecycleTest"]),
     "workbench-art": (["app/ui/chat/WorkbenchAssetsTest.java"], [],
                       ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-surface": ([], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
@@ -170,12 +173,14 @@ def groups_for(path, dependency_delta=None):
         return {"workflow"}, []
     if path in {"pom.xml", "src/main/java/module-info.java"}:
         if path == "pom.xml" and dependency_delta:
+            if dependency_delta <= {"sqlite-jdbc"}:
+                return {"conversation-memory", "build"}, []
             if dependency_delta <= {"spine-libgdx", "gdx"}:
                 return {"model", "build"}, []
             if all(value.startswith("javafx-") for value in dependency_delta):
                 return {"workbench", "chat-ui", "fonts", "model", "build"}, []
             raise ScopeError("New dependency needs an explicit affected-test mapping: " + ", ".join(sorted(dependency_delta)))
-        return {"build"}, []
+        return ({"conversation-memory", "build"} if path.endswith("module-info.java") else {"build"}), []
     if path.startswith(".mvn/") or path in {"mvnw", "mvnw.cmd"}:
         return {"build", "launcher"}, []
     if path in {"scripts/launch_desktop.py", "scripts/launch-desktop.command", "scripts/verify_startup.py"}:
@@ -195,8 +200,12 @@ def groups_for(path, dependency_delta=None):
     if path == "src/main/resources/ui/workbench.css":
         return {"workbench-style"}, []
     if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
-        return {"workbench-surface", "workbench-art"}, []
+        return {"workbench-surface", "memory-ui"}, []
     if path.startswith("src/"):
+        if "/memory/" in path or Path(path).name == "ChatService.java":
+            return {"conversation-memory"}, []
+        if Path(path).name in {"MemoryWindow.java", "MemoryWindowTest.java", "MemoryRestartProbe.java"}:
+            return {"memory-ui"}, []
         if Path(path).name == "WorkbenchWindowTest.java":
             return {"workbench-window"}, []
         if Path(path).name == "ChatTypographyLayoutTest.java":
@@ -301,7 +310,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

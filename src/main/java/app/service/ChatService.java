@@ -1,5 +1,10 @@
 package app.service;
 
+import app.memory.*;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.function.Consumer;
+import java.util.concurrent.CopyOnWriteArrayList;
 import app.ai.AiChatMessage;
 import app.ai.AiChatRequest;
 import app.ai.AiChatRole;
@@ -38,6 +43,12 @@ public class ChatService implements AutoCloseable {
             - 当前聊天没有文件操作、执行命令、联网查询或其他行动工具；不要声称已完成这些操作。
             """;
 
+    private final Supplier<ConversationStore> storageFactory;
+    private final ConversationStore.Session session;
+    private ConversationStore store;
+    private RuntimeException storageFailure;
+    private final List<Consumer<ConversationStore.Exchange>> observers=new CopyOnWriteArrayList<>();
+    private final CompletableFuture<Void> shutdown=new CompletableFuture<>();
     private final AiModelClient aiClient;
     private final String systemPrompt;
     private final PromptEnvironmentContext environmentContext=new PromptEnvironmentContext();
@@ -58,18 +69,31 @@ public class ChatService implements AutoCloseable {
         this(createAiClient());
     }
 
-    public ChatService(AiModelClient aiClient){
+    public ChatService(AiModelClient aiClient){ this(aiClient,null,null); }
+
+    public ChatService(AiModelClient aiClient,Supplier<ConversationStore> storageFactory,ConversationStore.Session session){
         this.aiClient=aiClient;
+        this.storageFactory=storageFactory;
+        this.session=session;
         systemPrompt=loadPrompt("/prompts/closure-role-card.zh-CN.txt") + "\n\n"
                 + loadPrompt("/prompts/closure-system-prompt.txt");
-        System.out.println(LOCAL_DIALOGUE_MARKER + " role=reviewed context=12-pairs memory=process-local");
+        System.out.println(LOCAL_DIALOGUE_MARKER + " role=reviewed context=12-pairs memory="+(session==null?"process-local":"local-sqlite"));
+        if(session!=null) post(() -> {
+            try { store=storageFactory.get();store.ensure(session.id(),session.title(),session.project());loadHistory(); }
+            catch(RuntimeException failure) { storageFailure=failure; }
+        });
     }
 
     private enum State { QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED }
 
     public final class Request implements AutoCloseable {
         private final long id=nextId.incrementAndGet();
+        private final String reference=UUID.randomUUID().toString();
         private final String input;
+        private boolean persisted,local;
+        private long memoryVersion;
+        private List<String> usedMemories=List.of();
+        public String reference(){ return reference; }
         private final ChatStreamListener listener;
         private final AtomicReference<State> state=new AtomicReference<>(State.QUEUED);
         private final StringBuilder raw=new StringBuilder();
@@ -118,6 +142,10 @@ public class ChatService implements AutoCloseable {
                 notifyError(request,new CancellationException("通讯会话已关闭"));
                 return;
             }
+            try {
+                if(storageFailure!=null)throw storageFailure;
+                if(store!=null){store.begin(session.id(),request.reference,input);request.persisted=true;}
+            }catch(RuntimeException failure){request.state.set(State.FAILED);notifyError(request,failure);return;}
             queue.addLast(request);
             startNext();
         })){
@@ -142,8 +170,8 @@ public class ChatService implements AutoCloseable {
         CompletableFuture<Void> result=new CompletableFuture<>();
         if(closed.get() || !post(() -> {
             cancelAllInLoop();
-            history.clear();
-            result.complete(null);
+            try { if(store!=null)store.archive(session.id());history.clear();publish(null);result.complete(null); }
+            catch(RuntimeException failure){result.completeExceptionally(failure);}
         })){
             result.completeExceptionally(new IllegalStateException("通讯会话已关闭"));
         }
@@ -160,6 +188,12 @@ public class ChatService implements AutoCloseable {
             }
             active=next;
             notifySafely(next.listener::onStarted);
+            if(store!=null){
+                try {
+                    String local=MemoryRules.execute(store,session.project(),next.input,next.reference);
+                    if(local!=null){next.local=true;next.memoryVersion=store.version();next.raw.append(localJson(local));complete(next);continue;}
+                }catch(RuntimeException failure){fail(next,failure);return;}
+            }
             if(aiClient==null){
                 fail(next,new IllegalStateException("通讯模块还没接上，请检查本地 AI 配置。"));
                 return;
@@ -170,6 +204,13 @@ public class ChatService implements AutoCloseable {
                     + environmentContext.currentContextPrompt()));
             messages.addAll(previous);
             messages.add(AiChatMessage.user(next.input));
+            if(store!=null){
+                try {
+                    String capabilities="\n当前会话能力：本机保存当前会话；可使用附带的有来源记忆与历史摘录，片段不等于全部前文。明确记忆命令支持“记住：内容”“记住项目：内容”“更正记忆：名称=新内容”“忘掉：名称”。只有应用事务完成才确认已保存或删除。没有通用联网、文件操作或命令执行工具。\n";
+                    var context=ContextBuilder.build(store,session.id(),systemPrompt+capabilities+environmentContext.currentContextPrompt(),next.input);
+                    messages=new ArrayList<>(context.messages());next.usedMemories=context.memories();next.memoryVersion=context.version();
+                }catch(RuntimeException failure){fail(next,failure);return;}
+            }
             // Rebuild from committed context, so cancelled turns cannot alter the policy.
             ChatReasoningPolicy policy=new ChatReasoningPolicy();
             for(AiChatMessage message:previous){
@@ -216,9 +257,16 @@ public class ChatService implements AutoCloseable {
             return;
         }
         if(!request.state.compareAndSet(State.RUNNING,State.COMPLETED)) return;
-        history.commit(new ConversationHistory.Turn(request.id,request.input,parsed.json(),parsed.reply()));
+        try {
+            if(store!=null){
+                store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),request.memoryVersion,!request.local,request.usedMemories);
+                if(!request.local)MemoryRules.automatic(store,request.input,request.reference);
+            }
+            history.commit(new ConversationHistory.Turn(request.id,request.input,parsed.json(),parsed.reply()));
+        }catch(RuntimeException failure){request.state.set(State.FAILED);terminal(request,"failed");notifyError(request,failure);active=null;post(this::startNext);return;}
         request.notified=true;
         notifySafely(() -> request.listener.onComplete(parsed.reply()));
+        if(store!=null)publish(store.transcript(session.id(),false).stream().filter(e->e.id().equals(request.reference)).findFirst().orElse(null));
         active=null;
         post(this::startNext);
     }
@@ -226,6 +274,7 @@ public class ChatService implements AutoCloseable {
     private void fail(Request request,Throwable error){
         if(active!=request || !request.state.compareAndSet(State.RUNNING,State.FAILED)) return;
         cancelTransport(request);
+        terminal(request,"failed");
         notifyError(request,error==null ? new IllegalStateException("模型连接失败") : error);
         active=null;
         post(this::startNext);
@@ -236,6 +285,7 @@ public class ChatService implements AutoCloseable {
             cancelTransport(request);
             queue.remove(request);
             if(active==request) active=null;
+            terminal(request,"cancelled");
             notifyError(request,new CancellationException("已停止回复"));
         }
         post(this::startNext);
@@ -249,6 +299,7 @@ public class ChatService implements AutoCloseable {
         for(Request request:pending){
             request.state.set(State.CANCELLED);
             cancelTransport(request);
+            terminal(request,"cancelled");
             notifyError(request,new CancellationException("已停止回复"));
         }
     }
@@ -288,9 +339,39 @@ public class ChatService implements AutoCloseable {
             try{
                 if(aiClient!=null) aiClient.close();
             }finally{
-                events.shutdown();
+                events.shutdown();shutdown.complete(null);
             }
         });
+    }
+
+    public boolean persistent(){return session!=null;}
+    public String project(){return session==null?"":session.project();}
+    public String conversationId(){return session==null?"":session.id();}
+    public CompletableFuture<Void> shutdown(){close();return shutdown.copy();}
+    public Runnable observe(Consumer<ConversationStore.Exchange> observer){observers.add(observer);return ()->observers.remove(observer);}
+    private void publish(ConversationStore.Exchange exchange){for(var observer:observers)notifySafely(()->observer.accept(exchange));}
+    private void terminal(Request request,String state){if(store!=null&&request.persisted)try{store.terminal(request.reference,state);}catch(RuntimeException ignored){/* Next open recovers pending rows as interrupted. */}}
+    private void loadHistory(){
+        history.clear();
+        for(var e:store.transcript(session.id(),true)){
+            var reply=new app.chat.model.AssistantReply(e.display(),e.speech(),app.voice.model.SpeechEmotion.valueOf(e.emotion()));
+            history.commit(new ConversationHistory.Turn(e.sequence(),e.user(),e.json(),reply));
+        }
+    }
+    public record Snapshot(ConversationStore.Session session,List<ConversationStore.Exchange> exchanges){}
+    public CompletableFuture<Snapshot> snapshot(){
+        CompletableFuture<Snapshot> result=new CompletableFuture<>();
+        if(!post(()->{try{if(storageFailure!=null)throw storageFailure;result.complete(new Snapshot(store.session(session.id()),store.transcript(session.id(),false)));}catch(RuntimeException failure){result.completeExceptionally(failure);}}))result.completeExceptionally(new IllegalStateException("会话已关闭"));
+        return result;
+    }
+    private static final AtomicLong draftClock=new AtomicLong();
+    public static long draftStamp(){return draftClock.updateAndGet(old->Math.max(old+1,System.currentTimeMillis()));}
+    public void saveDraft(String value){saveDraft(value,draftStamp());}
+    public void saveDraft(String value,long stamp){if(session!=null)post(()->{try{if(store!=null)store.draft(session.id(),value,stamp);}catch(RuntimeException failure){storageFailure=failure;}});}
+    public void refreshFromStore(){if(session!=null)post(()->{cancelAllInLoop();try{loadHistory();publish(null);}catch(RuntimeException failure){storageFailure=failure;publish(null);}});}
+    private static String localJson(String text){
+        String value=text.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n").replace("\r","\\r");
+        return "{\"displayText\":\""+value+"\",\"speechText\":\""+value+"\",\"dominantEmotion\":\"NEUTRAL\"}";
     }
 
     private static AiModelClient createAiClient(){

@@ -90,13 +90,17 @@ final class ChatInputBar extends HBox {
             stopButton.setStyle(ChatStyles.BUTTON_STYLE);
             Button newButton=new Button("新对话");
             newButton.setStyle(ChatStyles.BUTTON_STYLE);
-            newButton.setTooltip(new Tooltip("清空本次会话，重新开始"));
+            newButton.setTooltip(new Tooltip("保存当前记录并开始新对话"));
             UiFonts.applyJavaFxFont(newButton,14);
             newButton.setOnAction(event -> onNewConversation.run());
             HBox.setHgrow(inputField,Priority.ALWAYS);
             getChildren().addAll(inputField,sendButton,stopButton,newButton);
         }
     }
+
+    String text(){return inputField.getText();}
+    void text(String value){inputField.setText(value);}
+    void draftListener(Consumer<String> changed){inputField.textProperty().addListener((p,a,b)->changed.accept(b));}
 
     void focusInput(){
         inputField.requestFocus();

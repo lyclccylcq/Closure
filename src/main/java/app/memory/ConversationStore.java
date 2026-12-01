@@ -1,0 +1,198 @@
+package app.memory;
+
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.sql.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** Application-owned private SQLite storage. All callers use background executors. */
+public final class ConversationStore implements AutoCloseable {
+    public record Session(String id, String title, String project, String draft, long updated) {
+        @Override public String toString() { return title + (project.isEmpty() ? "" : " · " + Path.of(project).getFileName()); }
+    }
+    public record Exchange(long sequence, String id, String session, String user, String json,
+                           String display, String speech, String emotion, String state, boolean eligible) {
+        @Override public String toString() { return user.lines().findFirst().orElse(""); }
+    }
+    public record Memory(String id, String scope, String key, String value, String source, long updated, long expires) {
+        @Override public String toString() { return key + "：" + value; }
+    }
+    public record Summary(long through, String text) { }
+    public static final class StorageException extends RuntimeException {
+        StorageException() { super("无法读写本地会话数据，请检查目录权限、可用空间及是否已有可露正在运行。原数据未被替换。"); }
+    }
+    @FunctionalInterface private interface SqlTask<T> { T get() throws Exception; }
+    private final Clock clock;
+    private Connection db;
+    private FileChannel lockChannel;
+    private FileLock lock;
+    private boolean closed;
+
+    public ConversationStore(Path directory) { this(directory, Clock.systemDefaultZone()); }
+    public ConversationStore(Path directory, Clock clock) {
+        this.clock = clock;
+        try {
+            Files.createDirectories(directory);
+            try { Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------")); }
+            catch (UnsupportedOperationException ignored) { }
+            lockChannel = FileChannel.open(directory.resolve("conversations.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            lock = lockChannel.tryLock(); if (lock == null) throw new IllegalStateException();
+            Class.forName("org.sqlite.JDBC");
+            db = DriverManager.getConnection("jdbc:sqlite:" + directory.resolve("conversations.sqlite"));
+            try (Statement s = db.createStatement()) {
+                s.execute("PRAGMA foreign_keys=ON"); s.execute("PRAGMA busy_timeout=2500"); s.execute("PRAGMA journal_mode=WAL");
+                int version; try (ResultSet r=s.executeQuery("PRAGMA user_version")) { if(!r.next())throw new SQLException();version=r.getInt(1); }
+                if (version > 1) throw new IllegalStateException("Newer schema");
+                if (version == 0) transaction(() -> {
+                    s.execute("CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT NOT NULL,project TEXT NOT NULL,draft TEXT NOT NULL DEFAULT '',draft_time INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL)");
+                    s.execute("CREATE TABLE exchanges(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,user TEXT NOT NULL,json TEXT NOT NULL DEFAULT '',display TEXT NOT NULL DEFAULT '',speech TEXT NOT NULL DEFAULT '',emotion TEXT NOT NULL DEFAULT 'NEUTRAL',state TEXT NOT NULL,eligible INTEGER NOT NULL DEFAULT 0)");
+                    s.execute("CREATE INDEX session_order ON exchanges(session,seq)");
+                    s.execute("CREATE TABLE memories(id TEXT PRIMARY KEY,scope TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,source TEXT NOT NULL,updated INTEGER NOT NULL,expires INTEGER NOT NULL DEFAULT 0,UNIQUE(scope,key))");
+                    s.execute("CREATE TABLE uses(exchange TEXT NOT NULL REFERENCES exchanges(id) ON DELETE CASCADE,memory TEXT NOT NULL,PRIMARY KEY(exchange,memory))");
+                    s.execute("CREATE TABLE summaries(session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,through_seq INTEGER NOT NULL,text TEXT NOT NULL)");
+                    s.execute("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
+                    s.execute("INSERT INTO settings VALUES('memory-version','0')"); s.execute("PRAGMA user_version=1"); return null;
+                });
+                s.executeUpdate("UPDATE exchanges SET state='interrupted',eligible=0 WHERE state='pending'");
+            }
+            ensure("daily", "日常通讯", "");
+            try (var paths=Files.list(directory)) {
+                for (Path p:paths.filter(Files::isRegularFile).toList()) {
+                    try { Files.setPosixFilePermissions(p,PosixFilePermissions.fromString("rw-------")); }
+                    catch (UnsupportedOperationException ignored) { }
+                }
+            }
+        } catch (Exception failure) { close(); throw new StorageException(); }
+    }
+    private <T> T read(SqlTask<T> task) {
+        if (closed || db == null) throw new StorageException();
+        try { return task.get(); } catch (IllegalArgumentException | java.util.concurrent.CancellationException error) { throw error; }
+        catch (Exception error) { throw new StorageException(); }
+    }
+    private <T> T transaction(SqlTask<T> task) throws Exception {
+        if(!db.getAutoCommit())return task.get();
+        db.setAutoCommit(false);
+        try { T result=task.get(); db.commit(); return result; }
+        catch (Exception failure) { db.rollback(); throw failure; }
+        finally { db.setAutoCommit(true); }
+    }
+    private int update(String sql,Object... values) throws SQLException {
+        try (PreparedStatement p=db.prepareStatement(sql)) { bind(p,values); return p.executeUpdate(); }
+    }
+    private static void bind(PreparedStatement p,Object... values) throws SQLException { for(int i=0;i<values.length;i++) p.setObject(i+1,values[i]); }
+    private long now() { return clock.millis(); }
+    public Clock clock() { return clock; }
+    public synchronized Session ensure(String id,String title,String project) {
+        return read(() -> { update("INSERT OR IGNORE INTO sessions(id,title,project,updated) VALUES(?,?,?,?)",id,title,project,now()); return session(id); });
+    }
+    public synchronized Session create(String project) { return ensure(UUID.randomUUID().toString(),"新会话",project); }
+    public synchronized Session session(String id) {
+        return read(() -> { try (PreparedStatement p=db.prepareStatement("SELECT * FROM sessions WHERE id=?")) {
+            bind(p,id); try(ResultSet r=p.executeQuery()) { if(!r.next()) throw new IllegalStateException(); return new Session(r.getString("id"),r.getString("title"),r.getString("project"),r.getString("draft"),r.getLong("updated")); }
+        }});
+    }
+    public synchronized List<Session> sessions() {
+        return read(() -> { List<Session> rows=new ArrayList<>(); try (Statement p=db.createStatement();ResultSet r=p.executeQuery("SELECT * FROM sessions ORDER BY updated DESC,id")) {
+            while(r.next()) rows.add(new Session(r.getString("id"),r.getString("title"),r.getString("project"),r.getString("draft"),r.getLong("updated")));
+        } return List.copyOf(rows); });
+    }
+    public synchronized void draft(String session,String text) { draft(session,text,System.currentTimeMillis()); }
+    public synchronized void draft(String session,String text,long editedAt) { read(() -> update("UPDATE sessions SET draft=?,draft_time=? WHERE id=? AND draft_time<=?",text,editedAt,session,editedAt)); }
+    public synchronized String setting(String key,String fallback) {
+        return read(() -> { try(PreparedStatement p=db.prepareStatement("SELECT value FROM settings WHERE key=?")) { bind(p,key);try(ResultSet r=p.executeQuery()) { return r.next()?r.getString(1):fallback; } } });
+    }
+    public synchronized void setting(String key,String value) { read(() -> update("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",key,value)); }
+    public synchronized long version() { return Long.parseLong(setting("memory-version","0")); }
+    private void invalidate() throws SQLException { update("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='memory-version'");update("DELETE FROM summaries"); }
+    public synchronized void begin(String session,String id,String user) {
+        read(() -> transaction(() -> {
+            update("INSERT INTO exchanges(id,session,user,state) VALUES(?,?,?,'pending')",id,session,MemoryRules.secret(user)?"[含凭据的消息未保存]":user);
+            String title=shortText(user.strip().lines().findFirst().orElse("新会话"),30);
+            update("UPDATE sessions SET title=CASE WHEN title='新会话' THEN ? ELSE title END,draft='',updated=? WHERE id=?",title,now(),session); return null;
+        }));
+    }
+    public synchronized void finish(String id,String json,String display,String speech,String emotion,long expectedVersion,boolean eligible,List<String> used) {
+        read(() -> transaction(() -> {
+            if(version()!=expectedVersion) throw new java.util.concurrent.CancellationException("记忆已更新，本次旧上下文回复已停止。");
+            boolean redacted=MemoryRules.secret(json)||MemoryRules.secret(display)||MemoryRules.secret(speech);
+            String storedDisplay=redacted?"[含凭据的回复未保存]":display;
+            int count=update("UPDATE exchanges SET json=?,display=?,speech=?,emotion=?,state='completed',eligible=? WHERE id=? AND state='pending'",redacted?"{}":json,storedDisplay,redacted?"":speech,emotion,redacted?0:(eligible?1:0),id);
+            update("UPDATE exchanges SET eligible=0 WHERE id=? AND user='[含凭据的消息未保存]'",id);
+            if(count!=1) throw new IllegalStateException();
+            for(String memory:used) update("INSERT OR IGNORE INTO uses VALUES(?,?)",id,memory); return null;
+        }));
+    }
+    public synchronized void terminal(String id,String state) { read(() -> update("UPDATE exchanges SET state=?,eligible=0 WHERE id=? AND state='pending'",state,id)); }
+    private static Exchange exchange(ResultSet r) throws SQLException {
+        return new Exchange(r.getLong("seq"),r.getString("id"),r.getString("session"),r.getString("user"),r.getString("json"),r.getString("display"),r.getString("speech"),r.getString("emotion"),r.getString("state"),r.getBoolean("eligible"));
+    }
+    public synchronized List<Exchange> transcript(String session,boolean eligible) {
+        return read(() -> { List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT * FROM (SELECT * FROM exchanges WHERE session=?"+(eligible?" AND state='completed' AND eligible=1":"")+" ORDER BY seq DESC LIMIT 1000) ORDER BY seq")) {
+            bind(p,session);try(ResultSet r=p.executeQuery()) { while(r.next()) rows.add(exchange(r)); }
+        }return List.copyOf(rows); });
+    }
+    public synchronized List<Exchange> search(String project,String query,int limit) {
+        return read(() -> { List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session WHERE s.project=? AND e.eligible=1 AND e.state='completed' AND (instr(lower(e.user),lower(?))>0 OR instr(lower(e.display),lower(?))>0) ORDER BY e.seq DESC LIMIT ?")) {
+            bind(p,project,query,query,Math.min(100,Math.max(1,limit)));try(ResultSet r=p.executeQuery()) { while(r.next()) rows.add(exchange(r)); }
+        }return List.copyOf(rows); });
+    }
+    public synchronized List<Exchange> historySearch(String project,String query){
+        return read(()->{List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session WHERE s.project=? AND (instr(lower(e.user),lower(?))>0 OR instr(lower(e.display),lower(?))>0) ORDER BY e.seq DESC LIMIT 100")){bind(p,project,query,query);try(ResultSet r=p.executeQuery()){while(r.next())rows.add(exchange(r));}}return List.copyOf(rows);});
+    }
+    public synchronized List<Memory> memories(String project) {
+        return read(() -> { List<Memory> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT * FROM memories WHERE (scope='' OR scope=?) AND (expires=0 OR expires>?) ORDER BY updated DESC,id")) {
+            bind(p,project,now());try(ResultSet r=p.executeQuery()) { while(r.next()) rows.add(new Memory(r.getString("id"),r.getString("scope"),r.getString("key"),r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires"))); }
+        }return List.copyOf(rows); });
+    }
+    private void exclude(Memory old) throws SQLException {
+        update("UPDATE exchanges SET eligible=0 WHERE id=? OR id IN(SELECT exchange FROM uses WHERE memory=?) OR (session IN(SELECT id FROM sessions WHERE project=? OR ?='') AND (instr(user,?)>0 OR instr(display,?)>0))",old.source(),old.id(),old.scope(),old.scope(),old.value(),old.value());
+    }
+    public synchronized Memory remember(String scope,String key,String value,String source,long expires) {
+        if(key.isBlank()||value.isBlank()||key.length()>120||value.length()>2000||MemoryRules.secret(key+"="+value)) throw new IllegalArgumentException("记忆内容为空、过长或包含凭据，请检查后再保存。");
+        return read(() -> transaction(() -> {
+            Memory old=allMemories().stream().filter(m->m.scope().equals(scope)&&m.key().equals(key)).findFirst().orElse(null);
+            if(old!=null) exclude(old);
+            String id=old==null?UUID.randomUUID().toString():old.id();update("INSERT INTO memories VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value,source=excluded.source,updated=excluded.updated,expires=excluded.expires",id,scope,key,value,source,now(),expires);invalidate();return new Memory(id,scope,key,value,source,now(),expires);
+        }));
+    }
+    public synchronized void forget(String id) {
+        read(() -> transaction(() -> {
+            Memory old;try(PreparedStatement p=db.prepareStatement("SELECT * FROM memories WHERE id=?")) { bind(p,id);try(ResultSet r=p.executeQuery()) { if(!r.next())return null;old=new Memory(id,r.getString("scope"),r.getString("key"),r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires")); } }
+            exclude(old);update("DELETE FROM memories WHERE id=?",id);update("DELETE FROM uses WHERE memory=?",id);invalidate();return null;
+        }));
+    }
+    public synchronized void clearMemories() { read(() -> transaction(() -> { for(Memory m:allMemories()) exclude(m);update("DELETE FROM memories");update("DELETE FROM uses");invalidate();return null; })); }
+    public synchronized List<Memory> allMemories() {
+        return read(() -> { List<Memory> rows=new ArrayList<>();try(Statement p=db.createStatement();ResultSet r=p.executeQuery("SELECT * FROM memories ORDER BY updated DESC")) { while(r.next())rows.add(new Memory(r.getString("id"),r.getString("scope"),r.getString("key"),r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires"))); }return List.copyOf(rows); });
+    }
+    private boolean sourceInSession(Memory memory,String session) throws SQLException {
+        try(PreparedStatement p=db.prepareStatement("SELECT 1 FROM exchanges WHERE id=? AND session=?")){bind(p,memory.source(),session);try(ResultSet r=p.executeQuery()){return r.next();}}
+    }
+    public synchronized void delete(String id) {
+        if(id.equals("daily"))throw new IllegalArgumentException("日常通讯请使用清空记录，保留入口。");
+        read(() -> transaction(() -> { for(Memory m:allMemories())if(sourceInSession(m,id)) forget(m.id());update("DELETE FROM sessions WHERE id=?",id);invalidate();return null; }));
+    }
+    public synchronized void clearTranscript(String id) { read(() -> transaction(() -> { for(Memory m:allMemories())if(sourceInSession(m,id)) forget(m.id());update("DELETE FROM exchanges WHERE session=?",id);update("DELETE FROM summaries WHERE session=?",id);update("UPDATE sessions SET draft='' WHERE id=?",id);invalidate();return null; })); }
+    public synchronized void archive(String id) { read(() -> transaction(() -> {
+        Session old=session(id);List<Exchange> turns=transcript(id,false);
+        if(!turns.isEmpty()) { String archive=UUID.randomUUID().toString();ensure(archive,shortText(turns.getFirst().user(),30),old.project());update("UPDATE exchanges SET session=? WHERE session=?",archive,id);update("UPDATE summaries SET session=? WHERE session=?",archive,id); }
+        update("UPDATE sessions SET draft='' WHERE id=?",id);return null;
+    })); }
+    public synchronized Summary summary(String session,long through,String text) {
+        return read(() -> { update("INSERT INTO summaries VALUES(?,?,?) ON CONFLICT(session) DO UPDATE SET through_seq=excluded.through_seq,text=excluded.text",session,through,text);return new Summary(through,text); });
+    }
+    public static String shortText(String text,int points) { return text.codePointCount(0,text.length())<=points?text:text.substring(0,text.offsetByCodePoints(0,points))+"…"; }
+    public static long untilTonight(Clock clock) { return java.time.LocalDate.now(clock).plusDays(1).atStartOfDay(clock.getZone()).toInstant().toEpochMilli(); }
+    @Override public synchronized void close() {
+        if(closed)return;closed=true;
+        try{if(db!=null)db.close();}catch(Exception ignored){}try{if(lock!=null)lock.release();}catch(Exception ignored){}try{if(lockChannel!=null)lockChannel.close();}catch(Exception ignored){}
+    }
+}
