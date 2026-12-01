@@ -1,0 +1,176 @@
+package app.ui.chat;
+
+import app.character.CharacterActivityListener;
+import app.memory.Conversations;
+import app.ui.UiFonts;
+import javafx.application.Platform;
+import javafx.embed.swing.JFXPanel;
+import javafx.embed.swing.SwingFXUtils;
+import javafx.scene.Parent;
+import javafx.scene.SnapshotParameters;
+import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.paint.Color;
+import javafx.stage.Window;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
+import java.awt.Robot;
+import java.awt.event.InputEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfSystemProperty(named = "closure.nativeSettingsMenuTest", matches = "true")
+class WorkbenchSettingsMenuTest {
+    @TempDir Path temp;
+
+    @Test
+    void nativeSettingsPopupPreservesActionsKeyboardDismissalAndOwnerLifetime() throws Exception {
+        try (var registry = new Conversations(temp.resolve("data"), () -> null)) {
+            AtomicInteger accounts = new AtomicInteger();
+            WorkbenchWindow workbench = edt(() -> {
+                var window = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);
+                window.setSettingsAction(accounts::incrementAndGet);
+                window.setVisible(true);
+                return window;
+            });
+            try {
+                workbench.whenReady().get(12, TimeUnit.SECONDS);
+                await(() -> ((ListView<?>) root(workbench).lookup("#workbench-sessions")).getItems().size() == 1);
+                fx(() -> { settings(workbench).fire(); return null; });
+                await(() -> popup() != null);
+                ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
+                fx(() -> {
+                    assertEquals(2, menu.getItems().size());
+                    assertEquals("API 账户管理", menu.getItems().get(0).getText());
+                    assertEquals("会话与记忆", menu.getItems().get(1).getText());
+                    assertEquals("workbench-memory-menu", menu.getItems().get(1).getId());
+                    Parent surface = menu.getScene().getRoot();
+                    surface.applyCss(); surface.layout();
+                    assertTrue(menu.getWidth() >= 240 && menu.getWidth() < 280);
+                    assertTrue(menu.getHeight() >= 80 && menu.getHeight() < 115);
+                    var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
+                    assertTrue(menu.getY() + menu.getHeight() <= anchor.getMinY() - 4);
+                    assertEquals(anchor.getMinX(), menu.getX(), 2);
+                    for (var item : menu.getItems()) {
+                        assertNotNull(item.getGraphic());
+                        Parent row = (Parent) item.getStyleableNode();
+                        Label label = (Label) row.lookup(".label");
+                        assertEquals(UiFonts.DEFAULT_FAMILY, label.getFont().getFamily());
+                        assertTrue(row.getBoundsInParent().getHeight() >= 34);
+                    }
+                    capture(surface, "settings-popup");
+                    menu.getItems().get(0).getStyleableNode().requestFocus();
+                    capture(surface, "settings-popup-focused");
+                    capture(root(workbench), "settings-owner");
+                    settings(workbench).fire();
+                    assertFalse(menu.isShowing(), "Repeated activation toggles the same popup closed");
+                    settings(workbench).fire();
+                    assertSame(menu, popup());
+                    menu.getItems().get(0).fire();
+                    assertFalse(menu.isShowing());
+                    return null;
+                });
+                await(() -> accounts.get() == 1);
+                fx(() -> { settings(workbench).fire(); key(popup(), KeyCode.DOWN); key(popup(), KeyCode.DOWN); key(popup(), KeyCode.ENTER); return null; });
+                await(() -> memory() != null);
+                assertFalse(fx(menu::isShowing));
+                fx(() -> { memory().close(); settings(workbench).fire(); key(popup(), KeyCode.ESCAPE); return null; });
+                await(() -> !menu.isShowing());
+
+                fx(() -> { settings(workbench).fire(); return null; });
+                await(menu::isShowing);
+                var outside = fx(() -> root(workbench).lookup("#workbench-toggle-navigation")
+                        .localToScreen(root(workbench).lookup("#workbench-toggle-navigation").getBoundsInLocal()));
+                Robot robot = new Robot();
+                robot.mouseMove((int) outside.getCenterX(), (int) outside.getCenterY());
+                robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
+                robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
+                await(() -> !menu.isShowing());
+
+                fx(() -> {
+                    // The outside click is consumed; restore navigation if a platform forwarded it.
+                    ToggleButton sidebar = (ToggleButton) root(workbench).lookup("#workbench-toggle-navigation");
+                    if (!sidebar.isSelected()) sidebar.fire();
+                    settings(workbench).fire();
+                    assertTrue(menu.isShowing());
+                    sidebar.fire();
+                    assertFalse(menu.isShowing(), "Removing the anchor sidebar dismisses its popup");
+                    sidebar.fire();
+                    settings(workbench).fire();
+                    return null;
+                });
+                edt(() -> { workbench.setVisible(false); return null; });
+                await(() -> !menu.isShowing());
+                edt(() -> { workbench.setVisible(true); return null; });
+                await(() -> root(workbench).isVisible());
+                fx(() -> { settings(workbench).fire(); return null; });
+                await(menu::isShowing);
+                edt(() -> { workbench.dispose(); return null; });
+                await(() -> !menu.isShowing());
+                assertEquals(1, accounts.get());
+                System.out.println("CLOSURE_SETTINGS_MENU_PASS styled=true scFont=true anchored=true actions=true keyboard=true outsideDismissal=true reusable=true ownerLifecycle=true isolatedStorage=true");
+            } finally {
+                edt(() -> { workbench.dispose(); return null; });
+                fx(() -> { if (memory() != null) memory().close(); return null; });
+            }
+        }
+    }
+
+    private static Parent root(WorkbenchWindow window) {
+        return ((JFXPanel) window.getContentPane()).getScene().getRoot();
+    }
+
+    private static Button settings(WorkbenchWindow window) {
+        return (Button) root(window).lookup("#workbench-settings");
+    }
+
+    private static ContextMenu popup() {
+        return Window.getWindows().stream().filter(w -> w instanceof ContextMenu && w.isShowing())
+                .map(w -> (ContextMenu) w).findFirst().orElse(null);
+    }
+
+    private static MemoryWindow memory() {
+        return Window.getWindows().stream().filter(w -> w instanceof MemoryWindow && w.isShowing())
+                .map(w -> (MemoryWindow) w).findFirst().orElse(null);
+    }
+
+    private static void key(ContextMenu menu, KeyCode code) {
+        menu.getScene().getRoot().fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
+    }
+
+    private static void capture(Parent root, String name) throws Exception {
+        root.applyCss(); root.layout();
+        var parameters = new SnapshotParameters(); parameters.setFill(Color.TRANSPARENT);
+        Path folder = Path.of("target/settings-menu"); Files.createDirectories(folder);
+        ImageIO.write(SwingFXUtils.fromFXImage(root.snapshot(parameters, null), null), "png", folder.resolve(name + ".png").toFile());
+    }
+
+    private static <T> T fx(Callable<T> action) throws Exception {
+        var task = new FutureTask<>(action); Platform.runLater(task); return task.get(12, TimeUnit.SECONDS);
+    }
+
+    private static <T> T edt(Callable<T> action) throws Exception {
+        var task = new FutureTask<>(action); SwingUtilities.invokeAndWait(task); return task.get();
+    }
+
+    private static void await(Callable<Boolean> check) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        while (System.nanoTime() < until) { if (fx(check)) return; Thread.sleep(30); }
+        assertTrue(fx(check));
+    }
+}
