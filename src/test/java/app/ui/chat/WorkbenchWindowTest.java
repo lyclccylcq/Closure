@@ -240,7 +240,7 @@ class WorkbenchWindowTest {
         Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("工作台从这里预览项目文件。","刷新后的注释。"));
         fx(()->{button("workbench-refresh-summary").fire();return null;});await(()->preview().getText().contains("刷新后的注释。"));
         Path plain=Files.createDirectory(temporary.resolve("无 Git 项目"));
-        fx(()->{view().openProject(plain);return null;});await(()->shows("此目录未使用 Git"));
+        fx(()->{view().openProject(plain);return null;});await(()->shows("此目录未使用 Git，暂无改动摘要。"));
         fx(()->{view().openProject(plain);view().openProject(project);return null;});await(()->files().getItems().size()==3);
         fx(()->{selectChange("src/WorkspaceTask.java");return null;});await(()->preview().getText().contains("刷新后的注释。"));
         fx(() -> {filesToggle().fire();assertNull(files());button("workbench-project-entry").fire();assertTrue(filesToggle().isSelected());return null;});

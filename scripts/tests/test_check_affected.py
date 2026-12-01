@@ -22,6 +22,12 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(scope["build"])
         self.assertFalse(scope["startup"])
 
+    def test_a_window_fixture_only_edit_checks_only_that_window(self):
+        scope=checks.select(["src/test/java/app/ui/chat/WorkbenchWindowTest.java"])
+        self.assertEqual(scope["java"],[])
+        self.assertEqual(scope["native"],["WorkbenchWindowTest"])
+        self.assertTrue(scope["build"])
+
     def test_restart_mask_probe_does_not_pull_in_billing_unit_suites(self):
         scope=checks.select(["src/test/java/app/ui/chat/PersistentAdminRestartProbe.java"])
         self.assertEqual(scope["java"],[])
