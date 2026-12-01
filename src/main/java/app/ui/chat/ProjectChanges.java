@@ -166,6 +166,15 @@ final class ProjectChanges implements AutoCloseable {
     private Output command(Path directory, int limit, boolean truncate, String... arguments) throws IOException {
         if (closed || Thread.currentThread().isInterrupted()) throw new IOException("项目改动读取已取消。");
         List<String> command = new ArrayList<>(List.of("git", "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "color.ui=false"));
+        if (arguments.length > 0 && (arguments[0].equals("status") || arguments[0].equals("diff"))) {
+            Output filters = command(directory, LIST_LIMIT, false, "config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$");
+            if (filters.code() != 0 && filters.code() != 1) throw new IOException("无法读取项目 Git 设置，请检查配置后重试。");
+            for (String key : filters.text().split("\\x00", -1)) {
+                if (key.startsWith("filter.") && (key.endsWith(".clean") || key.endsWith(".smudge") || key.endsWith(".process") || key.endsWith(".required"))) {
+                    command.add("-c"); command.add(key + (key.endsWith(".required") ? "=false" : "="));
+                }
+            }
+        }
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
         builder.environment().entrySet().removeIf(e -> e.getKey().matches("(?i).*(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL).*") || e.getKey().startsWith("GIT_")

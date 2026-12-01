@@ -244,7 +244,7 @@ class WorkbenchWindowTest {
         fx(()->{view().openProject(plain);view().openProject(project);return null;});await(()->files().getItems().size()==3);
         fx(()->{selectChange("src/WorkspaceTask.java");return null;});await(()->preview().getText().contains("刷新后的注释。"));
         fx(() -> {filesToggle().fire();assertNull(files());button("workbench-project-entry").fire();assertTrue(filesToggle().isSelected());return null;});
-        await(()->files()!=null && files().getItems().size()==3 && preview().getText().contains("刷新后的注释。"));
+        await(()->files()!=null && files().getItems().size()==3 && preview().getText().contains("刷新后的注释。") && !button("workbench-refresh-summary").isDisabled());
 
         swing(() -> {
             window.setVisible(false);

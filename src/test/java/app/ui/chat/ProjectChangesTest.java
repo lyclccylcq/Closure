@@ -56,9 +56,10 @@ class ProjectChangesTest {
         assertThrows(java.io.IOException.class,()->service.preview(new ProjectChanges.Snapshot(project,true,List.of(escape),""),escape));
     }
     @Test void previewDoesNotInvokeRepositoryDiffTextconvOrFsmonitorCommands() throws Exception {
-        write("tracked.txt","before\n");write(".gitattributes","tracked.txt diff=fixture\n");git("add",".");git("commit","-qm","initial");
+        write("tracked.txt","before\n");write(".gitattributes","tracked.txt diff=fixture filter=fixture\n");git("add",".");git("commit","-qm","initial");
         Files.writeString(project.resolve(".git/fake-hook"),"#!/bin/sh\nprintf called > .git/called\n");
         git("config","diff.fixture.command","/bin/sh .git/fake-hook");git("config","diff.fixture.textconv","/bin/sh .git/fake-hook");git("config","core.fsmonitor","/bin/sh .git/fake-hook");
+        git("config","filter.fixture.clean","/bin/sh .git/fake-hook");git("config","filter.fixture.process","/bin/sh .git/fake-hook");git("config","filter.fixture.required","true");
         write("tracked.txt","after\n");var snapshot=service.read(project);assertTrue(service.preview(snapshot,file(snapshot,"tracked.txt")).contains("+after"));assertFalse(Files.exists(project.resolve(".git/called")));
     }
     @Test void binaryInvalidUtf8AndEmptyUntrackedFilesHaveClearPreviews() throws Exception {
