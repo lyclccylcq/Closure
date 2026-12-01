@@ -34,6 +34,7 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "memory-window": ([], [], ["MemoryWindowTest"]),
     "memory-fixture": ([], [], []),
     "memory-probe": (["app/memory/ConversationStoreTest.java"], [], []),
     "conversation-memory": (["app/memory/*Test.java", "app/service/ChatServiceTest.java", "app/service/ConversationHistoryTest.java"], [], ["MemoryWindowTest", "ChatWindowLifecycleTest"]),
@@ -204,6 +205,8 @@ def groups_for(path, dependency_delta=None):
     if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "memory-ui"}, []
     if path.startswith("src/"):
+        if path == "src/test/java/app/ui/chat/MemoryWindowTest.java":
+            return {"memory-window"}, []
         if path.startswith("src/test/java/app/memory/"):
             return ({"memory-probe"} if Path(path).name == "MemoryRestartProbe.java" else {"memory-fixture"}), []
         if "/memory/" in path or Path(path).name == "ChatService.java":
@@ -314,7 +317,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

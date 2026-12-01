@@ -71,7 +71,8 @@ class MemoryWindowTest {
             WorkbenchWindow w=workbench;ChatWindow c=desktop;edt(()->{if(w!=null)w.dispose();if(c!=null)c.dispose();return null;});fx(()->{if(memory()!=null)memory().close();return null;});registry.close();if(reopened!=null)reopened.close();speech.close();
         }
     }
-    private static Parent root(javax.swing.JFrame window){return ((JFXPanel)window.getContentPane()).getScene().getRoot();}
+    private static Parent root(javax.swing.JFrame window){JFXPanel panel=findPanel(window.getContentPane());return panel==null||panel.getScene()==null?null:panel.getScene().getRoot();}
+    private static JFXPanel findPanel(java.awt.Container parent){if(parent instanceof JFXPanel panel)return panel;for(var child:parent.getComponents())if(child instanceof java.awt.Container nested){var panel=findPanel(nested);if(panel!=null)return panel;}return null;}
     private static TextArea editor(Parent root){return (TextArea)root.lookup("#workbench-editor");}
     private static MemoryWindow memory(){return javafx.stage.Window.getWindows().stream().filter(w->w instanceof MemoryWindow&&w.isShowing()).map(w->(MemoryWindow)w).findFirst().orElse(null);}
     private static String text(javafx.scene.Node node){StringBuilder b=new StringBuilder();if(node instanceof Labeled l)b.append(l.getText());if(node instanceof Parent p)for(var child:p.getChildrenUnmodifiable())b.append(text(child));return b.toString();}

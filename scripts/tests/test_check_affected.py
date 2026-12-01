@@ -13,6 +13,11 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_memory_native_fixture_retry_only_selects_its_window(self):
+        scope=checks.select(["src/test/java/app/ui/chat/MemoryWindowTest.java"])
+        self.assertEqual(scope["native"],["MemoryWindowTest"])
+        self.assertEqual(scope["java"],[])
+
     def test_memory_fixture_retries_do_not_repeat_unchanged_production_suites(self):
         scope=checks.select(["src/test/java/app/memory/MemoryServiceTest.java","src/test/java/app/memory/ConversationStoreTest.java"])
         self.assertEqual(scope["java"],["app.memory.ConversationStoreTest","app.memory.MemoryServiceTest"])
