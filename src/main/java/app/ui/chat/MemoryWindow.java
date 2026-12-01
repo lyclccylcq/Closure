@@ -76,7 +76,9 @@ final class MemoryWindow extends Stage {
             String retained=sessions.getSelectionModel().getSelectedItem()==null?"daily":sessions.getSelectionModel().getSelectedItem().id();
             loading=true;sessions.getItems().setAll((List<ConversationStore.Session>)data.get(0));memories.getItems().setAll((List<ConversationStore.Memory>)data.get(1));automatic.setSelected(data.get(2).equals("true"));
             try{budget.getValueFactory().setValue(Integer.parseInt((String)data.get(3)));}catch(NumberFormatException ignored){}
-            loading=false;sessions.getItems().stream().filter(s->s.id().equals(retained)).findFirst().or(()->sessions.getItems().stream().findFirst()).ifPresent(s->sessions.getSelectionModel().select(s));
+            loading=false;
+            if(memories.getSelectionModel().getSelectedItem()==null){key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");}
+            sessions.getItems().stream().filter(s->s.id().equals(retained)).findFirst().or(()->sessions.getItems().stream().findFirst()).ifPresent(s->sessions.getSelectionModel().select(s));
             if(status.getText().equals("正在读取本机会话…"))status.setText("会话和记忆均在本机；临时聊天不会保存或使用长期记忆。");
         }));
     }

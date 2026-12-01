@@ -53,6 +53,7 @@ class MemoryWindowTest {
             await(()->((ListView<?>)memory().getScene().lookup("#memory-list")).getItems().size()==1);
             fx(()->{capture(memory().getScene().getRoot(),"memory-settings");((ListView<?>)memory().getScene().lookup("#memory-list")).getSelectionModel().selectFirst();((Button)memory().getScene().lookup("#memory-forget")).fire();return null;});
             await(()->registry.read(s->s.memories("").isEmpty()).get());
+            await(()->((TextField)memory().getScene().lookup("#memory-key")).getText().isEmpty());
             fx(()->{((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().selectFirst();((Button)memory().getScene().lookup("#memory-temporary")).fire();return null;});
             await(()->((ListView<?>)root(first).lookup("#workbench-sessions")).getItems().size()==2);
             fx(()->{editor(root(first)).setText("临时聊天内容");((Button)root(first).lookup("#workbench-send")).fire();return null;});

@@ -30,6 +30,7 @@ final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
     private long sessionRevision;
+    private boolean closed;
     private final Supplier<ChatService> services;
     private final ChatSpeechController speech;
     private final CharacterActivityListener activity;
@@ -198,26 +199,29 @@ final class WorkbenchView extends BorderPane {
     }
 
     private void newSession() {
+        if(closed)return;
         if(conversations==null){addSession(new Session(services.get(),speech,activity));return;}
         String scope=project.directory().get()==null?"":project.directory().get().toString();
         conversations.create(scope).whenComplete((service,error)->javafx.application.Platform.runLater(()->{
-            if(error!=null){conversationTitle.setText("创建失败："+MemoryWindow.explain(error));return;}
+            if(closed)return;
+            if(error!=null){conversationTitle.textProperty().unbind();conversationTitle.setText("创建失败："+MemoryWindow.explain(error));return;}
             addSession(new Session(service,speech,activity));
         }));
     }
 
     private void addSession(Session session){sessions.getItems().addFirst(session);sessions.getSelectionModel().select(session);}
     void openMemory(){
-        if(conversations==null)return;
+        if(conversations==null||closed)return;
         if(memoryWindow!=null)memoryWindow.close();
         Session selected=sessions.getSelectionModel().getSelectedItem();String scope=selected==null?"":selected.service.project();
         memoryWindow=new MemoryWindow(conversations,scope,this::refreshSessions,()->addSession(new Session(conversations.temporary(),speech,activity,"临时聊天")));
         memoryWindow.show();
     }
     private void refreshSessions(){
+        if(closed)return;
         long ticket=++sessionRevision;
         conversations.sessions().thenCombine(conversations.active(),(rows,active)->new Object[]{rows,active}).whenComplete((data,error)->javafx.application.Platform.runLater(()->{
-            if(ticket!=sessionRevision)return;
+            if(closed||ticket!=sessionRevision)return;
             if(error!=null){conversationTitle.textProperty().unbind();conversationTitle.setText(MemoryWindow.explain(error));return;}
             var old=new java.util.HashMap<String,Session>();for(Session item:sessions.getItems())if(item.service.persistent())old.put(item.service.conversationId(),item);
             Session before=sessions.getSelectionModel().getSelectedItem();String retained=before==null?(String)data[1]:before.service.conversationId();
@@ -257,6 +261,7 @@ final class WorkbenchView extends BorderPane {
     void hidePetBubble() { if (petDock != null) petDock.hideBubble(); }
 
     void close() {
+        closed=true;
         if (petDock != null) petDock.close();
         project.close();++sessionRevision;
         if(memoryWindow!=null)memoryWindow.close();
