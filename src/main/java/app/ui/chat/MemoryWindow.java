@@ -46,7 +46,7 @@ final class MemoryWindow extends Stage {
         Button fresh=button("新增","memory-new",()->{memories.getSelectionModel().clearSelection();key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");});
         Button forget=button("忘掉此条","memory-forget",()->{var selected=memories.getSelectionModel().getSelectedItem();if(selected!=null)changed(conversations.change(s->s.forget(selected.id())),"已经遗忘，后续上下文不会再召回相关内容。");});
         Button clear=button("清空全部记忆","memory-clear",()->{if(confirm("清空全部长期记忆？聊天记录会保留，相关来源将退出后续上下文。"))changed(conversations.change(ConversationStore::clearMemories),"长期记忆已清空。");});
-        memories.getSelectionModel().selectedItemProperty().addListener((p,a,m)->{if(m==null)return;key.setText(m.key());key.setDisable(true);scope.getSelectionModel().select(m.scope().isEmpty()?0:1);scope.setDisable(true);value.setText(m.value());source.setText("来源："+m.source()+"\n更新："+java.time.Instant.ofEpochMilli(m.updated())+(m.expires()==0?"":" · 有效至 "+java.time.Instant.ofEpochMilli(m.expires())));});
+        memories.getSelectionModel().selectedItemProperty().addListener((p,a,m)->{if(m==null)return;key.setText(m.key());key.setDisable(true);scope.getSelectionModel().select(m.scope().isEmpty()?0:1);scope.setDisable(true);value.setText(m.value());source.setText("来源："+(m.source().startsWith("manual:")?"手动设置":"聊天记录")+"\n更新："+localTime(m.updated())+(m.expires()==0?"":" · 有效至 "+localTime(m.expires())));});
         source.setWrapText(true);automatic.setId("memory-automatic");budget.setId("memory-budget");
         automatic.setOnAction(e->{if(!loading)changed(conversations.change(s->s.putSetting("auto-memory",Boolean.toString(automatic.isSelected()))),"自动记忆设置已保存。");});
         Button saveBudget=button("保存预算","memory-budget-save",()->changed(conversations.change(s->s.putSetting("context-window",budget.getValue().toString())),"上下文预算已保存，包含 4096 的回复预留。"));
@@ -59,12 +59,13 @@ final class MemoryWindow extends Stage {
         Button temp=button("临时聊天","memory-temporary",()->{temporary.run();close();});
         sessions.setPrefHeight(110);results.setPrefHeight(140);
         sessions.getSelectionModel().selectedItemProperty().addListener((p,a,b)->{if(b!=null){search.clear();search();}});
-        results.getSelectionModel().selectedItemProperty().addListener((p,a,e)->{if(e!=null)preview.setText("用户："+e.user()+"\n\n可露："+(e.state().equals("completed")?e.display():state(e.state()))+"\n\n消息："+e.id());});
+        results.getSelectionModel().selectedItemProperty().addListener((p,a,e)->{if(e!=null)preview.setText("用户："+e.user()+"\n\n可露："+(e.state().equals("completed")?e.display():state(e.state()))+"\n\n"+(e.state().equals("completed")?"已完成":state(e.state())));});
         VBox historyPage=new VBox(9,sessions,new HBox(8,search,find),results,preview,new HBox(8,remove,clearChat,temp));historyPage.setPadding(new Insets(12));VBox.setVgrow(preview,Priority.ALWAYS);HBox.setHgrow(search,Priority.ALWAYS);
         tabs.getTabs().addAll(new Tab("会话与历史",historyPage),new Tab("记忆与上下文",memoryPage));
-        status.setId("memory-status");status.setWrapText(true);status.setPadding(new Insets(10));BorderPane page=new BorderPane(tabs);page.setBottom(status);page.setStyle(UiFonts.fxStyle(""));page.getStylesheets().add(getClass().getResource("/ui/workbench.css").toExternalForm());
+        status.setId("memory-status");status.setWrapText(true);status.setPadding(new Insets(10));BorderPane page=new BorderPane(tabs);page.setBottom(status);page.getStyleClass().add("workbench");page.setStyle(UiFonts.fxStyle(""));page.getStylesheets().add(getClass().getResource("/ui/workbench.css").toExternalForm());
         setScene(new Scene(page));setOnHidden(e->{closed=true;revision++;searchRevision++;});refresh();
     }
+    private static String localTime(long millis){return java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));}
     private Button button(String text,String id,Runnable action){Button button=new Button(text);button.setId(id);button.getStyleClass().add("workbench-action");button.setOnAction(e->action.run());return button;}
     private boolean confirm(String message){Alert alert=new Alert(Alert.AlertType.CONFIRMATION,message,ButtonType.OK,ButtonType.CANCEL);alert.initOwner(this);return alert.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK;}
     private void changed(CompletableFuture<?> future,String message){status.setText("正在保存…");future.whenComplete((v,error)->Platform.runLater(()->{if(closed)return;if(error!=null){status.setText(explain(error));return;}status.setText(message);sessionsChanged.run();refresh();}));}

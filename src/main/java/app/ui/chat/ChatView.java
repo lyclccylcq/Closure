@@ -55,9 +55,8 @@ final class ChatView extends BorderPane {
     private Runnable releaseStore=()->{};
     private final Set<String> ownReferences=new HashSet<>(),shownReferences=new HashSet<>();
     private long restoreRevision,draftStamp;
-    private boolean draftDirty,restoringDraft;
+    private boolean restoringDraft;
     private final java.util.Map<String,MessageBubble> storedBubbles=new java.util.HashMap<>();
-    private final javafx.animation.PauseTransition draftDelay=new javafx.animation.PauseTransition(Duration.millis(300));
 
     ChatView(ChatService chatService,SoundPlayer soundPlayer,ChatSpeechController chatSpeechController){
         this(chatService,soundPlayer,chatSpeechController,CharacterActivityListener.NONE);
@@ -121,7 +120,7 @@ final class ChatView extends BorderPane {
         }
 
         if(chatService.persistent()){
-            composer.draftListener(value->{if(restoringDraft)return;draftDirty=true;draftStamp=ChatService.draftStamp();draftDelay.setOnFinished(e->flushDraft());draftDelay.playFromStart();});
+            composer.draftListener(value->{if(restoringDraft)return;draftStamp=ChatService.draftStamp();chatService.saveDraft(value,draftStamp);});
             releaseStore=chatService.observe(exchange->Platform.runLater(()->{
                 if(disposed)return;
                 if(exchange==null)restoreStored(false);
@@ -143,7 +142,6 @@ final class ChatView extends BorderPane {
         // The greeting is UI-only, never a user fact or an assistant history entry.
     }
 
-    private void flushDraft(){if(draftDirty&&chatService.persistent()){draftDelay.stop();chatService.saveDraft(composer.text(),draftStamp);draftDirty=false;}}
     private void restoreStored(boolean draft){
         long ticket=++restoreRevision;composer.setDisable(true);
         chatService.snapshot().whenComplete((snapshot,error)->Platform.runLater(()->{
@@ -222,7 +220,6 @@ final class ChatView extends BorderPane {
             showComposer();
             composer.focusInput();
         }
-        flushDraft();
         if(onUserMessage!=null) onUserMessage.accept(userText);
         addMessage(new ChatMessage(MessageRole.USER,userText));
         MessageBubble bubble=addMessage(new ChatMessage(MessageRole.CLOSURE,"等待回复..."));
@@ -329,8 +326,7 @@ final class ChatView extends BorderPane {
     void dispose(){
         if(disposed) return;
         disposed=true;
-        releaseStore.run();draftDelay.stop();
-        flushDraft();
+        releaseStore.run();
         characterActivity.close();
         Platform.runLater(() -> {
             cancelReplies();

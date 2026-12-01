@@ -66,6 +66,9 @@ class MemoryWindowTest {
             assertEquals("退出后保留的草稿",fx(()->editor(root(second)).getText()));
             assertEquals(1,fx(()->((ListView<?>)root(second).lookup("#workbench-sessions")).getItems().size()));
             fx(()->{capture(root(second),"memory-restored-workbench");return null;});
+            fx(()->{editor(root(second)).setText("立即退出的草稿");return null;});
+            edt(()->{second.dispose();return null;});restored.close();workbench=null;reopened=null;
+            try(var check=new ConversationStore(temp.resolve("data"))){assertEquals("立即退出的草稿",check.session("daily").draft());}
             System.out.println("CLOSURE_MEMORY_NATIVE_PASS sharedEntries=true restoredHistory=true noRestoreSpeech=true drafts=true editForget=true temporary=true isolatedDatabase=true");
         } finally {
             WorkbenchWindow w=workbench;ChatWindow c=desktop;edt(()->{if(w!=null)w.dispose();if(c!=null)c.dispose();return null;});fx(()->{if(memory()!=null)memory().close();return null;});registry.close();if(reopened!=null)reopened.close();speech.close();

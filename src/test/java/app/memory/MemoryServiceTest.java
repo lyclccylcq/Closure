@@ -69,4 +69,20 @@ class MemoryServiceTest {
             assertTrue(registry.read(s->s.historySearch("","临时输入").isEmpty()).get());
         }
     }
+    @Test void olderViewDraftCannotOverwriteANewerEditDuringShutdown()throws Exception{
+        try(var registry=new Conversations(temp,()->new Client())){
+            ChatService daily=registry.daily();long old=ChatService.draftStamp(),fresh=ChatService.draftStamp();
+            daily.saveDraft("新草稿",fresh);daily.saveDraft("旧窗口内容",old);
+            assertEquals("新草稿",daily.snapshot().get().session().draft());
+        }
+        try(var store=new ConversationStore(temp)){assertEquals("新草稿",store.session("daily").draft());}
+    }
+    @Test void automaticMemoryFailureDoesNotReclassifyACompletedReply()throws Exception{
+        Client client=new Client();try(var registry=new Conversations(temp,()->client)){
+            registry.change(s->s.putSetting("auto-memory","true")).get();
+            var result=send(registry.daily(),"以后叫我password=example");client.take().complete();assertEquals("合成回答",result.get().getDisplayText());
+            assertTrue(registry.read(s->s.memories("").isEmpty()).get());assertEquals("completed",registry.daily().snapshot().get().exchanges().getFirst().state());
+        }
+    }
+
 }

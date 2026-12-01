@@ -70,4 +70,11 @@ class ConversationStoreTest {
             Process child=new ProcessBuilder(command).redirectErrorStream(true).start();assertTrue(child.waitFor(20,java.util.concurrent.TimeUnit.SECONDS));String output=new String(child.getInputStream().readAllBytes());assertEquals(0,child.exitValue(),output);assertTrue(output.contains("MEMORY_PROCESS_PASS"),output);
         }
     }
+    @Test void credentialShapedChatContentIsNotStoredOrRecalled(){
+        try(var store=new ConversationStore(temp)){
+            turn(store,"daily","redacted","api key=sk-synthetic123456789000","sk-synthetic123456789000",List.of());
+            var saved=store.transcript("daily",false).getFirst();assertFalse(saved.user().contains("sk-"));assertFalse(saved.json().contains("sk-"));assertFalse(saved.display().contains("sk-"));assertTrue(store.transcript("daily",true).isEmpty());
+        }
+    }
+
 }

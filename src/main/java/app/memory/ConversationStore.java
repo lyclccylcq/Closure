@@ -119,15 +119,16 @@ public final class ConversationStore implements AutoCloseable {
             update("UPDATE sessions SET title=CASE WHEN title='新会话' THEN ? ELSE title END,draft='',updated=? WHERE id=?",title,now(),session); return null;
         }));
     }
-    public synchronized void finish(String id,String json,String display,String speech,String emotion,long expectedVersion,boolean eligible,List<String> used) {
-        read(() -> transaction(() -> {
+    public synchronized Exchange finish(String id,String json,String display,String speech,String emotion,long expectedVersion,boolean eligible,List<String> used) {
+        return read(() -> transaction(() -> {
             if(version()!=expectedVersion) throw new java.util.concurrent.CancellationException("记忆已更新，本次旧上下文回复已停止。");
             boolean redacted=MemoryRules.secret(json)||MemoryRules.secret(display)||MemoryRules.secret(speech);
             String storedDisplay=redacted?"[含凭据的回复未保存]":display;
             int count=update("UPDATE exchanges SET json=?,display=?,speech=?,emotion=?,state='completed',eligible=? WHERE id=? AND state='pending'",redacted?"{}":json,storedDisplay,redacted?"":speech,emotion,redacted?0:(eligible?1:0),id);
             update("UPDATE exchanges SET eligible=0 WHERE id=? AND user='[含凭据的消息未保存]'",id);
             if(count!=1) throw new IllegalStateException();
-            for(String memory:used) update("INSERT OR IGNORE INTO uses VALUES(?,?)",id,memory); return null;
+            for(String memory:used) update("INSERT OR IGNORE INTO uses VALUES(?,?)",id,memory);
+            try(PreparedStatement p=db.prepareStatement("SELECT * FROM exchanges WHERE id=?")){bind(p,id);try(ResultSet r=p.executeQuery()){if(!r.next())throw new SQLException();return exchange(r);}}
         }));
     }
     public synchronized void terminal(String id,String state) { read(() -> update("UPDATE exchanges SET state=?,eligible=0 WHERE id=? AND state='pending'",state,id)); }

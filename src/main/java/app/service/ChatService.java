@@ -49,6 +49,7 @@ public class ChatService implements AutoCloseable {
     private RuntimeException storageFailure;
     private final List<Consumer<ConversationStore.Exchange>> observers=new CopyOnWriteArrayList<>();
     private final CompletableFuture<Void> shutdown=new CompletableFuture<>();
+    private final String ephemeralId="temporary-"+UUID.randomUUID();
     private final AiModelClient aiClient;
     private final String systemPrompt;
     private final PromptEnvironmentContext environmentContext=new PromptEnvironmentContext();
@@ -257,16 +258,17 @@ public class ChatService implements AutoCloseable {
             return;
         }
         if(!request.state.compareAndSet(State.RUNNING,State.COMPLETED)) return;
+        ConversationStore.Exchange committed=null;
         try {
             if(store!=null){
-                store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),request.memoryVersion,!request.local,request.usedMemories);
-                if(!request.local)MemoryRules.automatic(store,request.input,request.reference);
+                committed=store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),request.memoryVersion,!request.local,request.usedMemories);
+                if(!request.local)try{MemoryRules.automatic(store,request.input,request.reference);}catch(RuntimeException ignored){System.out.println("CLOSURE_MEMORY_AUTOMATIC_SKIPPED");}
             }
             history.commit(new ConversationHistory.Turn(request.id,request.input,parsed.json(),parsed.reply()));
         }catch(RuntimeException failure){request.state.set(State.FAILED);terminal(request,"failed");notifyError(request,failure);active=null;post(this::startNext);return;}
         request.notified=true;
         notifySafely(() -> request.listener.onComplete(parsed.reply()));
-        if(store!=null)publish(store.transcript(session.id(),false).stream().filter(e->e.id().equals(request.reference)).findFirst().orElse(null));
+        if(committed!=null)publish(committed);
         active=null;
         post(this::startNext);
     }
@@ -346,7 +348,7 @@ public class ChatService implements AutoCloseable {
 
     public boolean persistent(){return session!=null;}
     public String project(){return session==null?"":session.project();}
-    public String conversationId(){return session==null?"":session.id();}
+    public String conversationId(){return session==null?ephemeralId:session.id();}
     public CompletableFuture<Void> shutdown(){close();return shutdown.copy();}
     public Runnable observe(Consumer<ConversationStore.Exchange> observer){observers.add(observer);return ()->observers.remove(observer);}
     private void publish(ConversationStore.Exchange exchange){for(var observer:observers)notifySafely(()->observer.accept(exchange));}
