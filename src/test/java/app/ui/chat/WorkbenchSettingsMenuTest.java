@@ -77,6 +77,9 @@ class WorkbenchSettingsMenuTest {
                         Label label = (Label) row.lookup(".label");
                         assertEquals(UiFonts.DEFAULT_FAMILY, label.getFont().getFamily());
                         assertTrue(row.getBoundsInParent().getHeight() >= 34);
+                        var iconBounds = item.getGraphic().localToScene(item.getGraphic().getBoundsInLocal());
+                        var textBounds = label.localToScene(label.getBoundsInLocal());
+                        assertTrue(textBounds.getMinX() >= iconBounds.getMaxX() + 8, "Icon and label need a clear gap");
                     }
                     capture(surface, "settings-popup");
                     menu.getItems().get(0).getStyleableNode().requestFocus();
@@ -91,7 +94,7 @@ class WorkbenchSettingsMenuTest {
                     return null;
                 });
                 await(() -> accounts.get() == 1);
-                fx(() -> { settings(workbench).fire(); key(popup(), KeyCode.DOWN); key(popup(), KeyCode.DOWN); key(popup(), KeyCode.ENTER); return null; });
+                fx(() -> { settings(workbench).fire(); menu.getItems().get(0).getStyleableNode().requestFocus(); key(menu, KeyCode.DOWN); key(menu, KeyCode.ENTER); return null; });
                 await(() -> memory() != null);
                 assertFalse(fx(menu::isShowing));
                 fx(() -> { memory().close(); settings(workbench).fire(); key(popup(), KeyCode.ESCAPE); return null; });
@@ -155,7 +158,9 @@ class WorkbenchSettingsMenuTest {
     }
 
     private static void key(ContextMenu menu, KeyCode code) {
-        menu.getScene().getRoot().fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
+        var target = menu.getScene().getFocusOwner();
+        if (target == null) target = menu.getSkin().getNode();
+        target.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
     }
 
     private static void capture(Parent root, String name) throws Exception {
