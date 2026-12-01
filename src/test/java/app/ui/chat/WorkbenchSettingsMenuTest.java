@@ -61,6 +61,8 @@ class WorkbenchSettingsMenuTest {
                     assertEquals("workbench-memory-menu", menu.getItems().get(1).getId());
                     Parent surface = menu.getScene().getRoot();
                     surface.applyCss(); surface.layout();
+                    capture(surface, "settings-popup");
+                    System.out.println("SETTINGS_POPUP_BOUNDS width=" + menu.getWidth() + " height=" + menu.getHeight() + " root=" + surface.getBoundsInLocal());
                     assertTrue(menu.getWidth() >= 240 && menu.getWidth() < 280);
                     assertTrue(menu.getHeight() >= 80 && menu.getHeight() < 115);
                     var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
