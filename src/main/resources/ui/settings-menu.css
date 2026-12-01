@@ -1,0 +1,39 @@
+/* Scoped to this separate popup scene; other menus and settings forms keep their styles. */
+.workbench-settings-menu {
+    -fx-background-color: #24232e;
+    -fx-background-insets: 0;
+    -fx-background-radius: 12;
+    -fx-border-color: #45424f;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-padding: 6;
+    -fx-min-width: 244;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.28), 18, 0, 0, 4);
+}
+.workbench-settings-menu .menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 7;
+    -fx-padding: 8 10;
+}
+.workbench-settings-menu .menu-item:focused {
+    -fx-background-color: #383641;
+}
+.workbench-settings-menu .menu-item > .left-container {
+    -fx-padding: 0;
+}
+.workbench-settings-menu .menu-item > .graphic-container {
+    -fx-padding: 0 10 0 0;
+}
+.workbench-settings-menu .menu-item > .label {
+    -fx-text-fill: #eeeaf4;
+    -fx-font-size: 13px;
+    -fx-font-weight: normal;
+}
+.workbench-settings-menu .settings-menu-icon {
+    -fx-fill: transparent;
+    -fx-stroke: #bbb7c7;
+    -fx-stroke-width: 1.5;
+}
+.workbench-settings-menu .menu-item:focused .settings-menu-icon {
+    -fx-stroke: #eeeaf4;
+}

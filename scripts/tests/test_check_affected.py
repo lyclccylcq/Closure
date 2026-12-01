@@ -13,6 +13,17 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
+        scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
+                               "src/main/resources/ui/settings-menu.css",
+                               "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java"])
+        self.assertEqual(scope["groups"], ["settings-menu"])
+        self.assertEqual(scope["native"], ["WorkbenchSettingsMenuTest"])
+        self.assertEqual(scope["java"], [])
+        self.assertEqual(scope["python"], [])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+
     def test_memory_native_fixture_retry_only_selects_its_window(self):
         scope=checks.select(["src/test/java/app/ui/chat/MemoryWindowTest.java"])
         self.assertEqual(scope["native"],["MemoryWindowTest"])

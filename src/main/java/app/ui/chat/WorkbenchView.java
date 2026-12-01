@@ -29,6 +29,7 @@ import java.util.function.Supplier;
 final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
+    private final WorkbenchSettingsMenu settingsMenu;
     private long sessionRevision;
     private boolean closed;
     private final Supplier<ChatService> services;
@@ -57,6 +58,7 @@ final class WorkbenchView extends BorderPane {
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
                   ChatSpeechController speech, CharacterActivityListener activity,app.memory.Conversations conversations) {
         this.conversations=conversations;
+        settingsMenu = new WorkbenchSettingsMenu(() -> openSettings.run(), this::openMemory);
         this.services = services;
         this.speech = speech;
         this.activity = Objects.requireNonNull(activity);
@@ -128,6 +130,7 @@ final class WorkbenchView extends BorderPane {
         visibleProperty().addListener((property, oldValue, visible) -> {
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setSpeechActive(visible);
+            if (!visible) settingsMenu.hide();
             if(!visible&&memoryWindow!=null)memoryWindow.close();
             if(visible&&conversations!=null)refreshSessions();
         });
@@ -138,9 +141,7 @@ final class WorkbenchView extends BorderPane {
         settings.setTooltip(new Tooltip("API 管理与余额同步"));
         settings.setOnAction(event -> {
             if(conversations==null){openSettings.run();return;}
-            var accounts=new javafx.scene.control.MenuItem("API 账户管理");accounts.setOnAction(e->openSettings.run());
-            var memory=new javafx.scene.control.MenuItem("会话与记忆");memory.setId("workbench-memory-menu");memory.setOnAction(e->openMemory());
-            var menu=new javafx.scene.control.ContextMenu(accounts,memory);menu.show(settings,javafx.geometry.Side.TOP,0,0);
+            settingsMenu.toggle(settings);
         });
         VBox navigation = new VBox(10, identity, add, WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settings);
@@ -165,6 +166,7 @@ final class WorkbenchView extends BorderPane {
         showNavigation.setGraphic(WorkbenchTheme.glyph("sidebar"));
         showNavigation.setSelected(true);
         showNavigation.selectedProperty().addListener((property, oldValue, visible) -> {
+            settingsMenu.hide();
             setLeft(visible ? navigation : null);
         });
 
@@ -262,6 +264,7 @@ final class WorkbenchView extends BorderPane {
 
     void close() {
         closed=true;
+        settingsMenu.hide();
         if (petDock != null) petDock.close();
         project.close();++sessionRevision;
         if(memoryWindow!=null)memoryWindow.close();
