@@ -13,6 +13,12 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_memory_fixture_retries_do_not_repeat_unchanged_production_suites(self):
+        scope=checks.select(["src/test/java/app/memory/MemoryServiceTest.java","src/test/java/app/memory/ConversationStoreTest.java"])
+        self.assertEqual(scope["java"],["app.memory.ConversationStoreTest","app.memory.MemoryServiceTest"])
+        self.assertEqual(scope["native"],[])
+        self.assertTrue(scope["build"])
+
     def test_sqlite_memory_and_module_changes_have_explicit_related_scope(self):
         scope=checks.select(["pom.xml","src/main/java/module-info.java","src/main/java/app/memory/ConversationStore.java"],dependency_delta={"sqlite-jdbc"})
         self.assertIn("app.service.ChatServiceTest",scope["java"])

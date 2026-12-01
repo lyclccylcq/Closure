@@ -39,7 +39,7 @@ class MemoryServiceTest {
     @Test void queuedCancelledFailedAndLateCallbacksDoNotAddFacts()throws Exception{
         Client client=new Client();try(var registry=new Conversations(temp,()->client)){
             registry.change(s->s.putSetting("auto-memory","true")).get();var daily=registry.daily();
-            var first=send(daily,"我希望回复简短一些");var old=client.take();var queued=new Result();var handle=daily.streamReply("排队输入",queued);daily.cancelReplies(List.of(handle));assertThrows(ExecutionException.class,queued::get);
+            var first=send(daily,"我希望回复简短一些");var old=client.take();var queued=new Result();var handle=daily.streamReply("排队输入",queued);daily.cancelReplies(List.of(handle));assertThrows(CancellationException.class,queued::get);
             old.listener().onToken("{\"displayText\":\"残片");old.listener().onError(new IllegalStateException("fake"));assertThrows(ExecutionException.class,first::get);old.complete();
             assertTrue(registry.read(s->s.allMemories().isEmpty()).get());assertTrue(registry.read(s->s.transcript("daily",true).isEmpty()).get());
             var normal=send(daily,"我希望回复简短一些");var fresh=client.take();fresh.complete();normal.get();assertEquals(1,registry.read(s->s.memories("").size()).get());
@@ -48,7 +48,7 @@ class MemoryServiceTest {
     @Test void forgettingInvalidatesAnInflightReplyBuiltFromOldMemory()throws Exception{
         Client client=new Client();try(var registry=new Conversations(temp,()->client)){
             send(registry.daily(),"记住：称呼=小林").get();var response=send(registry.daily(),"下午好");var old=client.take();
-            registry.change(ConversationStore::clearMemories).get();old.complete();assertThrows(ExecutionException.class,response::get);
+            registry.change(ConversationStore::clearMemories).get();old.complete();assertThrows(CancellationException.class,response::get);
             assertTrue(registry.read(s->s.transcript("daily",true).isEmpty()).get());
         }
     }

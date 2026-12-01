@@ -65,7 +65,8 @@ class ConversationStoreTest {
     }
     @Test void differentJvmsRecoverTheSameSyntheticDatabase()throws Exception{
         for(String phase:List.of("write","read")){
-            var command=List.of(Path.of(System.getProperty("java.home"),"bin","java").toString(),"-cp",System.getProperty("surefire.test.class.path",System.getProperty("java.class.path")),"app.memory.MemoryRestartProbe",temp.toString(),phase);
+            String tests=Path.of(MemoryRestartProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+            var command=List.of(Path.of(System.getProperty("java.home"),"bin","java").toString(),"--module-path",System.getProperty("jdk.module.path"),"--add-modules","com.example.closure","--patch-module","com.example.closure="+tests,"--add-reads","com.example.closure=ALL-UNNAMED","-cp",System.getProperty("surefire.test.class.path",System.getProperty("java.class.path")),"-m","com.example.closure/app.memory.MemoryRestartProbe",temp.toString(),phase);
             Process child=new ProcessBuilder(command).redirectErrorStream(true).start();assertTrue(child.waitFor(20,java.util.concurrent.TimeUnit.SECONDS));String output=new String(child.getInputStream().readAllBytes());assertEquals(0,child.exitValue(),output);assertTrue(output.contains("MEMORY_PROCESS_PASS"),output);
         }
     }
