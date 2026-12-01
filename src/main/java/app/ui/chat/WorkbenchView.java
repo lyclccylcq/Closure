@@ -27,6 +27,10 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 final class WorkbenchView extends BorderPane {
+    private final app.memory.Conversations conversations;
+    private MemoryWindow memoryWindow;
+    private long sessionRevision;
+    private boolean closed;
     private final Supplier<ChatService> services;
     private final ChatSpeechController speech;
     private final CharacterActivityListener activity;
@@ -47,6 +51,12 @@ final class WorkbenchView extends BorderPane {
 
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
                   ChatSpeechController speech, CharacterActivityListener activity) {
+        this(services,chooseProject,speech,activity,null);
+    }
+
+    WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
+                  ChatSpeechController speech, CharacterActivityListener activity,app.memory.Conversations conversations) {
+        this.conversations=conversations;
         this.services = services;
         this.speech = speech;
         this.activity = Objects.requireNonNull(activity);
@@ -107,6 +117,7 @@ final class WorkbenchView extends BorderPane {
                 conversationTitle.setText("");
                 conversation.setCenter(null);
             } else {
+                if(conversations!=null&&selected.service.persistent())conversations.active(selected.service.conversationId());
                 conversationTitle.textProperty().bind(selected.title);
                 conversation.setCenter(selected.chat);
                 if (petDock != null) selected.chat.setCompanion(petDock);
@@ -117,13 +128,20 @@ final class WorkbenchView extends BorderPane {
         visibleProperty().addListener((property, oldValue, visible) -> {
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setSpeechActive(visible);
+            if(!visible&&memoryWindow!=null)memoryWindow.close();
+            if(visible&&conversations!=null)refreshSessions();
         });
 
         Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
         settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
         settings.setTooltip(new Tooltip("API 管理与余额同步"));
-        settings.setOnAction(event -> { openSettings.run(); });
+        settings.setOnAction(event -> {
+            if(conversations==null){openSettings.run();return;}
+            var accounts=new javafx.scene.control.MenuItem("API 账户管理");accounts.setOnAction(e->openSettings.run());
+            var memory=new javafx.scene.control.MenuItem("会话与记忆");memory.setId("workbench-memory-menu");memory.setOnAction(e->openMemory());
+            var menu=new javafx.scene.control.ContextMenu(accounts,memory);menu.show(settings,javafx.geometry.Side.TOP,0,0);
+        });
         VBox navigation = new VBox(10, identity, add, WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settings);
         navigation.setId("workbench-navigation");
@@ -165,7 +183,7 @@ final class WorkbenchView extends BorderPane {
         content.getStyleClass().add("workbench-panels");
         content.getItems().add(conversation);
         setCenter(content);
-        newSession();
+        if(conversations==null)newSession();else refreshSessions();
     }
 
     private void setSummaryVisible(boolean visible) {
@@ -181,9 +199,41 @@ final class WorkbenchView extends BorderPane {
     }
 
     private void newSession() {
-        Session session = new Session(services.get(), speech, activity);
-        sessions.getItems().addFirst(session);
-        sessions.getSelectionModel().select(session);
+        if(closed)return;
+        if(conversations==null){addSession(new Session(services.get(),speech,activity));return;}
+        String scope=project.directory().get()==null?"":project.directory().get().toString();
+        conversations.create(scope).whenComplete((service,error)->javafx.application.Platform.runLater(()->{
+            if(closed)return;
+            if(error!=null){conversationTitle.textProperty().unbind();conversationTitle.setText("创建失败："+MemoryWindow.explain(error));return;}
+            addSession(new Session(service,speech,activity));
+        }));
+    }
+
+    private void addSession(Session session){sessions.getItems().addFirst(session);sessions.getSelectionModel().select(session);}
+    void openMemory(){
+        if(conversations==null||closed)return;
+        if(memoryWindow!=null)memoryWindow.close();
+        Session selected=sessions.getSelectionModel().getSelectedItem();String scope=selected==null?"":selected.service.project();
+        memoryWindow=new MemoryWindow(conversations,scope,this::refreshSessions,()->addSession(new Session(conversations.temporary(),speech,activity,"临时聊天")));
+        memoryWindow.show();
+    }
+    private void refreshSessions(){
+        if(closed)return;
+        long ticket=++sessionRevision;
+        conversations.sessions().thenCombine(conversations.active(),(rows,active)->new Object[]{rows,active}).whenComplete((data,error)->javafx.application.Platform.runLater(()->{
+            if(closed||ticket!=sessionRevision)return;
+            if(error!=null){conversationTitle.textProperty().unbind();conversationTitle.setText(MemoryWindow.explain(error));return;}
+            var old=new java.util.HashMap<String,Session>();for(Session item:sessions.getItems())if(item.service.persistent())old.put(item.service.conversationId(),item);
+            Session before=sessions.getSelectionModel().getSelectedItem();String retained=before==null?(String)data[1]:before.service.conversationId();
+            var items=new java.util.ArrayList<Session>();
+            for(var row:(java.util.List<app.memory.ConversationStore.Session>)data[0]){
+                Session item=old.remove(row.id());if(item==null)item=new Session(conversations.service(row),speech,activity,row.title());else item.title.set(row.title());items.add(item);
+            }
+            for(Session item:sessions.getItems())if(!item.service.persistent())items.add(item);
+            old.values().forEach(item->item.chat.dispose());
+            sessions.getItems().setAll(items);
+            items.stream().filter(item->item.service.conversationId().equals(retained)).findFirst().or(()->items.stream().findFirst()).ifPresent(item->sessions.getSelectionModel().select(item));
+        }));
     }
 
     void openProject(Path directory) {
@@ -211,11 +261,13 @@ final class WorkbenchView extends BorderPane {
     void hidePetBubble() { if (petDock != null) petDock.hideBubble(); }
 
     void close() {
+        closed=true;
         if (petDock != null) petDock.close();
-        project.close();
+        project.close();++sessionRevision;
+        if(memoryWindow!=null)memoryWindow.close();
         for (Session session : sessions.getItems()) {
             session.chat.dispose();
-            session.service.close();
+            if(!session.service.persistent())session.service.close();
         }
         sessions.getItems().clear();
     }
@@ -227,7 +279,10 @@ final class WorkbenchView extends BorderPane {
         private boolean named;
 
         private Session(ChatService service, ChatSpeechController speech, CharacterActivityListener activity) {
-            this.service = service;
+            this(service,speech,activity,"新会话");
+        }
+        private Session(ChatService service,ChatSpeechController speech,CharacterActivityListener activity,String name){
+            this.service=service;title.set(name);named=!name.equals("新会话");
             chat = new ChatView(service, this::nameFromMessage, speech, activity);
         }
 

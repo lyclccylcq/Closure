@@ -44,15 +44,15 @@ public final class WorkbenchWindow extends JFrame {
     private record PetFrame(long epoch, BufferedImage image) { }
 
     public WorkbenchWindow() {
-        this(ChatService::new, ChatSpeechController.fromEnvironment(), true);
+        this(app.memory.Conversations.application(), ChatSpeechController.fromEnvironment(), true,CharacterActivityListener.NONE);
     }
 
     public WorkbenchWindow(ChatSpeechController speech) {
-        this(ChatService::new, speech, false);
+        this(app.memory.Conversations.application(),speech,false,CharacterActivityListener.NONE);
     }
 
     public WorkbenchWindow(ChatSpeechController speech, CharacterActivityListener activity) {
-        this(ChatService::new, speech, false, activity);
+        this(app.memory.Conversations.application(),speech,false,activity);
     }
 
     /** Real workbench UI with no user configuration or external model/voice services. */
@@ -89,8 +89,16 @@ public final class WorkbenchWindow extends JFrame {
         this(sessions, speech, ownsSpeech, CharacterActivityListener.NONE);
     }
 
+    WorkbenchWindow(app.memory.Conversations conversations,ChatSpeechController speech,boolean ownsSpeech,CharacterActivityListener activity){
+        this(conversations::daily,speech,ownsSpeech,activity,conversations);
+    }
+
     private WorkbenchWindow(Supplier<ChatService> sessions, ChatSpeechController speech, boolean ownsSpeech,
                             CharacterActivityListener activity) {
+        this(sessions,speech,ownsSpeech,activity,null);
+    }
+    private WorkbenchWindow(Supplier<ChatService> sessions,ChatSpeechController speech,boolean ownsSpeech,
+                            CharacterActivityListener activity,app.memory.Conversations conversations){
         super("Closure 工作台");
         this.speech = speech;
         this.ownsSpeech = ownsSpeech;
@@ -113,7 +121,7 @@ public final class WorkbenchWindow extends JFrame {
         Platform.runLater(() -> {
             if (!disposed) {
                 try {
-                    view = new WorkbenchView(sessions, this::chooseProject, speech, activity);
+                    view = new WorkbenchView(sessions, this::chooseProject, speech, activity,conversations);
                     view.setSettingsAction(() -> SwingUtilities.invokeLater(() -> {
                         if (!disposed && windowVisible) settingsAction.run();
                     }));

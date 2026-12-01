@@ -290,7 +290,7 @@ public class PetWindow extends JFrame {
                 ? () -> () -> CompletableFuture.failedFuture(new BalanceException("离线预览不查询账户。"))
                 : BalanceService::fromEnvironment;
         UiFonts.applySwingDefaults();
-        workbenchFactory = workbenches == null ? () -> new WorkbenchWindow(speechController, characterController) : workbenches;
+        workbenchFactory = workbenches == null ? (startupSmoke ? WorkbenchWindow::startupSmokeWindow : () -> new WorkbenchWindow(speechController, characterController)) : workbenches;
 
         // 初始化窗口基本属性
         initWindow();
@@ -1335,7 +1335,7 @@ public class PetWindow extends JFrame {
          * 这样可以避免程序一启动就 new ChatWindow。
          */
         if (chatWindow == null || !chatWindow.isDisplayable()) {
-            if (chatService == null) chatService = new ChatService();
+            if (chatService == null) chatService = app.memory.Conversations.application().daily();
             chatWindow = new ChatWindow(speechController, characterController, chatService);
 
             /*

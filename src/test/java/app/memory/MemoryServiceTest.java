@@ -1,0 +1,96 @@
+package app.memory;
+import app.ai.*;
+import app.service.*;
+import app.chat.model.AssistantReply;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.*;
+import static org.junit.jupiter.api.Assertions.*;
+class MemoryServiceTest {
+    @TempDir Path temp;
+    static class Client implements AiModelClient{
+        record Call(AiChatRequest request,AiStreamListener listener){void complete(){listener.onToken("{\"displayText\":\"合成回答\",\"speechText\":\"合成回答\",\"dominantEmotion\":\"NEUTRAL\"}");listener.onComplete();}}
+        final BlockingQueue<Call> calls=new LinkedBlockingQueue<>();
+        public void streamChat(AiChatRequest r,AiStreamListener l){calls.add(new Call(r,l));}
+        Call take()throws Exception{Call c=calls.poll(5,TimeUnit.SECONDS);assertNotNull(c);return c;}
+    }
+    static class Result implements ChatStreamListener{
+        final CompletableFuture<AssistantReply> result=new CompletableFuture<>();public void onToken(String t){}public void onComplete(AssistantReply r){result.complete(r);}public void onError(Throwable t){result.completeExceptionally(t);}
+        AssistantReply get()throws Exception{return result.get(5,TimeUnit.SECONDS);}
+    }
+    static Result send(ChatService s,String text){var r=new Result();s.streamReply(text,r);return r;}
+    @Test void explicitRememberCorrectForgetWorkWithoutCallingModelAndSurviveReopen()throws Exception{
+        Client client=new Client();
+        try(var registry=new Conversations(temp,()->client)){
+            ChatService daily=registry.daily();assertSame(daily,registry.service(new ConversationStore.Session("daily","日常通讯","","",0)));
+            assertTrue(send(daily,"记住：称呼=小林").get().getDisplayText().contains("记住"));assertNull(client.calls.poll());
+            assertEquals("小林",registry.read(s->s.memories("").getFirst().value()).get());
+            send(daily,"更正记忆：称呼=阿林").get();assertEquals("阿林",registry.read(s->s.memories("").getFirst().value()).get());
+            daily.saveDraft("待发送草稿");assertEquals("待发送草稿",daily.snapshot().get().session().draft());
+        }
+        try(var registry=new Conversations(temp,()->client)){
+            var daily=registry.daily();assertEquals(2,daily.snapshot().get().exchanges().size());
+            var reply=send(daily,"你好");var call=client.take();assertTrue(call.request().getMessages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining("\n")).contains("阿林"));assertFalse(call.request().getMessages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining("\n")).contains("小林"));call.complete();reply.get();
+            send(daily,"忘掉：称呼").get();var next=send(daily,"继续");var after=client.take();assertFalse(after.request().getMessages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining("\n")).contains("阿林"));after.complete();next.get();
+        }
+    }
+    @Test void queuedCancelledFailedAndLateCallbacksDoNotAddFacts()throws Exception{
+        Client client=new Client();try(var registry=new Conversations(temp,()->client)){
+            registry.change(s->s.putSetting("auto-memory","true")).get();var daily=registry.daily();
+            var first=send(daily,"我希望回复简短一些");var old=client.take();var queued=new Result();var handle=daily.streamReply("排队输入",queued);daily.cancelReplies(List.of(handle));assertThrows(CancellationException.class,queued::get);
+            old.listener().onToken("{\"displayText\":\"残片");old.listener().onError(new IllegalStateException("fake"));assertThrows(ExecutionException.class,first::get);old.complete();
+            assertTrue(registry.read(s->s.allMemories().isEmpty()).get());assertTrue(registry.read(s->s.transcript("daily",true).isEmpty()).get());
+            var normal=send(daily,"我希望回复简短一些");var fresh=client.take();fresh.complete();normal.get();assertEquals(1,registry.read(s->s.memories("").size()).get());
+        }
+    }
+    @Test void forgettingInvalidatesAnInflightReplyBuiltFromOldMemory()throws Exception{
+        Client client=new Client();try(var registry=new Conversations(temp,()->client)){
+            send(registry.daily(),"记住：称呼=小林").get();var response=send(registry.daily(),"下午好");var old=client.take();
+            registry.change(ConversationStore::clearMemories).get();old.complete();assertThrows(CancellationException.class,response::get);
+            assertTrue(registry.read(s->s.transcript("daily",true).isEmpty()).get());
+        }
+    }
+    @Test void automaticExtractionIsOptInRejectsQuotesTemporaryStatesAndCredentials()throws Exception{
+        try(var s=new ConversationStore(temp)){
+            MemoryRules.automatic(s,"以后叫我小林","source");assertTrue(s.memories("").isEmpty());s.putSetting("auto-memory","true");
+            for(String value:List.of("他说“以后叫我小林”","假设我喜欢简短回答","我希望回复今天简短一些"))MemoryRules.automatic(s,value,"source");assertTrue(s.memories("").isEmpty());
+            MemoryRules.automatic(s,"以后叫我小林","source");assertEquals("称呼",s.memories("").getFirst().key());
+            assertThrows(IllegalArgumentException.class,()->MemoryRules.execute(s,"","记住：api key=sk-synthetic123456789000","source"));
+        }
+    }
+    @Test void newConversationsArchiveAndTemporaryChatsNeverTouchDurableMemory()throws Exception{
+        Client client=new Client();try(var registry=new Conversations(temp,()->client)){
+            var daily=registry.daily();var first=send(daily,"日常输入");client.take().complete();first.get();daily.newConversation().get();assertTrue(daily.snapshot().get().exchanges().isEmpty());assertEquals(2,registry.sessions().get().size());
+            try(var temporary=registry.temporary()){
+                var result=send(temporary,"临时输入");var call=client.take();assertFalse(call.request().getMessages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining("\n")).contains("日常输入"));call.complete();result.get();
+            }
+            assertTrue(registry.read(s->s.historySearch("","临时输入").isEmpty()).get());
+        }
+    }
+    @Test void olderViewDraftCannotOverwriteANewerEditDuringShutdown()throws Exception{
+        try(var registry=new Conversations(temp,()->new Client())){
+            ChatService daily=registry.daily();long old=ChatService.draftStamp(),fresh=ChatService.draftStamp();
+            daily.saveDraft("新草稿",fresh);daily.saveDraft("旧窗口内容",old);
+            assertEquals("新草稿",daily.snapshot().get().session().draft());
+        }
+        try(var store=new ConversationStore(temp)){assertEquals("新草稿",store.session("daily").draft());}
+    }
+    @Test void automaticMemoryFailureDoesNotReclassifyACompletedReply()throws Exception{
+        Client client=new Client();try(var registry=new Conversations(temp,()->client)){
+            registry.change(s->s.putSetting("auto-memory","true")).get();
+            var result=send(registry.daily(),"以后叫我password=example");client.take().complete();assertEquals("合成回答",result.get().getDisplayText());
+            assertTrue(registry.read(s->s.memories("").isEmpty()).get());assertEquals("completed",registry.daily().snapshot().get().exchanges().getFirst().state());
+        }
+    }
+
+    @Test void shutdownDrainsQueuedSessionSelectionWrites()throws Exception{
+        var registry=new Conversations(temp,()->new Client());
+        String last=registry.create("/synthetic/project").get().conversationId();
+        for(int i=0;i<40;i++)registry.active(i==39?last:"daily");
+        registry.close();
+        try(var store=new ConversationStore(temp)){assertEquals(last,store.setting("active-session","daily"));}
+    }
+
+}

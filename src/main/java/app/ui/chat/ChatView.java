@@ -52,6 +52,11 @@ final class ChatView extends BorderPane {
     private volatile boolean disposed;
     private volatile long viewEpoch;
     private Node companion;
+    private Runnable releaseStore=()->{};
+    private final Set<String> ownReferences=new HashSet<>(),shownReferences=new HashSet<>();
+    private long restoreRevision,draftStamp;
+    private boolean restoringDraft;
+    private final java.util.Map<String,MessageBubble> storedBubbles=new java.util.HashMap<>();
 
     ChatView(ChatService chatService,SoundPlayer soundPlayer,ChatSpeechController chatSpeechController){
         this(chatService,soundPlayer,chatSpeechController,CharacterActivityListener.NONE);
@@ -114,6 +119,15 @@ final class ChatView extends BorderPane {
             scrollPane.setStyle(ChatStyles.BACKGROUND_STYLE+" -fx-background: #080c12; -fx-border-color: transparent;");
         }
 
+        if(chatService.persistent()){
+            composer.draftListener(value->{if(restoringDraft)return;draftStamp=ChatService.draftStamp();chatService.saveDraft(value,draftStamp);});
+            releaseStore=chatService.observe(exchange->Platform.runLater(()->{
+                if(disposed)return;
+                if(exchange==null)restoreStored(false);
+                else if(!ownReferences.contains(exchange.id()))showStored(exchange);
+            }));
+            restoreStored(true);
+        }else{
         List<app.service.ConversationHistory.Turn> turns=chatService.completedTurns();
         if(turns.isEmpty()){
             if(workbench) showEmptyWorkbench();
@@ -124,7 +138,30 @@ final class ChatView extends BorderPane {
                 addMessage(new ChatMessage(MessageRole.CLOSURE,turn.reply().getDisplayText()));
             }
         }
+        }
         // The greeting is UI-only, never a user fact or an assistant history entry.
+    }
+
+    private void restoreStored(boolean draft){
+        long ticket=++restoreRevision;composer.setDisable(true);
+        chatService.snapshot().whenComplete((snapshot,error)->Platform.runLater(()->{
+            if(disposed||ticket!=restoreRevision)return;
+            composer.setDisable(false);
+            if(error!=null){addMessage(new ChatMessage(MessageRole.CLOSURE,MemoryWindow.explain(error)));return;}
+            viewEpoch++;for(var renderer:List.copyOf(renderers))renderer.dispose();
+            messageBox.getChildren().clear();shownReferences.clear();storedBubbles.clear();
+            for(var exchange:snapshot.exchanges())showStored(exchange);
+            if(draft){restoringDraft=true;composer.text(snapshot.session().draft());restoringDraft=false;}
+            if(snapshot.exchanges().isEmpty()){
+                if(workbench)showEmptyWorkbench();else addMessage(new ChatMessage(MessageRole.CLOSURE,OPENING));
+            }else{chatColumn.setCenter(scrollPane);showComposer();}
+        }));
+    }
+    private void showStored(app.memory.ConversationStore.Exchange exchange){
+        if(!shownReferences.add(exchange.id())){var bubble=storedBubbles.get(exchange.id());if(bubble!=null)bubble.setContent(exchange.state().equals("completed")?exchange.display():MemoryWindow.state(exchange.state()));return;}
+        if(workbench && chatColumn.getCenter()!=scrollPane){chatColumn.setCenter(scrollPane);showComposer();}
+        addMessage(new ChatMessage(MessageRole.USER,exchange.user()));
+        storedBubbles.put(exchange.id(),addMessage(new ChatMessage(MessageRole.CLOSURE,exchange.state().equals("completed")?exchange.display():MemoryWindow.state(exchange.state()))));
     }
 
     private void showEmptyWorkbench(){
@@ -243,6 +280,7 @@ final class ChatView extends BorderPane {
                 }
             });
             pendingRequests.add(handle[0]);
+            ownReferences.add(handle[0].reference());
         }catch(RuntimeException failure){
             ChatActivity.Request request=activity.get();
             if(request!=null) request.close();
@@ -272,6 +310,7 @@ final class ChatView extends BorderPane {
         cancelReplies();
         for(var renderer:List.copyOf(renderers)) renderer.dispose();
         chatService.newConversation();
+        ownReferences.clear();shownReferences.clear();
         messageBox.getChildren().clear();
         addMessage(new ChatMessage(MessageRole.CLOSURE,OPENING));
     }
@@ -287,6 +326,7 @@ final class ChatView extends BorderPane {
     void dispose(){
         if(disposed) return;
         disposed=true;
+        releaseStore.run();
         characterActivity.close();
         Platform.runLater(() -> {
             cancelReplies();

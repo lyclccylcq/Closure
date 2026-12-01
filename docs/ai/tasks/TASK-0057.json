@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0057",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Persistent shared conversations, bounded context and source-backed memory",
+  "objective": "Restore conversations and drafts across restarts, share daily conversation between desktop/workbench, and provide local summaries, scoped editable memory and relevant history recall with reliable correction/forgetting.",
+  "architecture": [
+    "User approved the prior three-phase design on 2026-12-01. Codex directly implements all phases in an isolated worktree without Claude/subagents. Preserve original checkouts, local credentials, model/theme and installed runtime configuration.",
+    "SQLite owns sessions, ordered exchanges/statuses/drafts, covered-range extractive summaries, scoped source-backed memories and recall eligibility. Use a versioned schema, transactions, bound SQL, private local directory, stable session/request identifiers and explicit storage errors. Use pinned SQLite JDBC dependency; model/backend configuration and credentials remain outside this database.",
+    "An application conversation registry shares one daily conversation between desktop and workbench, restores session titles/project association/last selection and drafts, and keeps other sessions isolated. Views do not own shared service lifetime. Database and request assembly run off UI threads; serial per-session ordering and cancellations remain.",
+    "Persist pending/failed/cancelled exchanges for display, but only valid completed eligible exchanges enter model context. Interrupted pending rows become interrupted on next process open. No partial assistant JSON, duplicate retry, stale callback, auto playback or real inference during restore.",
+    "Build a bounded request from fixed persona/output protocol, fresh environment, up to six scoped relevant memory items, a source-ranged local extractive summary, scoped historical snippets and recent complete pairs plus current input. Use conservative UTF-8 token upper estimate with configurable window/output reserve; label estimates honestly. Reject oversized current input explicitly; never silently truncate it. Summary is a rebuildable derived cache; user and assistant statements remain attributed.",
+    "Explicit remember/correct/forget commands execute locally with transaction success acknowledgements. Automatic memory is opt-in and limited to short unquoted standalone explicit nickname/response preferences; no assistant guesses, credentials or arbitrary document facts are promoted. Store source, scope, expiry and update state. Date-limited facts expire; project memories and recalls do not cross project scope.",
+    "Forgetting/correction excludes source and dependent exchanges from later context, clears derived summaries and indexes, and invalidates in-flight old-memory replies. Retain visible original chat separately unless user explicitly deletes it. Delete-session and clear-memory controls perform distinct operations. Temporary chats remain in process and do not use/write durable memory.",
+    "Extend lower-left settings with a conversation/memory page including session/history search, scoped view/edit/forget, automatic-memory switch, temporary conversation and context budget. Keep existing account dialog controls and model/billing/TTS interactions. Local keyword/Chinese substring scoring first; embeddings and paid background summaries are not needed.",
+    "Exact affected mapping for new persistence/context/registry/UI and JDBC/module dependencies. Validate isolated SQLite reopen/process recovery, E/H memory/lifecycle behaviors, deterministic fake model requests and relevant native chat/workbench/settings only. Full review, exact PR/main CI and installed entry delivery remain gates."
+  ],
+  "non_goals": [
+    "No live AI/TTS/billing/weather requests, reading actual user chats/credentials, model/voice/art changes, cloud synchronization, embeddings, repository indexing or autonomous code execution. No claim that deterministic integration checks measure live persona quality."
+  ],
+  "allowed_paths": [
+    "pom.xml",
+    "src/main/java/module-info.java",
+    "src/main/java/app/memory/*.java",
+    "src/test/java/app/memory/*.java",
+    "src/main/java/app/service/ChatService.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/main/java/app/ui/chat/ChatInputBar.java",
+    "src/main/java/app/ui/chat/MemoryWindow.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/MemoryRestartProbe.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "README.md",
+    "docs/character/memory-design.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Sessions/messages/statuses/drafts/project metadata survive reopening; daily desktop/workbench share application state while other/temporary sessions remain isolated.",
+      "verification": "SQLite reopen and separate-process fixture; registry/service identity; native workbench session/draft restore and shared entry checks. No actual user storage read."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Model requests combine bounded attributed context, source-ranged older summaries, relevant scoped memory and recall; current input occurs once and oversized input fails explicitly.",
+      "verification": "Deterministic request capture and budgets/Chinese retrieval/large history/expiry/project scope tests. No paid model or generated summary calls."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Remember/correct/forget and opt-in preference extraction persist with provenance; forgetting blocks source/derived recall and stale callbacks; failed/cancelled responses never become facts.",
+      "verification": "Memory lifecycle E01-E05 and H01-H05 equivalent service/storage scenarios with fake clients, expiry clock and transaction failures."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Users can manage history/memory/settings, start temporary chats and keep existing account/model/voice/layout interactions. Exact scoped tests, CI, same-tree build and original installed entry pass.",
+      "verification": "Relevant native fixtures and actual screenshots, explicit selector mapping/JDBC startup coverage, full diff/hash review, PR/main CI and installed offline startup. No private/paid integration claims."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Local memory stores private conversation data; keep outside Git with owner-only directory and no content logging.",
+    "Local extractive summaries and keyword recall prioritize source fidelity and cost over semantic paraphrase recall; document limitations and keep raw history searchable.",
+    "Incompatible/unwritable SQLite schema must surface an actionable error without silently replacing user data."
+  ],
+  "rollback": "Revert the merge and restore prior desktop launcher; preserve the local database untouched for recovery. Do not erase user memory or change private configurations.",
+  "review_budget": {
+    "max_diff_bytes": 300000
+  }
+}

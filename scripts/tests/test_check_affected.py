@@ -13,6 +13,30 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_memory_native_fixture_retry_only_selects_its_window(self):
+        scope=checks.select(["src/test/java/app/ui/chat/MemoryWindowTest.java"])
+        self.assertEqual(scope["native"],["MemoryWindowTest"])
+        self.assertEqual(scope["java"],[])
+
+    def test_memory_fixture_retries_do_not_repeat_unchanged_production_suites(self):
+        scope=checks.select(["src/test/java/app/memory/MemoryServiceTest.java","src/test/java/app/memory/ConversationStoreTest.java"])
+        self.assertEqual(scope["java"],["app.memory.ConversationStoreTest","app.memory.MemoryServiceTest"])
+        self.assertEqual(scope["native"],[])
+        self.assertTrue(scope["build"])
+
+    def test_sqlite_memory_and_module_changes_have_explicit_related_scope(self):
+        scope=checks.select(["pom.xml","src/main/java/module-info.java","src/main/java/app/memory/ConversationStore.java"],dependency_delta={"sqlite-jdbc"})
+        self.assertIn("app.service.ChatServiceTest",scope["java"])
+        self.assertIn("MemoryWindowTest",scope["native"])
+        self.assertTrue(scope["startup"])
+        self.assertFalse(any(".voice." in name or ".weather." in name or ".billing." in name for name in scope["java"]))
+
+    def test_memory_page_and_session_layout_do_not_select_asset_or_keychain_suites(self):
+        scope=checks.select(["src/main/java/app/ui/chat/MemoryWindow.java","src/main/java/app/ui/chat/WorkbenchView.java"])
+        self.assertIn("MemoryWindowTest",scope["native"])
+        self.assertEqual(scope["java"],[])
+        self.assertNotIn("MacOsKeychainNativeTest",scope["native"])
+
     def test_git_summary_maps_to_its_real_git_contract_and_ui_without_backends(self):
         scope=checks.select(["src/main/java/app/ui/chat/ProjectChanges.java","src/main/java/app/ui/chat/WorkbenchProjectPane.java"])
         self.assertEqual(scope["java"],["app.ui.chat.ProjectChangesTest"])

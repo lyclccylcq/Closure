@@ -1,4 +1,6 @@
 module com.example.closure {
+    requires java.sql;
+    requires org.xerial.sqlitejdbc;
     requires javafx.controls;
     requires javafx.fxml;
     // JFXPanel 用来把 JavaFX 聊天界面嵌进现有 Swing JFrame。
