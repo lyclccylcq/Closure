@@ -105,7 +105,7 @@ public final class ConversationStore implements AutoCloseable {
         } return List.copyOf(rows); });
     }
     public synchronized void draft(String session,String text) { draft(session,text,System.currentTimeMillis()); }
-    public synchronized void draft(String session,String text,long editedAt) { read(() -> update("UPDATE sessions SET draft=?,draft_time=? WHERE id=? AND draft_time<=?",text,editedAt,session,editedAt)); }
+    public synchronized void draft(String session,String text,long editedAt) { read(() -> update("UPDATE sessions SET draft=?,draft_time=? WHERE id=? AND draft_time<=?",MemoryRules.secret(text)?"":text,editedAt,session,editedAt)); }
     public synchronized String setting(String key,String fallback) {
         return read(() -> { try(PreparedStatement p=db.prepareStatement("SELECT value FROM settings WHERE key=?")) { bind(p,key);try(ResultSet r=p.executeQuery()) { return r.next()?r.getString(1):fallback; } } });
     }
@@ -115,7 +115,7 @@ public final class ConversationStore implements AutoCloseable {
     public synchronized void begin(String session,String id,String user) {
         read(() -> transaction(() -> {
             update("INSERT INTO exchanges(id,session,user,state) VALUES(?,?,?,'pending')",id,session,MemoryRules.secret(user)?"[含凭据的消息未保存]":user);
-            String title=shortText(user.strip().lines().findFirst().orElse("新会话"),30);
+            String title=MemoryRules.secret(user)?"含凭据的消息":shortText(user.strip().lines().findFirst().orElse("新会话"),30);
             update("UPDATE sessions SET title=CASE WHEN title='新会话' THEN ? ELSE title END,draft='',updated=? WHERE id=?",title,now(),session); return null;
         }));
     }
@@ -147,6 +147,10 @@ public final class ConversationStore implements AutoCloseable {
     }
     public synchronized List<Exchange> historySearch(String project,String query){
         return read(()->{List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session WHERE s.project=? AND (instr(lower(e.user),lower(?))>0 OR instr(lower(e.display),lower(?))>0) ORDER BY e.seq DESC LIMIT 100")){bind(p,project,query,query);try(ResultSet r=p.executeQuery()){while(r.next())rows.add(exchange(r));}}return List.copyOf(rows);});
+    }
+    public synchronized List<String> dependencies(java.util.Set<String> exchanges){
+        if(exchanges.isEmpty())return List.of();
+        return read(()->{List<String> ids=new ArrayList<>();String marks=String.join(",",java.util.Collections.nCopies(exchanges.size(),"?"));try(PreparedStatement p=db.prepareStatement("SELECT DISTINCT memory FROM uses WHERE exchange IN("+marks+")")){bind(p,exchanges.toArray());try(ResultSet r=p.executeQuery()){while(r.next())ids.add(r.getString(1));}}return List.copyOf(ids);});
     }
     public synchronized List<Memory> memories(String project) {
         return read(() -> { List<Memory> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT * FROM memories WHERE (scope='' OR scope=?) AND (expires=0 OR expires>?) ORDER BY updated DESC,id")) {

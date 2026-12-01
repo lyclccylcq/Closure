@@ -33,4 +33,16 @@ class ContextBuilderTest {
             var c=ContextBuilder.build(s,"daily","角色","接着讨论");assertTrue(ContextBuilder.total(c.messages())<12000-4096);assertEquals("接着讨论",c.messages().getLast().getContent());
         }
     }
+    @Test void forgettingAlsoExcludesRepliesDerivedThroughLaterHistory(){
+        try(var s=new ConversationStore(temp)){
+            var memory=s.remember("","采购计划","蓝色键盘","manual",0);
+            var first=ContextBuilder.build(s,"daily","角色","采购计划怎样");assertTrue(first.memories().contains(memory.id()));
+            ConversationStoreTest.turn(s,"daily","first","采购计划怎样","那个方案已经确认",first.memories());
+            var second=ContextBuilder.build(s,"daily","角色","解释刚才的方案");assertTrue(second.memories().contains(memory.id()),"Dependencies propagate through recent history even without a direct memory match");
+            ConversationStoreTest.turn(s,"daily","second","解释刚才的方案","我们按这个做",second.memories());
+            s.forget(memory.id());assertTrue(s.transcript("daily",true).isEmpty());
+            String prompt=ContextBuilder.build(s,"daily","角色","方案怎么样").messages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining());assertFalse(prompt.contains("我们按这个做"));
+        }
+    }
+
 }

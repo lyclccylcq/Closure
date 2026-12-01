@@ -77,4 +77,12 @@ class ConversationStoreTest {
         }
     }
 
+    @Test void credentialShapedDraftAndSessionTitleAreRedactedToo(){
+        try(var store=new ConversationStore(temp)){
+            var session=store.create("");String secret="api key=sk-synthetic123456789000";
+            store.draft(session.id(),secret);store.begin(session.id(),"credential-title",secret);
+            assertFalse(store.session(session.id()).title().contains("sk-"));assertTrue(store.session(session.id()).draft().isEmpty());
+        }
+    }
+
 }
