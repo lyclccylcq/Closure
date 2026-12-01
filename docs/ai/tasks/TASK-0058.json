@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0058",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Restyle the workbench Settings popup",
+  "objective": "Make the popup opened by lower-left Settings resemble the compact Codex menu while retaining its API account and conversation/memory actions.",
+  "architecture": [
+    "User clarified on 2026-12-01 that only the popup opened by Settings needs restyling. Codex directly implements in an independent worktree without Claude or subagents. Preserve the settings button, main sidebar, account forms, memory manager, private configuration and installed model/theme assets.",
+    "Use one reusable native JavaFX ContextMenu with a dedicated scoped stylesheet, restrained dark surface, rounded corners, subtle border/shadow, compact rows, outline icons and light focus/hover fill. Explicitly apply the bundled Simplified Chinese font to the separate popup scene.",
+    "Retain existing action callbacks and legacy injected no-registry path. Popup opens above its anchor, dismisses on outside click/Escape/action, toggles without duplicate popups and hides with its owner. No blocking service work or network calls.",
+    "Add an exact affected-test mapping for the new popup helper/stylesheet/native fixture. Review actual native captures and keyboard/action/lifecycle checks using isolated synthetic storage. Keep CI/merge and original desktop entry delivery gates."
+  ],
+  "non_goals": [
+    "No redesign of the Settings button, other menus, account/memory forms or the workbench layout. No changes to AI, TTS, billing, memory algorithms, model assets or live/private service checks."
+  ],
+  "allowed_paths": [
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
+    "src/main/resources/ui/settings-menu.css",
+    "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Settings opens a compact, readable dark rounded popup with two aligned outline-icon rows and subtle focus/hover styling; existing button/sidebar/forms stay unchanged.",
+      "verification": "Inspect actual native popup and workbench captures; verify bundled SC font and bounds in a focused native fixture."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "API account and conversation/memory actions still open their existing destinations. Popup supports keyboard navigation/Escape, outside dismissal, repeated activation and owner hide/dispose without orphan popups.",
+      "verification": "Native fixture invokes real WorkbenchView with isolated Conversations and a fake account callback; test action, focus, Escape, outside/owner dismissal and re-open."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Only affected checks run; exact reviewed PR/main CI and installed original entry build/start pass with private settings and other workspaces preserved.",
+      "verification": "Exact base/head plan, explicit new path mappings and selector regression, bounded full diff/evidence review, CI/finalize and offline desktop entry smoke."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "JavaFX popup scene has its own styling and owner lifecycle; apply isolated CSS and test keyboard/screen placement on native windows.",
+    "Visual match is a compact Codex-style treatment, not a claim of pixel-identical access to the current Codex UI."
+  ],
+  "rollback": "Revert this merge and restore prior desktop launcher. Preserve user conversations, credentials and local assets.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
