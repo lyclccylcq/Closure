@@ -68,6 +68,7 @@ class WorkbenchSettingsMenuTest {
                     assertTrue(bounds.getWidth() >= 240 && bounds.getWidth() < 280);
                     assertTrue(bounds.getHeight() >= 80 && bounds.getHeight() < 115);
                     var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
+                    System.out.println("SETTINGS_POPUP_ANCHOR " + anchor);
                     assertTrue(bounds.getMaxY() <= anchor.getMinY() - 4);
                     assertEquals(anchor.getMinX(), bounds.getMinX(), 2);
                     for (var item : menu.getItems()) {

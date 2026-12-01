@@ -3,8 +3,10 @@ package app.ui.chat;
 import app.ui.UiFonts;
 import javafx.geometry.Side;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.skin.ContextMenuSkin;
 import javafx.scene.layout.StackPane;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.shape.StrokeLineCap;
@@ -33,15 +35,17 @@ final class WorkbenchSettingsMenu {
                 item("workbench-memory-menu", "会话与记忆",
                         "M10 4.5 C7 2.5 4 2.5 2 3.5 V16.5 C5 15.5 7.5 16 10 18 "
                                 + "M10 4.5 C13 2.5 16 2.5 18 3.5 V16.5 C15 15.5 12.5 16 10 18 V4.5", openMemory));
+        // Style the skin before the first size calculation, independently of owner CSS.
+        var skin = new ContextMenuSkin(menu);
+        menu.setSkin(skin);
+        ((Parent) skin.getNode()).getStylesheets().add(stylesheet);
+        menu.getScene().getRoot().applyCss();
     }
 
     void toggle(Node anchor) {
         if (menu.isShowing()) {
             hide();
         } else if (anchor.getScene() != null && anchor.getScene().getWindow().isShowing()) {
-            // PopupControl inherits parent stylesheets from its owner node on every show.
-            var stylesheets = anchor.getScene().getRoot().getStylesheets();
-            if (!stylesheets.contains(stylesheet)) stylesheets.add(stylesheet);
             menu.show(anchor, Side.TOP, 0, -8);
         }
     }
