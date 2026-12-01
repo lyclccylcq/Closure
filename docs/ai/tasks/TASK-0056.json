@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0056",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Improve workbench identity, project changes summary and compact credential settings",
+  "objective": "Make the logo readable, replace the right file browser with a local Git change summary/diff preview, and simplify settings to masked saved credentials with Save/Reset and balance calibration only.",
+  "architecture": [
+    "Codex directly implements in an isolated managed worktree, preserving original workspaces and installed runtime/art/private configuration. No Claude or subagents.",
+    "User clarified the right summary means project changes like Codex diff review, not conversation summarization. The project picker remains; the right panel lists changed files, staged/unstaged state and additions/deletions, then shows a read-only selected diff. Refresh explicitly/on opening, with clear no-project, clean, non-Git and failure states.",
+    "Read-only Git status/numstat/diff commands run off the UI thread with time/output bounds, no external diff/textconv/fsmonitor/pager or authentication prompts. Handle renames, deletion, binary and untracked files; unknown line counts are marked, not fabricated. Bound UTF-8 new-file previews and prevent symlink/path escapes. Never stage, discard, commit or send project contents to the AI.",
+    "Retain project selection and responsive panel/companion geometry; async generation guards discard old project/selection results and close cancels workers/processes. No background polling or model calls for the summary.",
+    "Brighten/enlarge the existing logo through JavaFX effects and a high-contrast wordmark, retaining its source artwork and local theme pins. Do not generate or replace art files.",
+    "Saved/session Admin-key states render a fixed password mask without loading or prefilling the actual secret. Initial missing state is empty; typing replaces the visual mask, Save only accepts actual input and restores the mask after successful persistence, Reset clears input and saved credentials. Keep only Save/Reset credential controls, refresh state when reopening, and retain async stale/failure handling.",
+    "Workbench settings retain only balance synchronization; daily cost/overview/balance query controls are removed from this window. Clicking the workbench pet and desktop query menus keep their existing query/text/TTS behavior. No real key is read, migrated, reset or queried during development.",
+    "Use exact affected base/head mapping for the new Git model, UI/settings/restart contracts and existing related windows; no full test suite or unrelated provider/weather/voice/model tests. Full review, exact PR/main CI and same-tree runnable desktop delivery remain required."
+  ],
+  "non_goals": [
+    "No AI conversation summary, automatic code changes, staging/discard/commit actions, live model/TTS/billing requests, actual credential operations, new assets or unrelated homepage changes."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchProjectPane.java",
+    "src/main/java/app/ui/chat/ProjectChanges.java",
+    "src/main/java/app/ui/account/AccountManagerWindow.java",
+    "src/main/java/app/ui/account/PetAccountMenus.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/chat/ProjectChangesTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/ChatTypographyLayoutTest.java",
+    "src/test/java/app/ui/chat/PersistentAdminRestartProbe.java",
+    "src/test/java/app/ui/account/AccountManagerWindowTest.java",
+    "src/test/java/app/ui/account/AccountMenuWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py"
+  ],
+  "acceptance_criteria": [
+    {"id":"AC-1","requirement":"Upper-left logo and wordmark have clear contrast against the theme without changing imported artwork.","verification":"Native actual-image screenshot/contrast review and source/theme preservation audit."},
+    {"id":"AC-2","requirement":"Right summary shows real local project changes/statistics and selected read-only diffs with refresh/empty/error states; no file-browser tree remains.","verification":"Synthetic Git repository tests for staged/unstaged/renamed/deleted/untracked/binary/unborn/non-Git cases, literal paths, bounded previews and no writes; native project switching/refresh/diff and layout checks."},
+    {"id":"AC-3","requirement":"Missing credentials start empty; saved credentials visibly use a fixed mask, actual input alone can be saved, Reset clears state, and settings show only Save/Reset plus Sync balance.","verification":"Native save/mask/replacement/reset/reopen/failure/stale-state tests and synthetic cross-process Keychain restart. Assert no password prefill/extra buttons or automatic account query."},
+    {"id":"AC-4","requirement":"Pet click/desktop queries, shared model/voice and sidebar/input layout retain behavior; exact scoped checks, review/CI and installed entry pass.","verification":"Related native fixtures, exact plan/raw logs, complete diff review, PR/main CI, same-tree build/runtime and preserved desktop source/asset audit. No paid/private services."}
+  ],
+  "checks": [
+    {"id":"CHECK-1","command":"python3 scripts/check_affected.py contract","required":true},
+    {"id":"CHECK-2","command":"python3 scripts/check_affected.py unit","required":true},
+    {"id":"CHECK-3","command":"python3 scripts/check_affected.py runtime","required":true}
+  ],
+  "risks": [
+    "Git may be unavailable or the selected directory may not be a repository; show a clear state without initializing or changing it.",
+    "Large/binary/untracked changes cannot always provide line totals; label unknown counts and truncate previews explicitly.",
+    "The saved mask is presentation only and must never be submitted as a credential; the real Keychain value is never inspected during this task."
+  ],
+  "rollback": "Revert this task merge and restore the prior installed desktop launcher. Existing model/theme and real stored credentials remain untouched.",
+  "review_budget": {"max_diff_bytes":200000}
+}

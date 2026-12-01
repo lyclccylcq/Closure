@@ -37,6 +37,9 @@ GROUPS = {
                       ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-surface": ([], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-style": ([], [], ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
+    "workbench-changes": (["app/ui/chat/ProjectChangesTest.java"], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
+    "workbench-window": ([], [], ["WorkbenchWindowTest"]),
+    "settings-restart": ([], [], ["PersistentAdminRestartWindowTest"]),
     "theme-import": ([], ["test_workbench_assets"], []),
     "admin-state": (["app/billing/PersistentAdminServiceTest.java", "app/billing/RuntimeBalanceServiceTest.java", "app/billing/MacOsAdminKeyStoreTest.java"], [],
                     ["AccountMenuWindowTest", "AccountManagerWindowTest", "PersistentAdminRestartWindowTest"]),
@@ -194,7 +197,15 @@ def groups_for(path, dependency_delta=None):
     if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "workbench-art"}, []
     if path.startswith("src/"):
-        if Path(path).name in {"RuntimeBalanceService.java", "PersistentAdminServiceTest.java", "PersistentAdminRestartWindowTest.java", "PersistentAdminRestartProbe.java"}:
+        if Path(path).name == "WorkbenchWindowTest.java":
+            return {"workbench-window"}, []
+        if Path(path).name == "ChatTypographyLayoutTest.java":
+            return {"workbench-surface"}, []
+        if Path(path).name in {"ProjectChanges.java", "ProjectChangesTest.java", "WorkbenchProjectPane.java"}:
+            return {"workbench-changes"}, []
+        if Path(path).name in {"PersistentAdminRestartWindowTest.java", "PersistentAdminRestartProbe.java"}:
+            return {"settings-restart"}, []
+        if Path(path).name in {"RuntimeBalanceService.java", "PersistentAdminServiceTest.java"}:
             return {"admin-state"}, []
         if Path(path).name in {"AccountManagerWindow.java", "BalanceSyncWindow.java", "AccountManagerWindowTest.java", "AccountFundsWindowTest.java"}:
             return {"account-settings"}, []
@@ -290,7 +301,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "account-query", "account-settings", "admin-state"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

@@ -314,7 +314,7 @@
     -fx-background-radius: 10;
     -fx-padding: 10 9;
 }
-.workbench-brand { -fx-text-fill: #b780ff; }
+.workbench-brand { -fx-text-fill: #f5efff; -fx-effect: dropshadow(gaussian, #b4a2ee44, 3, 0, 0, 0); }
 .workbench-heading { -fx-text-fill: #a79abf; }
 .workbench-toolbar {
     -fx-background-color: linear-gradient(to bottom, #1a172c, #121224);
@@ -404,3 +404,19 @@
     -fx-background-color: linear-gradient(to bottom, #3b2e58, #28203e);
     -fx-border-color: #a884db;
 }
+
+/* Read-only project changes summary. */
+.workbench-change-list {
+    -fx-background-color: #151325;
+    -fx-control-inner-background: #151325;
+    -fx-padding: 0;
+    -fx-border-color: #322944;
+    -fx-border-radius: 6;
+}
+.workbench-change-list .list-cell { -fx-background-color: transparent; -fx-padding: 8; }
+.workbench-change-list .list-cell:filled:hover { -fx-background-color: #28223d; }
+.workbench-change-list .list-cell:filled:selected { -fx-background-color: #253960; }
+.workbench-change-name { -fx-text-fill: #ede6fb; -fx-font-size: 12px; }
+.workbench-change-state { -fx-text-fill: #b1a3c5; -fx-font-size: 11px; }
+.workbench-added { -fx-text-fill: #76dba5; -fx-font-size: 12px; }
+.workbench-removed { -fx-text-fill: #f199af; -fx-font-size: 12px; }

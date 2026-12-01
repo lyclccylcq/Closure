@@ -62,6 +62,7 @@ class AccountMenuWindowTest {
             assertEquals(beforeSettings,service.queries.get());
             clickSettings(workbench);await(()->edt(()->settings()!=null));
             AccountManagerWindow settings=edt(AccountMenuWindowTest::settings);
+            edt(()->{assertEquals(3,buttons(settings.getContentPane()));assertNull(named(settings,"account-admin-refresh",JButton.class));assertNull(named(settings,"account-overview",JButton.class));assertNull(named(settings,"account-costs",JButton.class));assertNull(named(settings,"account-balance",JButton.class));assertNotNull(named(settings,"account-sync",JButton.class));assertEquals("重置",named(settings,"account-admin-clear",JButton.class).getText());return null;});
             clickSettings(workbench);assertSame(settings,edt(AccountMenuWindowTest::settings));
             assertEquals(beforeSettings,service.queries.get());assertNull(spoken.poll(100,TimeUnit.MILLISECONDS));
             edt(()->{var input=named(settings,"account-admin-key",JPasswordField.class);
@@ -84,7 +85,7 @@ class AccountMenuWindowTest {
             int before=service.queries.get();
             clickModel(workbench);clickModel(workbench);
             await(()->service.queries.get()==before+1);
-            edt(()->{assertFalse(named(settings,"account-overview",JButton.class).isEnabled());return null;});
+            edt(()->{assertFalse(named(settings,"account-sync",JButton.class).isEnabled());return null;});
             fx(()->{var model=((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");assertEquals(javafx.scene.Cursor.HAND,model.getCursor());assertTrue(model.getAccessibleText().contains("正在查询"));return null;});
             overviewGate.complete(service.report());
             String overview=spoken.poll(5,TimeUnit.SECONDS);assertNotNull(overview);assertTrue(overview.contains("0.1美元"));assertTrue(overview.contains("8.9美元"));
@@ -98,20 +99,21 @@ class AccountMenuWindowTest {
             await(()->fx(()->((Label)((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-pet-bubble")).getText().contains("设置／管理")));
             var late=new CompletableFuture<app.billing.BalanceReport>() { public boolean cancel(boolean value) { return false; } };
             service.responses.add(late);int baseline=service.queries.get();
-            edt(()->{named(settings,"account-costs",JButton.class).doClick();return null;});await(()->service.queries.get()==baseline+1);
+            clickModel(workbench);await(()->service.queries.get()==baseline+1);
             edt(()->{workbench.setVisible(false);return null;});await(pet::isVisible);assertFalse(edt(settings::isDisplayable));
             late.complete(service.report());edt(()->null);
             edt(()->{pet.openWorkbenchWindow();return null;});await(()->!pet.isVisible());
             clickSettings(workbench);await(()->edt(()->settings()!=null));
             AccountManagerWindow reopened=edt(AccountMenuWindowTest::settings);assertNotSame(settings,reopened);
             await(()->edt(()->named(reopened,"account-status",JLabel.class).getText().contains("已保存")));
+            edt(()->{assertEquals(Boolean.TRUE,named(reopened,"account-admin-key",JPasswordField.class).getClientProperty("closure.adminKeyMasked"));return null;});
             edt(()->{assertEquals(0,named(reopened,"account-admin-key",JPasswordField.class).getPassword().length);return null;});
             await(()->fx(()->!((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot").getAccessibleText().contains("正在查询")));
             fx(()->{var model=((JFXPanel)workbench.getContentPane()).getScene().getRoot().lookup("#workbench-mascot");
                 model.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",javafx.scene.input.KeyCode.ENTER,false,false,false,false));return null;});
             await(()->service.queries.get()==baseline+2);
             edt(()->{workbench.setVisible(false);return null;});assertEquals(0,service.closes.get());
-            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true desktopMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true textAndSpeech=true keyboardQuery=true duplicateClickGuard=true noModelContextMenu=true settings=true normalCursorWhilePending=true settingsSaveClear=true settingsNoPrefill=true settingsSync=true canceledQueryReopens=true actionableErrors=true");
+            System.out.println("CLOSURE_ACCOUNT_MENU_NATIVE_PASS siblingEntries=true desktopMenu=true noWorkbenchForAccounts=true noAutomaticQuery=true separateReports=true sharedSpeech=true thinkingTalking=true textAndSpeech=true keyboardQuery=true duplicateClickGuard=true noModelContextMenu=true settings=true normalCursorWhilePending=true settingsSaveClear=true settingsMasked=true syncOnly=true settingsNoPrefill=true settingsSync=true canceledQueryReopens=true actionableErrors=true");
         }finally{edt(()->{pet.dispose();return null;});speech.close();}
         assertEquals(1,service.closes.get());
     }
@@ -128,5 +130,6 @@ class AccountMenuWindowTest {
                 javafx.scene.input.MouseButton.PRIMARY,1,false,false,false,false,false,false,false,false,false,true,new javafx.scene.input.PickResult(node,50,60)));return null;});
     }
     private static Object field(Object target,String name)throws Exception{var field=target.getClass().getDeclaredField(name);field.setAccessible(true);return field.get(target);}
-    private static <T>T fx(Callable<T> action)throws Exception{var task=new FutureTask<>(action);Platform.runLater(task);return task.get(12,TimeUnit.SECONDS);}
+    private static <T>T fx(Callable<T> action)throws Exception{var task=new FutureTask<>(action);Platform.runLater(task);return task.get(12,TimeUnit.SECONDS);}    private static int buttons(Container parent) {int count=0;for(Component c:parent.getComponents()){if(c instanceof JButton)count++;if(c instanceof Container nested)count+=buttons(nested);}return count;}
+
 }

@@ -62,27 +62,19 @@ public final class PetAccountMenus implements AutoCloseable {
         if (controller != null && request != null) controller.cancel(request);
     }
     public void openWorkbenchSettings(Component near,
-            Consumer<Supplier<java.util.concurrent.CompletableFuture<app.billing.BalanceReport>>> query) {
+            Consumer<Supplier<java.util.concurrent.CompletableFuture<app.billing.BalanceReport>>> ignoredQuery) {
         AccountQueries.requireEdt(); controller();
         if (workbenchSettings == null || !workbenchSettings.isDisplayable()) {
             closeWorkbenchSettings();
             workbenchSettings = new AccountManagerWindow(near, connection, controller::cancel, window -> {
-                window.addRow(window.label("查询与余额同步"));
-                JButton overview = window.button("汇报消耗与余额", "account-overview");
-                JButton daily = window.button("今日消耗", "account-costs");
-                JButton remaining = window.button("查询余额", "account-balance");
+                window.addRow(window.label("余额同步"));
                 JButton calibrate = window.button("同步余额…", "account-sync");
-                overview.addActionListener(event -> query.accept(this::overview));
-                daily.addActionListener(event -> query.accept(controller()::costs));
-                remaining.addActionListener(event -> query.accept(controller()::balance));
                 calibrate.addActionListener(event -> openSync(workbenchSettings, true));
-                workbenchButtons.addAll(java.util.List.of(overview, daily, remaining, calibrate));
-                queryItems.addAll(workbenchButtons);
-                for (AbstractButton item : workbenchButtons) item.setEnabled(!busy);
-                window.addRow(window.actions(overview));
-                window.addRow(window.actions(daily, remaining, calibrate));
+                workbenchButtons.add(calibrate); queryItems.add(calibrate);
+                calibrate.setEnabled(!busy);
+                window.addRow(window.actions(calibrate));
             });
-        }
+        } else workbenchSettings.refreshSavedState();
         workbenchSettings.setVisible(true); workbenchSettings.toFront();
     }
     public void closeWorkbenchSettings() {
@@ -96,6 +88,7 @@ public final class PetAccountMenus implements AutoCloseable {
     private void openManager() {
         controller();
         if (manager == null || !manager.isDisplayable()) manager = new AccountManagerWindow(owner, connection, controller::cancel);
+        else manager.refreshSavedState();
         manager.setVisible(true); manager.toFront();
     }
     private void openSync() { openSync(owner, false); }
