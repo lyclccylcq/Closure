@@ -196,6 +196,8 @@ def groups_for(path, dependency_delta=None):
     if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "workbench-art"}, []
     if path.startswith("src/"):
+        if Path(path).name == "ChatTypographyLayoutTest.java":
+            return {"workbench-surface"}, []
         if Path(path).name in {"ProjectChanges.java", "ProjectChangesTest.java", "WorkbenchProjectPane.java", "WorkbenchWindowTest.java"}:
             return {"workbench-changes"}, []
         if Path(path).name in {"PersistentAdminRestartWindowTest.java", "PersistentAdminRestartProbe.java"}:

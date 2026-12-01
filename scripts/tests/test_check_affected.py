@@ -30,7 +30,7 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(scope["startup"])
 
     def test_workbench_styles_keep_ui_coverage_without_asset_or_backend_units(self):
-        scope=checks.select(["src/main/resources/ui/workbench.css"])
+        scope=checks.select(["src/main/resources/ui/workbench.css","src/test/java/app/ui/chat/ChatTypographyLayoutTest.java"])
         self.assertEqual(scope["java"],[])
         self.assertEqual(scope["python"],[])
         self.assertTrue(scope["build"])
