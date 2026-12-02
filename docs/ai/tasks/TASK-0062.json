@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0062",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "Greet first and speak concise reset dates in Fish mode",
   "objective": "Keep the startup weather greeting first and complete, delay eligible reset announcements three seconds after it finishes, repair real hosted-mode reset speech, and shorten reset text/voice to the announced date.",
   "architecture": [
     "Codex directly implements without Claude/subagents in an independent managed checkout based on verified main. The user requested greeting priority, functioning manual speech and concise reset dates on 2026-12-02.",
     "Confirmed source causes: ResetWatch starts immediately and can replace the greeting bubble; Fish hosted mode intentionally ignores speakBackgroundText, which the previous reset bridge also used for explicit manual reports. Preserve generic idle/reminder mute policy, voice settings and provider implementations; route only reset announcements through speakFullTextAsync with its actual completion/error future.",
-    "A small reset-owned serial delivery queue waits for the actual startup greeting UI/speech completion, then a three-second pause. It queues both automatic and manual reports, serializes report playback, checks automatic enable/expiry at delivery and cancels pending work on owner disposal. No blocking sleeps on Swing/FX, no automatic paid retries, and no placeholder notification without news.",
+    "A small reset-owned serial delivery queue waits for the actual startup greeting UI/speech completion, then a three-second pause. It queues both automatic and manual reports, serializes report playback, checks automatic enable/expiry at delivery and cancels pending work on owner disposal. No blocking sleeps on Swing/FX, no automatic paid retries, and no empty notification without news.",
     "Compose the existing startupWeatherGreetingFuture to complete with the original text only after showing and finishing the greeting speech, including failure/mute/hidden/disposed release paths. Capture the raw weather future before assignment to avoid a self-referential future. Continue waiting for speech readiness and preserve the existing no-interruption rule for a foreground request already started. Offline fixtures without a greeting use an open gate and zero pause.",
     "A shared formatter uses only structured resetAt for future forecasts, formatted to the system local month/day, with latest-by wording rather than invented precision. Posting time is not a future reset date. Completed announcements use their announcement date, unknown times remain unknown, and historical/expired/withdrawn or failed/cached manual results stay qualified in one short sentence. Do not read raw tweet summaries or detailed timestamps into TTS.",
     "The settings result uses the same short text as the voice, retaining required source/post links and automatic-policy controls. Preserve the twelve-hour request cadence and all manual replay/history semantics. Surface a failed speech future as a short voice-settings hint rather than reporting success while silently muting.",
