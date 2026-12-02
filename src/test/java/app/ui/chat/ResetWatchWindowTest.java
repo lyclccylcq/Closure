@@ -68,10 +68,11 @@ class ResetWatchWindowTest {
             fx(() -> { var root = desktopBubble().getScene().getRoot(); assertTrue(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
 
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
-            await(() -> root(workbench).lookup("#workbench-pet-dock") != null);
+            await(() -> root(workbench).lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null);
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             await(() -> root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech));
             fx(() -> {
+                root(workbench).applyCss(); root(workbench).layout();
                 var credit = root(workbench).lookup("#reset-watch-source");
                 assertTrue(credit.isVisible());
                 var creditBounds = credit.localToScene(credit.getBoundsInLocal());
