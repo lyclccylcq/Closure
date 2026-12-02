@@ -68,42 +68,14 @@ class ResetWatchWindowTest {
             fx(() -> { var root = desktopBubble().getScene().getRoot(); assertTrue(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
 
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
-            await(() -> root(workbench).lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null);
-            await(() -> { var field = WorkbenchWindow.class.getDeclaredField("windowVisible"); field.setAccessible(true); return field.getBoolean(workbench); });
-            edt(() -> { workbench.toFront(); return null; });
-            var observer = ResetWatch.class.getDeclaredField("notification"); observer.setAccessible(true);
-            @SuppressWarnings("unchecked") var bridge = (java.util.function.Consumer<ResetFeed.Notice>) observer.get(watch);
-            watch.onNotice(value -> {
-                System.out.println("RESET_FIXTURE_DELIVER " + value.id()); bridge.accept(value);
-                SwingUtilities.invokeLater(() -> Platform.runLater(() -> {
-                    var label = root(workbench).lookup("#workbench-pet-bubble");
-                    System.out.println("RESET_FIXTURE_AFTER_BRIDGE " + label);
-                    System.out.println("RESET_FIXTURE_AFTER_TEXT " + text(root(workbench)));
-                }));
+            await(() -> {
+                var dock = root(workbench).lookup("#workbench-pet-dock");
+                return dock != null && dock.lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null;
             });
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
-            assertNotNull(spoken.poll(3, TimeUnit.SECONDS), "The workbench notice must reach the speech bridge");
-            try {
-                await(() -> { root(workbench).applyCss(); root(workbench).layout();
-                    return root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech); });
-            } catch (AssertionError failure) {
-                System.out.println("RESET_FIXTURE_STATUS " + watch.status() + " calls=" + calls.get());
-                edt(() -> { var field = PetWindow.class.getDeclaredField("workbenchDocked"); field.setAccessible(true);
-                    var flag = WorkbenchWindow.class.getDeclaredField("windowVisible"); flag.setAccessible(true);
-                    var actual = PetWindow.class.getDeclaredField("workbenchWindow"); actual.setAccessible(true);
-                    System.out.println("RESET_FIXTURE_DOCK " + field.get(pet) + " visible=" + workbench.isVisible() + " active=" + flag.get(workbench)
-                            + " state=" + workbench.getExtendedState() + " same=" + (actual.get(pet) == workbench)); return null; });
-                fx(() -> { System.out.println("RESET_FIXTURE_TEXT " + text(root(workbench)));
-                    var dock = root(workbench).lookup("#workbench-pet-dock");
-                    for (String name : new String[]{"bubble", "source", "message"}) {
-                        var field = WorkbenchPetDock.class.getDeclaredField(name); field.setAccessible(true);
-                        var node = (javafx.scene.Node) field.get(dock);
-                        System.out.println("RESET_FIXTURE_NODE " + name + " visible=" + node.isVisible() + " managed=" + node.isManaged() + " bounds=" + node.getBoundsInParent()
-                                + (node instanceof Label label ? " text=" + label.getText() : ""));
-                    }
-                    capture(root(workbench), "failed-notice"); return null; });
-                throw failure;
-            }
+            assertEquals(ResetFeed.Kind.RESET.speech, spoken.poll(3, TimeUnit.SECONDS));
+            await(() -> { root(workbench).applyCss(); root(workbench).layout();
+                return root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech); });
             fx(() -> {
                 root(workbench).applyCss(); root(workbench).layout();
                 var credit = root(workbench).lookup("#reset-watch-source");
