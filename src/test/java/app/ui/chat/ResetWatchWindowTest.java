@@ -71,6 +71,16 @@ class ResetWatchWindowTest {
             await(() -> root(workbench).lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null);
             await(() -> { var field = WorkbenchWindow.class.getDeclaredField("windowVisible"); field.setAccessible(true); return field.getBoolean(workbench); });
             edt(() -> { workbench.toFront(); return null; });
+            var observer = ResetWatch.class.getDeclaredField("notification"); observer.setAccessible(true);
+            @SuppressWarnings("unchecked") var bridge = (java.util.function.Consumer<ResetFeed.Notice>) observer.get(watch);
+            watch.onNotice(value -> {
+                System.out.println("RESET_FIXTURE_DELIVER " + value.id()); bridge.accept(value);
+                SwingUtilities.invokeLater(() -> Platform.runLater(() -> {
+                    var label = root(workbench).lookup("#workbench-pet-bubble");
+                    System.out.println("RESET_FIXTURE_AFTER_BRIDGE " + label);
+                    System.out.println("RESET_FIXTURE_AFTER_TEXT " + text(root(workbench)));
+                }));
+            });
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS), "The workbench notice must reach the speech bridge");
             try {
