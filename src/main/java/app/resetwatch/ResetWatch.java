@@ -43,7 +43,7 @@ public final class ResetWatch implements AutoCloseable {
         this.path = path.toAbsolutePath(); this.source = Objects.requireNonNull(source); this.clock = Objects.requireNonNull(clock); this.connection = connection;
     }
     public Status status() { return status; }
-    public boolean enabled() { return !closed.get() && enabledGate.get(); }
+    public boolean enabled() { return !closed.get() && status.loaded() && enabledGate.get(); }
     public void onNotice(Consumer<Notice> listener) { notification = Objects.requireNonNull(listener); }
     public Runnable subscribe(Consumer<Status> listener) {
         listeners.add(listener); listener.accept(status); return () -> listeners.remove(listener);
@@ -75,7 +75,7 @@ public final class ResetWatch implements AutoCloseable {
         });
     }
     public CompletableFuture<Status> checkNow() {
-        return submit(() -> { load(); return poll(); });
+        return submit(() -> { load(); return poll(true); });
     }
     private void load() throws IOException {
         if (state != null) return;
@@ -83,22 +83,23 @@ public final class ResetWatch implements AutoCloseable {
         if (controls.get() == 0) enabledGate.set(state.enabled);
         publish(enabledGate.get(), false, null, state.enabled ? "监控已开启，等待检查。" : "监控已暂停。");
     }
-    private Status poll() {
-        if (closed.get() || !enabledGate.get()) return status;
+    private Status poll() { return poll(false); }
+    private Status poll(boolean manual) {
+        if (closed.get() || (!manual && !enabledGate.get())) return status;
         Instant now = clock.instant();
         Instant allowed = notBefore.isAfter(lastAttempt.plusSeconds(60)) ? notBefore : lastAttempt.plusSeconds(60);
         if (now.isBefore(allowed)) {
             schedule(Duration.between(now, allowed));
-            publish(true, false, allowed, "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
+            publish(enabledGate.get(), false, enabledGate.get() ? allowed : null, "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
             return status;
         }
         long revision = controls.get(); lastAttempt = now; notBefore = now.plusSeconds(60);
-        publish(true, true, null, "正在检查 Tibo 的额度消息…");
+        publish(enabledGate.get(), true, null, "正在检查 Tibo 的额度消息…");
         Duration nextDelay = Duration.ofMinutes(5);
         try {
             save(state); // Persist the request fence before touching the public server.
             Snapshot snapshot = source.fetch(); now = clock.instant();
-            if (closed.get() || !enabledGate.get() || revision != controls.get()) return status;
+            if (closed.get() || (!manual && !enabledGate.get()) || revision != controls.get()) return status;
             if (snapshot.fetchedAt().isBefore(now.minus(Duration.ofMinutes(15))) || snapshot.fetchedAt().isAfter(now.plusSeconds(300)))
                 throw new IOException("消息源数据已过期。");
             LinkedHashSet<String> receipts = new LinkedHashSet<>(state.seen);
@@ -112,20 +113,21 @@ public final class ResetWatch implements AutoCloseable {
             while (receipts.size() > 512) receipts.remove(receipts.iterator().next());
             State next = new State(state.enabled, true, List.copyOf(receipts), now, latest);
             save(next); state = next; failures = 0;
-            publish(true, false, now.plus(nextDelay), state.seen.isEmpty() && alert == null
-                    ? "已连接消息源，后续新消息会提醒。" : "检查完成，后续新消息会提醒。");
+            publish(enabledGate.get(), false, enabledGate.get() ? now.plus(nextDelay) : null,
+                    enabledGate.get() ? "检查完成，后续新消息会提醒。" : "检查完成，自动监控仍暂停。");
             if (alert != null && !closed.get() && enabledGate.get() && revision == controls.get()) {
                 try { notification.accept(alert); }
                 catch (RuntimeException error) { publish(true, false, now.plus(nextDelay), "新消息已记录，请在提醒设置中查看。"); }
             }
         } catch (Exception error) {
-            if (closed.get() || !enabledGate.get() || revision != controls.get()) return status;
+            if (closed.get() || (!manual && !enabledGate.get()) || revision != controls.get()) return status;
             failures = Math.min(5, failures + 1);
             nextDelay = Duration.ofMinutes(Math.min(60, 5L << (failures - 1)));
             if (error instanceof FeedException limited && limited.retryAfter.compareTo(nextDelay) > 0) nextDelay = limited.retryAfter;
             notBefore = clock.instant().plus(nextDelay);
             try { save(state); } catch (IOException ignored) { /* No receipts were acknowledged. */ }
-            publish(true, false, notBefore, "检查未成功，已延后重试；保留上次记录，不会把断网当作重置。");
+            publish(enabledGate.get(), false, enabledGate.get() ? notBefore : null,
+                    enabledGate.get() ? "检查未成功，已延后重试；保留上次记录，不会把断网当作重置。" : "检查未成功，自动监控仍暂停；稍后可再次手动检查。");
         }
         if (!closed.get() && enabledGate.get() && revision == controls.get()) schedule(nextDelay);
         return status;
@@ -133,7 +135,8 @@ public final class ResetWatch implements AutoCloseable {
     private void schedule(Duration delay) {
         if (closed.get() || !enabledGate.get()) return;
         if (timer != null) timer.cancel(false);
-        timer = worker.schedule(this::poll, Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS);
+        try { timer = worker.schedule(this::poll, Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS); }
+        catch (RejectedExecutionException ignored) { /* Application disposal won the scheduling race. */ }
     }
     private void publish(boolean enabled, boolean busy, Instant next, String message) {
         if (closed.get()) return;
@@ -159,6 +162,7 @@ public final class ResetWatch implements AutoCloseable {
             if (!"1".equals(properties.getProperty("version"))) throw new IllegalArgumentException();
             if (properties.containsKey("attempt")) lastAttempt = Instant.parse(properties.getProperty("attempt"));
             if (properties.containsKey("allowed")) notBefore = Instant.parse(properties.getProperty("allowed"));
+            if (lastAttempt.isAfter(clock.instant().plusSeconds(300)) || notBefore.isAfter(clock.instant().plusSeconds(86700))) throw new IllegalArgumentException();
             boolean enabled = bool(properties, "enabled"), seeded = bool(properties, "seeded");
             int count = Integer.parseInt(properties.getProperty("seen.count"));
             if (count < 0 || count > 512) throw new IllegalArgumentException();

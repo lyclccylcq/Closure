@@ -96,6 +96,10 @@ class ResetWatchWindowTest {
             await(() -> calls.get() == 4 && !((Button) settings().getScene().lookup("#reset-watch-check")).isDisabled());
             fx(() -> { capture(settings().getScene().getRoot(), "reset-settings"); ((CheckBox) settings().getScene().lookup("#reset-watch-enabled")).fire(); return null; });
             await(() -> !watch.status().enabled());
+            clock.advance();
+            fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
+            await(() -> calls.get() == 5 && !watch.status().busy());
+            assertFalse(watch.status().enabled());
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
             System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");

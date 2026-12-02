@@ -107,6 +107,17 @@ class ResetWatchTest {
             var queued = watch.checkNow(); watch.close(); assertTrue(queued.isDone()); assertTrue(queued.isCancelled());
         } finally { watch.close(); }
     }
+    @Test void manualCheckWorksWhilePausedWithoutReenablingOrAlerting() throws Exception {
+        var clock = new Time(); var calls = new AtomicInteger(); var messages = new AtomicInteger();
+        try (var watch = new ResetWatch(temp.resolve("paused.properties"), () -> {
+            calls.incrementAndGet(); return new Snapshot(clock.instant(), List.of(notice("10001", Kind.RESET, clock.instant())));
+        }, clock)) {
+            watch.setEnabled(false).get(); watch.onNotice(value -> messages.incrementAndGet());
+            var checked = watch.checkNow().get(); assertEquals(1, calls.get()); assertFalse(checked.enabled());
+            assertNotNull(checked.latest()); assertNull(checked.nextCheck()); assertFalse(watch.enabled()); assertEquals(0, messages.get());
+            watch.checkNow().get(); assertEquals(1, calls.get());
+        }
+    }
     @Test void corruptStateIsPreservedAndOldUnseenEventsDoNotAlert() throws Exception {
         Path bad = temp.resolve("bad.properties"); Files.writeString(bad, "version=99\n"); var calls = new AtomicInteger(); var clock = new Time();
         try (var watch = new ResetWatch(bad, () -> { calls.incrementAndGet(); return new Snapshot(clock.instant(), List.of()); }, clock)) {
