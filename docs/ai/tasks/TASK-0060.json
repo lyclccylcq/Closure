@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0060",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Check resets on startup and every twelve hours",
+  "objective": "On each Closure launch check reset announcements once, then every twelve hours; remain silent without eligible news and allow an unexpired forecast to repeat once on the next launch.",
+  "architecture": [
+    "User specified all three rules on 2026-12-02. Codex directly implements in an isolated checkout without Claude/subagents. Launch means one application service start, not opening the workbench or resuming a window. Preserve an explicitly paused monitor and all other startup greetings, account/model/voice settings and assets.",
+    "Replace five-minute periodic and failure retries with one startup check followed by a twelve-hour automatic cadence. Manual checks remain asynchronous, do not enable a paused service or move its existing automatic timer. Preserve the public-source one-minute request fence and Retry-After; a blocked startup check is deferred once until allowed, then continues with the twelve-hour cadence.",
+    "A first-ever startup can announce recent eligible reset information instead of silently baselining it. Seen completed or unknown-time notices do not repeat. Only the startup cause may repeat a previously seen PREVIEW whose explicit reset deadline is still in the future; periodic/manual checks retain dedupe. No message means no notification callback, bubble or reset speech. Read at most the most relevant eligible notice per check.",
+    "Use documented /api/forecast latest_alert.kind=watch/state=active and AlertWindow start_at/end_at/time_zone/target_at from the same free relay. Reuse /api/feed for ordinary/banked notices. Canonical fresh forecast data replaces raw untimed feed previews; expired/confirmed/invalid or unavailable timing never permits repeat. Validate window order, target membership, source URL, freshness and timezone. Do not infer reset time from posting time, probabilities or arbitrary natural language.",
+    "Add an optional explicit resetAt to notices with a compatible five-argument constructor and optional local property; keep version-1 enable/receipts/history readable. A finite twelve-second total budget and per-response body bound cover both read-only endpoints. If forecast timing is unavailable, keep valid ordinary/banked information but suppress unconfirmed previews and show status only in settings.",
+    "Update settings and README to the real startup/twelve-hour policy and show the upcoming deadline in local time. Existing active-pet text/voice and linked attribution routing remain unchanged.",
+    "Use an injected virtual scheduled executor for meaningful startup, silence, twelve-hour, cross-launch repeat/expiry/cancellation and manual-timer tests without waiting twelve hours. Only reset source/service tests plus the existing native reset settings/notice fixture run. Exact base/head affected plan, full review, fresh-ready/main CI and original-entry delivery remain gates."
+  ],
+  "non_goals": [
+    "No paid X access, personal-quota inspection, automatic redemption, general scheduling framework, new UI dashboard, model/art/key storage changes or live AI/TTS tests. Do not silence the independent startup weather greeting."
+  ],
+  "allowed_paths": [
+    "src/main/java/app/resetwatch/ResetFeed.java",
+    "src/main/java/app/resetwatch/ResetWatch.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/test/java/app/resetwatch/ResetFeedTest.java",
+    "src/test/java/app/resetwatch/ResetWatchTest.java",
+    "src/test/java/app/resetwatch/ResetWatchPolicyTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "One eligible startup check and a twelve-hour automatic cadence, including failures; no extra automatic checks or speech without new/reset-eligible information; manual checks preserve cadence and pause state.",
+      "verification": "Virtual time checks for call/notification counts before and at twelve hours, no-news startup/periodic/failure, throttled startup, and explicit manual refresh."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Previously announced future forecasts can replay once per new launch only before their explicit deadline and while still active; expired/confirmed/unknown-time historical messages do not repeat.",
+      "verification": "Canonical window parser, fresh/stale/unavailable forecast HTTP fixtures, fixed-clock repeated launches, expiry boundaries, completion and version-1 state reopen tests. No natural-language date guessing."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Startup news reaches the existing text/background-speech bridge, settings describe twelve hours and show the forecast deadline, old state and installed entry stay usable.",
+      "verification": "Only affected source/service and native reset fixture, actual screenshots, exact review/CI/merge and original launcher offline smoke. No private settings or paid service reads."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Forecast time is an upstream announcement, not proof of personal quota arrival. Unknown or stale timing must not qualify for repeat.",
+    "Public endpoint minimum intervals or rate limits can defer startup checks; manual refresh obeys the same request fence."
+  ],
+  "rollback": "Revert merge and restore prior launcher. Optional timing properties remain compatible with prior state readers; never erase user data or credentials.",
+  "review_budget": {
+    "max_diff_bytes": 140000
+  }
+}
