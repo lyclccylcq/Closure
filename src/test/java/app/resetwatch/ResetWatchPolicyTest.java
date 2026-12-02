@@ -40,7 +40,7 @@ class ResetWatchPolicyTest {
             int count = 0;
             while (!jobs.isEmpty() && !jobs.peek().due.isAfter(clock.instant())) {
                 assertTrue(++count < 100, "Unexpected timer loop");
-                var job = jobs.remove(); if (!job.isCancelled()) { job.run(); job.get(); }
+                var job = jobs.remove(); if (!job.isCancelled()) { job.run(); if (!job.isCancelled()) job.get(); }
             }
         }
         @Override public List<Runnable> shutdownNow() { jobs.forEach(job -> job.cancel(false)); jobs.clear(); return super.shutdownNow(); }
