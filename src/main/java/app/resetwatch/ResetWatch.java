@@ -156,7 +156,7 @@ public final class ResetWatch implements AutoCloseable {
         if (closed.get() || !enabledGate.get()) return;
         if (timer != null) timer.cancel(false);
         automaticDue = clock.instant().plus(delay);
-        try { timer = worker.schedule(() -> poll(cause), Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS); }
+        try { timer = worker.schedule(() -> { poll(cause); }, Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS); }
         catch (RejectedExecutionException ignored) { /* Application disposal won the scheduling race. */ }
     }
     private void publish(boolean enabled, boolean busy, Instant next, String message) {
