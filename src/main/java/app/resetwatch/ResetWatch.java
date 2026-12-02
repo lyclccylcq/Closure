@@ -95,9 +95,10 @@ public final class ResetWatch implements AutoCloseable {
             boolean refreshed = state != before;
             Notice notice = state.latest != null ? state.latest : state.history;
             String introduction;
-            if (!refreshed && !lastAttempt.equals(attempt)) introduction = "博士，这次检查没成功，先报一下上次的记录。";
-            else if (!refreshed) introduction = "博士，刚查过，先报一下最近的记录。";
-            else if (notice != null && !before.seen.contains(notice.key()) && notice == state.latest)
+            if (!refreshed && !lastAttempt.equals(attempt)) introduction = notice == null ? "博士，这次检查没成功。" : "博士，这次检查没成功，先报一下上次的记录。";
+            else if (!refreshed) introduction = notice == null ? "博士，刚查过。" : "博士，刚查过，先报一下最近的记录。";
+            else if (notice != null && !before.seen.contains(notice.key()) && notice == state.latest
+                    && (!notice.at().isBefore(clock.instant().minus(Duration.ofHours(24))) || notice.pendingAt(clock.instant())))
                 introduction = "博士，补给站有新消息。";
             else introduction = "博士，暂时没发现新消息。";
             if (notice == null) {
@@ -129,7 +130,9 @@ public final class ResetWatch implements AutoCloseable {
         Instant allowed = notBefore.isAfter(lastAttempt.plusSeconds(60)) ? notBefore : lastAttempt.plusSeconds(60);
         if (now.isBefore(allowed)) {
             if (!manual) schedule(Duration.between(now, allowed), cause); // Preserve a deferred launch check's identity.
-            publish(enabledGate.get(), false, nextAutomatic(), "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
+            publish(enabledGate.get(), false, nextAutomatic(), cause == Cause.REPORT
+                    ? "刚检查过或消息源要求等待，本次使用已保存的记录通报。"
+                    : "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
             return status;
         }
         long revision = controls.get(); lastAttempt = now; notBefore = now.plusSeconds(60);

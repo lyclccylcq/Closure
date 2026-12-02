@@ -61,7 +61,7 @@ class ResetWatchManualReportTest {
         try (var h = new Harness(temp.resolve("empty"), new Time())) {
             h.start(); h.advance(61); var empty = report(h); assertNull(empty.notice()); assertTrue(empty.text().contains("还没有可通报"));
             assertTrue(h.announcements.isEmpty()); h.advance(61); h.failure.set(new IOException("offline"));
-            var failed = report(h); assertNull(failed.notice()); assertTrue(failed.text().contains("检查没成功")); assertTrue(failed.text().contains("还没有可通报"));
+            var failed = report(h); assertNull(failed.notice()); assertTrue(failed.text().contains("检查没成功")); assertTrue(failed.text().contains("还没有可通报")); assertFalse(failed.text().contains("上次的记录"));
         }
     }
     @Test void expiredPreviewRemainsAvailableAsHistoryAcrossFreshRemovalAndRestart() throws Exception {
@@ -85,6 +85,14 @@ class ResetWatchManualReportTest {
             var historical = report(h); assertEquals(preview, historical.notice());
             assertTrue(historical.text().contains("未确认仍然有效")); assertTrue(historical.text().contains("历史消息回顾"));
             h.advance(43200 - 61); assertEquals(1, h.announcements.size()); assertNull(h.watch.status().latest());
+        }
+    }
+    @Test void anUnseenOldPostIsReadAsHistoryRatherThanNewNews() throws Exception {
+        try (var h = new Harness(temp.resolve("old-post"), new Time())) {
+            h.enable(false); var old = notice("10001", Kind.RESET, h.time.instant().minusSeconds(172800));
+            h.data.set(List.of(old)); var result = report(h); assertEquals(old, result.notice());
+            assertTrue(result.text().contains("暂时没发现新消息")); assertFalse(result.text().contains("补给站有新消息"));
+            assertTrue(result.text().contains(old.summary())); assertTrue(h.announcements.isEmpty());
         }
     }
     @Test void manualReportCancellationCompletesQueuedRequestsOnClose() throws Exception {
