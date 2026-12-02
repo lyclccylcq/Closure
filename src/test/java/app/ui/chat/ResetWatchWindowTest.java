@@ -41,12 +41,13 @@ class ResetWatchWindowTest {
         var clock = new Time(); var current = new AtomicReference<>(notice("10001", clock.instant())); var calls = new AtomicInteger();
         var watch = new ResetWatch(temp.resolve("watch.properties"), () -> { calls.incrementAndGet(); return new ResetFeed.Snapshot(clock.instant(), List.of(current.get())); }, clock);
         var registry = new Conversations(temp.resolve("conversations"), () -> null);
-        var spoken = new LinkedBlockingQueue<String>();
+        var spoken = new LinkedBlockingQueue<String>(); var failNextSpeech = new AtomicBoolean();
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, new VoiceProfile("synthetic", temp.resolve("unused.wav"), "synthetic", "zh")), text -> {}, true);
         var constructor = ChatSpeechController.class.getDeclaredConstructor(AssistantSpeechService.class, VoiceProfileRegistry.class, boolean.class, java.util.function.Consumer.class, boolean.class, boolean.class);
         constructor.setAccessible(true);
         var speech = constructor.newInstance(new AssistantSpeechService() {
-            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return CompletableFuture.completedFuture(null); }
+            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return failNextSpeech.getAndSet(false)
+                    ? CompletableFuture.failedFuture(new IllegalStateException("Synthetic speech failure")) : CompletableFuture.completedFuture(null); }
             public void stop() { } public void close() { }
         }, profiles, true, (java.util.function.Consumer<String>) text -> {}, false, true);
         WorkbenchWindow workbench = edt(() -> new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE));
@@ -139,9 +140,15 @@ class ResetWatchWindowTest {
             assertTrue(pausedReport.contains("暂无新消息")); assertTrue(pausedReport.contains("重置额度"));
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(pausedReport));
             assertNull(watch.status().nextCheck());
+            failNextSpeech.set(true);
+            fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
+            assertNotNull(spoken.poll(3, TimeUnit.SECONDS));
+            await(() -> ((Label) settings().getScene().lookup("#reset-watch-status")).getText().contains("语音未播出"));
+            assertEquals(5, calls.get(), "A cached explicit report should not retry the source or failed speech");
+            fx(() -> { capture(settings().getScene().getRoot(), "reset-voice-error"); return null; });
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
-            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
+            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true speechFailureVisible=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
         } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); watch.close(); registry.close(); speech.close(); }
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }

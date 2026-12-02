@@ -114,15 +114,8 @@ class StartupGreetingWindowTest {
     private static String bubbleText(PetWindow pet) throws Exception {
         return ChatWindowLifecycleTest.fx(() -> {
             Object bubble = field(pet, "speechBubbleWindow"); if (bubble == null) return "";
-            var stage = (javafx.stage.Stage) field(bubble, "stage"); if (stage == null || stage.getScene() == null) return "";
-            var root = stage.getScene().getRoot(); root.applyCss(); root.layout(); return text(root);
+            var label = (javafx.scene.control.Label) field(bubble, "speechLabel"); return label == null ? "" : label.getText();
         });
-    }
-    private static String text(javafx.scene.Node node) {
-        StringBuilder value = new StringBuilder();
-        if (node instanceof javafx.scene.control.Labeled label && !"reset-watch-source".equals(node.getId())) value.append(label.getText());
-        if (node instanceof javafx.scene.Parent parent) for (var child : parent.getChildrenUnmodifiable()) value.append(text(child));
-        return value.toString();
     }
     private static void captureBubble(PetWindow pet, String name) throws Exception {
         ChatWindowLifecycleTest.fx(() -> {
