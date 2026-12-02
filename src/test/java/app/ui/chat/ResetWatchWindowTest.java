@@ -70,7 +70,7 @@ class ResetWatchWindowTest {
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
             await(() -> root(workbench).lookup("#workbench-pet-dock") != null);
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
-            await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(ResetFeed.Kind.RESET.speech));
+            await(() -> root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech));
             fx(() -> {
                 var credit = root(workbench).lookup("#reset-watch-source");
                 assertTrue(credit.isVisible());
