@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0061",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Report existing reset news on explicit manual checks",
+  "objective": "Keep automatic launch/twelve-hour checks quiet without eligible news, while an explicit manual check reports the latest available news even when already seen; make the entry and real installed policy clear.",
+  "architecture": [
+    "Codex directly implements without Claude or subagents, in a managed independent checkout based on current main. User requested fixing the displayed five-minute policy and a manual reporting entry on 2026-12-02. Read-only process executable/cwd evidence identifies the existing Java launcher process still running the previous 89171ca release; the desktop entry already points to a4ce5a7. Do not silently kill the user application, read credentials or user conversations, or attribute this to new source still using five minutes.",
+    "Retain checkNow as the non-reporting explicit refresh used by current integrations/tests. Add checkAndReport returning a structured status/text/optional-source report on the serialized worker. A dedicated manual-report cause shares request fences and twelve-hour timer preservation but suppresses the automatic callback so fresh news is not announced twice. No callback is added to the service lifetime.",
+    "Explicit report uses the most recent valid snapshot notice, falling back to the previously saved record when no current notice exists. Say whether it is new, no-new/history, recently cached/throttled, or an unsuccessful check with the last record. State the posting date and quote only bounded sanitized public summary text; never present an old completed/expired/withdrawn preview as an upcoming new reset. No record means an honest short no-news response. No AI request or invented reset.",
+    "Rename the existing check button to 手动检查并播报 in the reset settings reachable from both desktop and workbench menus. Describe launch once plus twelve hours and automatic silence separately from explicit manual replay. Keep async normal cursor, source links, owner disposal and cancellation. A report consumer supplied by PetWindow sends one text bubble and the existing background speech path, including when auto-monitoring is paused, without enabling it.",
+    "Only PetWindow.initResetWatch and the adjacent new showResetWatchMessage helper are modified; share existing active-pet routing with automatic notices. Map that exact source region to reset-watch-window using a before/after prefix/suffix proof in the affected selector. Any other PetWindow edit keeps the broad existing scope. Add positive, mixed-change and missing-marker mapping tests; do not hardcode this task/head or silently skip an unknown path.",
+    "Only reset source/service unit suites, the related reset settings/notice native fixture and the affected selector test module run. Preserve all original passing test coverage. Full review, exact fresh-ready/main CI, scoped delivery and installed original entry smoke remain gates."
+  ],
+  "non_goals": [
+    "No general menu redesign, direct personal Codex quota queries, key/account/model changes, live provider/TTS calls, forcing a running process restart or changing startup weather."
+  ],
+  "allowed_paths": [
+    "src/main/java/app/resetwatch/ResetWatch.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/test/java/app/resetwatch/ResetWatchManualReportTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Manual check entry produces exactly one text/background-speech report with the most recent news even if already seen, without duplicating fresh alerts.",
+      "verification": "Synthetic worker and native page tests for new/seen/no-history/manual paused, cached/throttled and unavailable-source record replay; no real TTS."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Automatic startup/twelve-hour dedupe and silence, request fences, forecast replay/expiry, pause state and manual automatic-deadline preservation remain correct.",
+      "verification": "Relevant existing reset suites and new virtual-clock manual cases. No manual callback from automatic checks and no timer reset from manual report."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Displayed policy is clearly twelve hours, manual entry is visible and async, old-running-version diagnosis and actual installed main entry are verified.",
+      "verification": "Inspect final actual screenshots/text, source-bounded selector positive and fallback tests, exact CI/merge and original launcher offline pet-only smoke. Preserve private runtime and other working copies."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "A manual replay is historical public news, not proof of current personal quota. Label cached and failed checks explicitly.",
+    "The existing process cannot hot-reload an updated release; the user must exit the old pet and reopen the updated original launcher."
+  ],
+  "rollback": "Revert the merge and restore prior desktop entry; keep reminder state, user data and credentials unchanged.",
+  "review_budget": {
+    "max_diff_bytes": 140000
+  }
+}
