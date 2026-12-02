@@ -55,7 +55,7 @@ class ResetWatchWindowTest {
             window.setVisible(true); return window;
         });
         try {
-            await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertTrue(spoken.isEmpty());
+            await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertEquals(ResetFeed.Kind.RESET.speech, spoken.poll(3, TimeUnit.SECONDS));
             edt(() -> {
                 var field = PetWindow.class.getDeclaredField("popupMenu"); field.setAccessible(true); var menu = (JPopupMenu) field.get(pet);
                 JMenuItem entry = Arrays.stream(menu.getComponents()).filter(c -> c instanceof JMenuItem item && "pet-reset-watch".equals(item.getName())).map(c -> (JMenuItem) c).findFirst().orElseThrow();
@@ -91,7 +91,8 @@ class ResetWatchWindowTest {
                 assertEquals("额度重置提醒", menu.getItems().get(2).getText()); menu.getItems().get(2).fire(); return null;
             });
             await(() -> settings() != null && settings().getScene().lookup("#reset-watch-post") != null);
-            clock.advance();
+            clock.advance(); current.set(new ResetFeed.Notice("10004", ResetFeed.Kind.PREVIEW, clock.instant(),
+                    "合成未来重置预告。", URI.create("https://x.com/thsottiaux/status/10004"), clock.instant().plusSeconds(21600)));
             fx(() -> {
                 var page = settings().getScene().getRoot();
                 assertTrue(((CheckBox) page.lookup("#reset-watch-enabled")).isSelected());
@@ -100,7 +101,9 @@ class ResetWatchWindowTest {
                 assertNotEquals(javafx.scene.Cursor.WAIT, settings().getScene().getCursor()); return null;
             });
             await(() -> calls.get() == 4 && !((Button) settings().getScene().lookup("#reset-watch-check")).isDisabled());
-            fx(() -> { capture(settings().getScene().getRoot(), "reset-settings"); ((CheckBox) settings().getScene().lookup("#reset-watch-enabled")).fire(); return null; });
+            fx(() -> { assertTrue(text(settings().getScene().getRoot()).contains("每 12 小时"));
+                assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("预告重置时间："));
+                capture(settings().getScene().getRoot(), "reset-settings"); ((CheckBox) settings().getScene().lookup("#reset-watch-enabled")).fire(); return null; });
             await(() -> !watch.status().enabled());
             clock.advance();
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
@@ -108,7 +111,7 @@ class ResetWatchWindowTest {
             assertFalse(watch.status().enabled());
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
-            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
+            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
         } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); watch.close(); registry.close(); speech.close(); }
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }

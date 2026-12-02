@@ -19,9 +19,9 @@ public final class ResetWatch implements AutoCloseable {
     private final Path path;
     private final Source source;
     private final Clock clock;
-    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
-        var thread = new Thread(task, "closure-reset-watch"); thread.setDaemon(true); return thread;
-    });
+    private enum Cause { STARTUP, PERIODIC, MANUAL, ENABLE }
+    private static final Duration INTERVAL = Duration.ofHours(12);
+    private final ScheduledExecutorService worker;
     private final CopyOnWriteArrayList<Consumer<Status>> listeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean started = new AtomicBoolean(), closed = new AtomicBoolean(), enabledGate = new AtomicBoolean(true);
     private final Set<CompletableFuture<?>> operations = ConcurrentHashMap.newKeySet();
@@ -31,7 +31,7 @@ public final class ResetWatch implements AutoCloseable {
     private State state;
     private ScheduledFuture<?> timer;
     private Instant lastAttempt = Instant.EPOCH, notBefore = Instant.EPOCH;
-    private int failures;
+    private Instant automaticDue;
 
     public static ResetWatch userDefault() {
         var feed = new ResetFeed();
@@ -40,6 +40,13 @@ public final class ResetWatch implements AutoCloseable {
     private final AutoCloseable connection;
     public ResetWatch(Path path, Source source, Clock clock) { this(path, source, clock, () -> {}); }
     private ResetWatch(Path path, Source source, Clock clock, AutoCloseable connection) {
+        this(path, source, clock, connection, Executors.newSingleThreadScheduledExecutor(task -> {
+            var thread = new Thread(task, "closure-reset-watch"); thread.setDaemon(true); return thread;
+        }));
+    }
+    ResetWatch(Path path, Source source, Clock clock, ScheduledExecutorService worker) { this(path, source, clock, () -> {}, worker); }
+    private ResetWatch(Path path, Source source, Clock clock, AutoCloseable connection, ScheduledExecutorService worker) {
+        this.worker = Objects.requireNonNull(worker);
         this.path = path.toAbsolutePath(); this.source = Objects.requireNonNull(source); this.clock = Objects.requireNonNull(clock); this.connection = connection;
     }
     public Status status() { return status; }
@@ -50,7 +57,7 @@ public final class ResetWatch implements AutoCloseable {
     }
     public void start() {
         if (!closed.get() && started.compareAndSet(false, true)) submit(() -> {
-            try { load(); if (enabledGate.get()) poll(); }
+            try { load(); if (enabledGate.get()) poll(Cause.STARTUP); }
             catch (Exception error) { publish(false, false, null, "提醒设置读取失败，未开始监控；可在设置中重试。"); }
             return status;
         });
@@ -64,8 +71,9 @@ public final class ResetWatch implements AutoCloseable {
                 State next = new State(enabled, enabled && !state.enabled ? false : state.seeded, state.seen, state.checkedAt, state.latest);
                 save(next); state = next;
                 if (timer != null) timer.cancel(false);
-                publish(enabled, false, null, enabled ? "监控已开启，每 5 分钟检查一次。" : "监控已暂停。");
-                if (enabled) schedule(Duration.ZERO);
+                automaticDue = null;
+                publish(enabled, false, null, enabled ? "监控已开启，每 12 小时检查一次。" : "监控已暂停。");
+                if (enabled) schedule(Duration.ZERO, Cause.ENABLE);
                 return status;
             } catch (IOException error) {
                 enabledGate.set(state != null && state.enabled);
@@ -75,7 +83,7 @@ public final class ResetWatch implements AutoCloseable {
         });
     }
     public CompletableFuture<Status> checkNow() {
-        return submit(() -> { load(); return poll(true); });
+        return submit(() -> { load(); return poll(Cause.MANUAL); });
     }
     private void load() throws IOException {
         if (state != null) return;
@@ -83,59 +91,72 @@ public final class ResetWatch implements AutoCloseable {
         if (controls.get() == 0) enabledGate.set(state.enabled);
         publish(enabledGate.get(), false, null, state.enabled ? "监控已开启，等待检查。" : "监控已暂停。");
     }
-    private Status poll() { return poll(false); }
-    private Status poll(boolean manual) {
+    private Status poll(Cause cause) {
+        boolean manual = cause == Cause.MANUAL;
         if (closed.get() || (!manual && !enabledGate.get())) return status;
         Instant now = clock.instant();
         Instant allowed = notBefore.isAfter(lastAttempt.plusSeconds(60)) ? notBefore : lastAttempt.plusSeconds(60);
         if (now.isBefore(allowed)) {
-            schedule(Duration.between(now, allowed));
-            publish(enabledGate.get(), false, enabledGate.get() ? allowed : null, "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
+            if (!manual) schedule(Duration.between(now, allowed), cause); // Preserve a deferred launch check's identity.
+            publish(enabledGate.get(), false, nextAutomatic(), "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
             return status;
         }
         long revision = controls.get(); lastAttempt = now; notBefore = now.plusSeconds(60);
-        publish(enabledGate.get(), true, null, "正在检查 Tibo 的额度消息…");
-        Duration nextDelay = Duration.ofMinutes(5);
+        publish(enabledGate.get(), true, nextAutomatic(), "正在检查 Tibo 的额度消息…");
+        Duration nextDelay = INTERVAL;
         try {
             save(state); // Persist the request fence before touching the public server.
             Snapshot snapshot = source.fetch(); now = clock.instant();
             if (closed.get() || (!manual && !enabledGate.get()) || revision != controls.get()) return status;
             if (snapshot.fetchedAt().isBefore(now.minus(Duration.ofMinutes(15))) || snapshot.fetchedAt().isAfter(now.plusSeconds(300)))
                 throw new IOException("消息源数据已过期。");
+            if (snapshot.retryAfter() != null) notBefore = now.plus(snapshot.retryAfter());
             LinkedHashSet<String> receipts = new LinkedHashSet<>(state.seen);
-            Notice alert = null, latest = state.latest;
+            Notice alert = null;
+            // A previous forecast must not survive its removal or confirmation in a fresh snapshot.
+            Notice latest = state.latest != null && state.latest.kind() != Kind.PREVIEW ? state.latest : null;
             for (Notice notice : snapshot.notices().stream().sorted(Comparator.comparing(Notice::at)).toList()) {
                 if (notice.at().isAfter(now.plusSeconds(300))) continue;
-                if (latest == null || notice.at().compareTo(latest.at()) >= 0) latest = notice;
                 boolean unseen = receipts.add(notice.key());
-                if (unseen && state.seeded && !notice.at().isBefore(now.minus(Duration.ofHours(24)))) alert = notice;
+                if (notice.kind() == Kind.PREVIEW && notice.resetAt() != null && !notice.pendingAt(now)) continue;
+                if (latest == null || notice.at().compareTo(latest.at()) >= 0) latest = notice;
+                boolean fresh = !notice.at().isBefore(now.minus(Duration.ofHours(24))) || notice.pendingAt(now);
+                boolean eligible = unseen && fresh && (cause == Cause.STARTUP || state.seeded)
+                        || cause == Cause.STARTUP && notice.pendingAt(now);
+                if (eligible && (alert == null || cause != Cause.STARTUP || !alert.pendingAt(now) || notice.pendingAt(now))) alert = notice;
             }
             while (receipts.size() > 512) receipts.remove(receipts.iterator().next());
+            if (alert != null) latest = alert;
             State next = new State(state.enabled, true, List.copyOf(receipts), now, latest);
-            save(next); state = next; failures = 0;
-            publish(enabledGate.get(), false, enabledGate.get() ? now.plus(nextDelay) : null,
-                    enabledGate.get() ? "检查完成，后续新消息会提醒。" : "检查完成，自动监控仍暂停。");
+            save(next); state = next;
+            if (!manual) schedule(nextDelay, Cause.PERIODIC);
+            publish(enabledGate.get(), false, nextAutomatic(), !snapshot.warning().isBlank() ? snapshot.warning()
+                    : enabledGate.get() ? "检查完成，后续每 12 小时检查一次。" : "检查完成，自动监控仍暂停。");
             if (alert != null && !closed.get() && enabledGate.get() && revision == controls.get()) {
                 try { notification.accept(alert); }
-                catch (RuntimeException error) { publish(true, false, now.plus(nextDelay), "新消息已记录，请在提醒设置中查看。"); }
+                catch (RuntimeException error) { publish(true, false, nextAutomatic(), "新消息已记录，请在提醒设置中查看。"); }
             }
         } catch (Exception error) {
             if (closed.get() || (!manual && !enabledGate.get()) || revision != controls.get()) return status;
-            failures = Math.min(5, failures + 1);
-            nextDelay = Duration.ofMinutes(Math.min(60, 5L << (failures - 1)));
-            if (error instanceof FeedException limited && limited.retryAfter.compareTo(nextDelay) > 0) nextDelay = limited.retryAfter;
-            notBefore = clock.instant().plus(nextDelay);
+            if (error instanceof FeedException limited && limited.retryAfter != null) notBefore = clock.instant().plus(limited.retryAfter);
+            if (notBefore.isAfter(clock.instant().plus(nextDelay))) nextDelay = Duration.between(clock.instant(), notBefore);
             try { save(state); } catch (IOException ignored) { /* No receipts were acknowledged. */ }
-            publish(enabledGate.get(), false, enabledGate.get() ? notBefore : null,
-                    enabledGate.get() ? "检查未成功，已延后重试；保留上次记录，不会把断网当作重置。" : "检查未成功，自动监控仍暂停；稍后可再次手动检查。");
+            if (!manual) schedule(nextDelay, Cause.PERIODIC);
+            publish(enabledGate.get(), false, nextAutomatic(), enabledGate.get()
+                    ? "检查未成功，下次自动检查在 12 小时后或限流结束后；不会把断网当作重置。"
+                    : "检查未成功，自动监控仍暂停；稍后可再次手动检查。");
         }
-        if (!closed.get() && enabledGate.get() && revision == controls.get()) schedule(nextDelay);
         return status;
     }
-    private void schedule(Duration delay) {
+    private Instant nextAutomatic() {
+        if (!enabledGate.get() || automaticDue == null) return null;
+        return notBefore.isAfter(automaticDue) ? notBefore : automaticDue;
+    }
+    private void schedule(Duration delay, Cause cause) {
         if (closed.get() || !enabledGate.get()) return;
         if (timer != null) timer.cancel(false);
-        try { timer = worker.schedule(() -> { poll(false); }, Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS); }
+        automaticDue = clock.instant().plus(delay);
+        try { timer = worker.schedule(() -> poll(cause), Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS); }
         catch (RejectedExecutionException ignored) { /* Application disposal won the scheduling race. */ }
     }
     private void publish(boolean enabled, boolean busy, Instant next, String message) {
@@ -174,7 +195,8 @@ public final class ResetWatch implements AutoCloseable {
             }
             Instant checked = properties.containsKey("checked") ? Instant.parse(properties.getProperty("checked")) : null;
             Notice latest = properties.containsKey("last.id") ? new Notice(properties.getProperty("last.id"), Kind.valueOf(properties.getProperty("last.kind")),
-                    Instant.parse(properties.getProperty("last.at")), properties.getProperty("last.summary"), java.net.URI.create(properties.getProperty("last.url"))) : null;
+                    Instant.parse(properties.getProperty("last.at")), properties.getProperty("last.summary"), java.net.URI.create(properties.getProperty("last.url")),
+                    properties.containsKey("last.reset_at") ? Instant.parse(properties.getProperty("last.reset_at")) : null) : null;
             return new State(enabled, seeded, List.copyOf(seen), checked, latest);
         } catch (RuntimeException error) { throw new IOException("提醒记录格式无法识别，原文件已保留。"); }
     }
@@ -192,6 +214,7 @@ public final class ResetWatch implements AutoCloseable {
         if (next.latest != null) {
             values.setProperty("last.id", next.latest.id()); values.setProperty("last.kind", next.latest.kind().name());
             values.setProperty("last.at", next.latest.at().toString()); values.setProperty("last.summary", next.latest.summary()); values.setProperty("last.url", next.latest.url().toString());
+            if (next.latest.resetAt() != null) values.setProperty("last.reset_at", next.latest.resetAt().toString());
         }
         Path parent = path.getParent(); boolean created = !Files.exists(parent, LinkOption.NOFOLLOW_LINKS);
         Files.createDirectories(parent);

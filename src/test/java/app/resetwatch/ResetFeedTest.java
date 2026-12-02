@@ -71,4 +71,72 @@ class ResetFeedTest {
             assertEquals(0, calls.get());
         } finally { server.stop(0); }
     }
+
+    static String forecast(String state, String window) {
+        return """
+                {"updated_at":"%s","latest_alert":{"id":"10002","kind":"watch","state":"%s",
+                "source_at":"%s","url":"https://x.com/thsottiaux/status/10002","summary":"合成预告",
+                "localized_summary":"合成未来预告","corrected":false,"window":%s}}
+                """.formatted(NOW, state, NOW.minusSeconds(120), window);
+    }
+    static String window(Instant begin, Instant end, Instant target) {
+        return """
+                {"start_at":"%s","end_at":"%s","time_zone":"America/Los_Angeles","target_at":"%s"}
+                """.formatted(begin, end, target);
+    }
+    @Test void canonicalActiveWindowReplacesUntimedFeedPreviewAndSurvivesLaterCompletion() {
+        var feed = parse(feed(row("10001", "reset", "\"announcement_state\":\"announced\""),
+                row("10002", "reset", "\"preview\":true")), NOW);
+        Instant deadline = NOW.plusSeconds(21600);
+        var result = withForecast(feed, forecast("active", window(NOW.minusSeconds(120), deadline, deadline)), NOW);
+        assertEquals(2, result.notices().size());
+        var preview = result.notices().stream().filter(n -> n.kind() == Kind.PREVIEW).findFirst().orElseThrow();
+        assertEquals(deadline, preview.resetAt()); assertEquals("合成未来预告", preview.summary()); assertTrue(preview.pendingAt(NOW));
+        assertTrue(preview.at().isBefore(result.notices().getLast().at()), "A later completion post must not erase the next active forecast");
+        assertFalse(preview.pendingAt(deadline));
+    }
+    @Test void expiredConfirmedCorrectedMissingAndUntimedWindowsNeverInventPendingTime() {
+        var feed = parse(feed(row("10002", "reset", "\"preview\":true")), NOW);
+        String valid = window(NOW.minusSeconds(120), NOW.plusSeconds(3600), NOW.plusSeconds(3600));
+        for (String body : new String[]{forecast("expired", valid), forecast("confirmed", valid),
+                forecast("active", valid).replace("\"corrected\":false", "\"corrected\":true"),
+                "{\"updated_at\":\"" + NOW + "\",\"latest_alert\":null}",
+                forecast("active", window(NOW.minusSeconds(120), NOW, NOW))})
+            assertTrue(withForecast(feed, body, NOW).notices().isEmpty());
+        var untimed = withForecast(feed, forecast("active", "null"), NOW).notices().getFirst();
+        assertNull(untimed.resetAt()); assertFalse(untimed.pendingAt(NOW));
+    }
+    @Test void malformedOrStaleWindowsAreRejectedRatherThanGuessingFromSummary() {
+        var feed = parse(feed(), NOW);
+        String valid = window(NOW.minusSeconds(120), NOW.plusSeconds(3600), NOW.plusSeconds(3600));
+        for (String body : new String[]{forecast("active", window(NOW.plusSeconds(7200), NOW.plusSeconds(3600), NOW.plusSeconds(3600))),
+                forecast("active", window(NOW, NOW.plusSeconds(3600), NOW.plusSeconds(7200))),
+                forecast("active", valid.replace("America/Los_Angeles", "Unknown/Zone")),
+                forecast("active", "\"tomorrow\""), forecast("active", valid).replace(NOW.toString(), NOW.minusSeconds(901).toString()),
+                forecast("active", valid).replace("https://x.com/thsottiaux/status/10002", "https://x.com/another/status/10002")})
+            assertThrows(RuntimeException.class, () -> withForecast(feed, body, NOW));
+    }
+    @Test void bothPublicGetsAreBoundedAndUnavailableForecastKeepsOnlyOrdinaryAnnouncements() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        AtomicInteger code = new AtomicInteger(200); AtomicReference<String> auth = new AtomicReference<>(), agent = new AtomicReference<>();
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath(); calls.add(exchange.getRequestMethod() + " " + path);
+            auth.set(exchange.getRequestHeaders().getFirst("Authorization")); agent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
+            String body = path.equals("/feed") ? feed(row("10001", "reset", "\"announcement_state\":\"announced\""), row("10002", "reset", "\"preview\":true"))
+                    : forecast("active", window(NOW.minusSeconds(120), NOW.plusSeconds(3600), NOW.plusSeconds(3600)));
+            byte[] data = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json"); exchange.getResponseHeaders().set("Retry-After", "64800");
+            exchange.sendResponseHeaders(path.equals("/feed") ? 200 : code.get(), data.length);
+            exchange.getResponseBody().write(data); exchange.close();
+        }); server.start();
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        try (var client = new ResetFeed(HttpClient.newHttpClient(), URI.create(base + "/feed"), URI.create(base + "/forecast"), Clock.fixed(NOW, ZoneOffset.UTC))) {
+            var good = client.fetch(); assertEquals(2, good.notices().size()); assertNotNull(good.notices().getFirst().resetAt());
+            assertEquals(java.util.List.of("GET /feed", "GET /forecast"), calls); assertNull(auth.get()); assertTrue(agent.get().contains("Closure/"));
+            code.set(429); var limited = client.fetch(); assertEquals(java.util.List.of(Kind.RESET), limited.notices().stream().map(Notice::kind).toList());
+            assertEquals(Duration.ofHours(18), limited.retryAfter()); assertFalse(limited.warning().isBlank());
+            code.set(503); var unavailable = client.fetch(); assertEquals(1, unavailable.notices().size()); assertFalse(unavailable.warning().isBlank());
+        } finally { server.stop(0); }
+    }
 }

@@ -52,7 +52,7 @@ public final class ResetWatchWindow {
         Label title = new Label("关注 Tibo · @thsottiaux"); title.setStyle("-fx-font-size: 17px; -fx-font-weight: bold;");
         enabled = new CheckBox("启用额度重置提醒"); enabled.setId("reset-watch-enabled");
         enabled.setOnAction(event -> { if (!updating) operation(watch.setEnabled(enabled.isSelected())); });
-        Label explanation = new Label("可露运行时每 5 分钟检查一次。首次连接不补播旧消息；公开公告不代表你的个人账户已经到账。"); explanation.setWrapText(true);
+        Label explanation = new Label("上线检查一次，之后每 12 小时检查。没有新消息就不提醒；未到期的预告可在下次上线时再次提醒。公开公告不代表个人账户已经到账。"); explanation.setWrapText(true);
         status = new Label(); status.setId("reset-watch-status"); status.setWrapText(true);
         checked = new Label(); checked.setId("reset-watch-checked");
         latest = new Label("尚未取得消息"); latest.setId("reset-watch-latest"); latest.setWrapText(true);
@@ -87,7 +87,8 @@ public final class ResetWatchWindow {
         check.setText(value.busy() ? "检查中…" : "检查一次"); status.setText(value.message());
         checked.setText(value.checkedAt() == null ? "尚未成功检查" : "上次成功检查：" + time(value.checkedAt()));
         var notice = value.latest();
-        latest.setText(notice == null ? "尚未取得消息" : notice.kind().label + " · " + time(notice.at()));
+        latest.setText(notice == null ? "尚未取得消息" : notice.kind().label + " · " + time(notice.at())
+                + (notice.resetAt() == null ? "" : "\n预告重置时间：" + time(notice.resetAt())));
         excerpt.setText(notice == null ? "" : notice.summary());
         post.setText(notice == null ? "" : notice.url().toString()); post.setDisable(notice == null);
     }

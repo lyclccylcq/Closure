@@ -16,7 +16,7 @@ public final class ResetFeed implements AutoCloseable {
     public static final URI SOURCE = URI.create("https://codex-reset.com/");
     private static final int MAX_BODY = 1_048_576;
     private final HttpClient http;
-    private final URI endpoint;
+    private final URI endpoint, forecastEndpoint;
     private final Clock clock;
     private volatile CompletableFuture<?> pending;
 
@@ -29,16 +29,20 @@ public final class ResetFeed implements AutoCloseable {
         public final String label, speech;
         Kind(String label, String speech) { this.label = label; this.speech = speech; }
     }
-    public record Notice(String id, Kind kind, Instant at, String summary, URI url) {
+    public record Notice(String id, Kind kind, Instant at, String summary, URI url, Instant resetAt) {
+        public Notice(String id, Kind kind, Instant at, String summary, URI url) { this(id, kind, at, summary, url, null); }
         public Notice {
             Objects.requireNonNull(kind); Objects.requireNonNull(at); Objects.requireNonNull(summary);
-            if (id == null || !id.matches("[A-Za-z0-9._:-]{1,100}") || !validPost(url) || summary.length() > 500)
+            if (id == null || !id.matches("[A-Za-z0-9._:-]{1,100}") || !validPost(url) || summary.length() > 500
+                    || resetAt != null && (kind != Kind.PREVIEW || !resetAt.isAfter(at) || resetAt.isAfter(at.plus(Duration.ofDays(31)))))
                 throw new IllegalArgumentException("无效的额度消息。");
         }
         public String key() { return id + ":" + kind; }
+        public boolean pendingAt(Instant now) { return kind == Kind.PREVIEW && resetAt != null && now.isBefore(resetAt); }
     }
-    public record Snapshot(Instant fetchedAt, List<Notice> notices) {
-        public Snapshot { Objects.requireNonNull(fetchedAt); notices = List.copyOf(notices); }
+    public record Snapshot(Instant fetchedAt, List<Notice> notices, String warning, Duration retryAfter) {
+        public Snapshot(Instant fetchedAt, List<Notice> notices) { this(fetchedAt, notices, "", null); }
+        public Snapshot { Objects.requireNonNull(fetchedAt); notices = List.copyOf(notices); Objects.requireNonNull(warning); }
     }
     @FunctionalInterface public interface Source { Snapshot fetch() throws IOException; }
     public static final class FeedException extends IOException {
@@ -48,27 +52,75 @@ public final class ResetFeed implements AutoCloseable {
 
     public ResetFeed() {
         this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build(),
-                URI.create("https://codex-reset.com/api/feed?locale=zh"), Clock.systemUTC());
+                URI.create("https://codex-reset.com/api/feed?locale=zh"), URI.create("https://codex-reset.com/api/forecast?locale=zh"), Clock.systemUTC());
     }
-    ResetFeed(HttpClient http, URI endpoint, Clock clock) { this.http = http; this.endpoint = endpoint; this.clock = clock; }
+    ResetFeed(HttpClient http, URI endpoint, Clock clock) { this(http, endpoint, null, clock); }
+    ResetFeed(HttpClient http, URI endpoint, URI forecastEndpoint, Clock clock) {
+        this.http = http; this.endpoint = endpoint; this.forecastEndpoint = forecastEndpoint; this.clock = clock;
+    }
 
     public Snapshot fetch() throws IOException {
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).header("Accept", "application/json")
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        Snapshot feed;
+        try { feed = parse(read(endpoint, deadline), clock.instant()); }
+        catch (RuntimeException error) { throw new IOException("公开消息源数据异常。"); }
+        if (forecastEndpoint == null) return feed;
+        try { return withForecast(feed, read(forecastEndpoint, deadline), clock.instant()); }
+        catch (IOException | RuntimeException error) {
+            // Ordinary announcements remain usable; unavailable timing never licenses replay.
+            Duration retry = error instanceof FeedException limited ? limited.retryAfter : null;
+            return new Snapshot(feed.fetchedAt(), feed.notices().stream().filter(n -> n.kind() != Kind.PREVIEW).toList(),
+                    "已检查重置公告；预告时间暂无法确认，本次不提醒预告。", retry);
+        }
+    }
+
+    private String read(URI uri, long deadline) throws IOException {
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).header("Accept", "application/json")
                 .header("User-Agent", "Closure/1.0 (+https://github.com/lyclccylcq/Closure)").GET().build();
         var operation = http.sendAsync(request, info -> new LimitedBody()); pending = operation;
         try {
-            var response = operation.get(12, TimeUnit.SECONDS);
+            var response = operation.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
             if (response.statusCode() == 429) throw new FeedException("消息源限流，已延后检查。", retryAfter(response.headers().firstValue("Retry-After").orElse(""), clock.instant()));
-            if (response.statusCode() != 200) throw new IOException("公开消息源暂时不可用（HTTP " + response.statusCode() + "），稍后重试。");
+            if (response.statusCode() != 200) throw new IOException("公开消息源暂时不可用（HTTP " + response.statusCode() + "）。");
             if (!response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT).startsWith("application/json"))
                 throw new IOException("公开消息源返回了非 JSON 内容。");
-            String body = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(response.body())).toString();
-            return parse(body, clock.instant());
-        } catch (TimeoutException error) { operation.cancel(true); throw new IOException("公开消息源连接超时，稍后重试。");
+        } catch (TimeoutException error) { operation.cancel(true); throw new IOException("公开消息源连接超时。");
         } catch (InterruptedException error) { operation.cancel(true); Thread.currentThread().interrupt(); throw new IOException("检查已取消。");
-        } catch (ExecutionException | RuntimeException error) { throw new IOException("公开消息源数据或连接异常，稍后重试。");
+        } catch (ExecutionException | RuntimeException error) { throw new IOException("公开消息源数据或连接异常。");
         } finally { pending = null; }
+    }
+
+    static Snapshot withForecast(Snapshot feed, String body, Instant now) {
+        var forecast = ResetJson.read(body);
+        Instant updated = Instant.parse(ResetJson.string(forecast.get("updated_at")));
+        if (updated.isBefore(now.minus(Duration.ofMinutes(15))) || updated.isAfter(now.plusSeconds(300))) throw ResetJson.invalid();
+        var notices = new ArrayList<>(feed.notices().stream().filter(n -> n.kind() != Kind.PREVIEW).toList());
+        if (forecast.get("latest_alert") instanceof Map<?,?> alert && "watch".equals(alert.get("kind"))
+                && "active".equals(alert.get("state")) && Boolean.FALSE.equals(alert.get("corrected"))) {
+            Instant at = Instant.parse(ResetJson.string(alert.get("source_at")));
+            URI url = URI.create(ResetJson.string(alert.get("url")));
+            if (!validPost(url) || at.isAfter(now.plusSeconds(300))) throw ResetJson.invalid();
+            Instant resetAt = null;
+            if (alert.get("window") != null && !(alert.get("window") instanceof Map<?,?>)) throw ResetJson.invalid();
+            if (alert.get("window") instanceof Map<?,?> window) {
+                Instant begin = Instant.parse(ResetJson.string(window.get("start_at")));
+                Instant end = Instant.parse(ResetJson.string(window.get("end_at")));
+                ZoneId.of(ResetJson.string(window.get("time_zone")));
+                resetAt = window.get("target_at") == null ? end : Instant.parse(ResetJson.string(window.get("target_at")));
+                if (begin.isAfter(end) || resetAt.isBefore(begin) || resetAt.isAfter(end) || !resetAt.isAfter(at)
+                        || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw ResetJson.invalid();
+                if (!now.isBefore(resetAt)) return new Snapshot(feed.fetchedAt(), notices);
+            }
+            String summary = Objects.toString(alert.get("localized_summary"), "");
+            if (summary.isBlank()) summary = ResetJson.string(alert.get("summary"));
+            summary = summary.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
+            if (summary.isBlank() || summary.length() > 500) throw ResetJson.invalid();
+            notices.add(new Notice(ResetJson.string(alert.get("id")), Kind.PREVIEW, at, summary, url, resetAt));
+        }
+        return new Snapshot(feed.fetchedAt().isBefore(updated) ? feed.fetchedAt() : updated,
+                notices.stream().sorted(Comparator.comparing(Notice::at)).toList());
     }
 
     static Snapshot parse(String body, Instant now) {
