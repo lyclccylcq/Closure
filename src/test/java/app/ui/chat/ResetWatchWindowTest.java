@@ -72,7 +72,13 @@ class ResetWatchWindowTest {
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(ResetFeed.Kind.RESET.speech));
             fx(() -> {
-                assertTrue(root(workbench).lookup("#reset-watch-source").isVisible()); capture(root(workbench), "workbench-notice");
+                var credit = root(workbench).lookup("#reset-watch-source");
+                assertTrue(credit.isVisible());
+                var creditBounds = credit.localToScene(credit.getBoundsInLocal());
+                var portrait = root(workbench).lookup("#workbench-mascot");
+                assertTrue(creditBounds.getMaxY() <= portrait.localToScene(portrait.getBoundsInLocal()).getMinY());
+                assertTrue(creditBounds.getHeight() >= 14, "The credit must be fully visible outside the message scroll area");
+                capture(root(workbench), "workbench-notice");
                 var image = root(workbench).lookup("#workbench-mascot");
                 image.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 5, 5, 5, 5, MouseButton.PRIMARY, 1, false, false, false, false, true, false, false, false, false, true, null));
                 return null;

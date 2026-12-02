@@ -45,12 +45,12 @@ final class WorkbenchPetDock extends VBox {
         bubble.setWrapText(true); bubble.setMinWidth(0); bubble.setMaxWidth(Double.MAX_VALUE);
         bubble.setMinHeight(Region.USE_PREF_SIZE); bubble.setVisible(false);
         source.setVisible(false); source.managedProperty().bind(source.visibleProperty());
-        message.setContent(new VBox(3, bubble, source));
+        message.setContent(bubble);
         message.setFitToWidth(true); message.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         message.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED); message.setPrefViewportHeight(90); message.setMaxHeight(120);
         message.getStyleClass().add("workbench-account-bubble-scroll"); message.setVisible(false); message.managedProperty().bind(message.visibleProperty());
         StackPane portrait = new StackPane(image); portrait.setMinSize(180,180); portrait.setMaxSize(180,180);
-        getChildren().addAll(message,portrait);
+        getChildren().addAll(message,source,portrait);
         hideBubble.setOnFinished(event -> hideBubble());
     }
     void showFrame(BufferedImage frame) { pixels = SwingFXUtils.toFXImage(frame, pixels); image.setImage(pixels); }
