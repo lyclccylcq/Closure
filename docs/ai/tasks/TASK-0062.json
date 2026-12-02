@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0062",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Greet first and speak concise reset dates in Fish mode",
+  "objective": "Keep the startup weather greeting first and complete, delay eligible reset announcements three seconds after it finishes, repair real hosted-mode reset speech, and shorten reset text/voice to the announced date.",
+  "architecture": [
+    "Codex directly implements without Claude/subagents in an independent managed checkout based on verified main. The user requested greeting priority, functioning manual speech and concise reset dates on 2026-12-02.",
+    "Confirmed source causes: ResetWatch starts immediately and can replace the greeting bubble; Fish hosted mode intentionally ignores speakBackgroundText, which the previous reset bridge also used for explicit manual reports. Preserve generic idle/reminder mute policy, voice settings and provider implementations; route only reset announcements through speakFullTextAsync with its actual completion/error future.",
+    "A small reset-owned serial delivery queue waits for the actual startup greeting UI/speech completion, then a three-second pause. It queues both automatic and manual reports, serializes report playback, checks automatic enable/expiry at delivery and cancels pending work on owner disposal. No blocking sleeps on Swing/FX, no automatic paid retries, and no placeholder notification without news.",
+    "Compose the existing startupWeatherGreetingFuture to complete with the original text only after showing and finishing the greeting speech, including failure/mute/hidden/disposed release paths. Capture the raw weather future before assignment to avoid a self-referential future. Continue waiting for speech readiness and preserve the existing no-interruption rule for a foreground request already started. Offline fixtures without a greeting use an open gate and zero pause.",
+    "A shared formatter uses only structured resetAt for future forecasts, formatted to the system local month/day, with latest-by wording rather than invented precision. Posting time is not a future reset date. Completed announcements use their announcement date, unknown times remain unknown, and historical/expired/withdrawn or failed/cached manual results stay qualified in one short sentence. Do not read raw tweet summaries or detailed timestamps into TTS.",
+    "The settings result uses the same short text as the voice, retaining required source/post links and automatic-policy controls. Preserve the twelve-hour request cadence and all manual replay/history semantics. Surface a failed speech future as a short voice-settings hint rather than reporting success while silently muting.",
+    "Extend the source-region proof for PetWindow to the reset bridge and startup greeting methods only, requiring all other source to remain identical and rejecting unknown members. Map the changed greeting region and its fixture to one greeting-window group. Only reset unit suites, the affected selector module, ResetWatchWindowTest and StartupGreetingWindowTest run; no broad weather/voice/model regression.",
+    "Verify with virtual delivery timers, pending audio futures, structured date/unknown/history fixtures, hosted-mode synthetic speech injected into the actual PetWindow bridge and a native greeting-before-reset test. No provider/API keys, private data or live paid TTS. Exact review/fresh-ready CI/merge/main CI and original desktop entry delivery remain gates."
+  ],
+  "non_goals": [
+    "No general speech-controller rewrite, weather fetching/persona change, voice-key changes, forced user-process restart, new dashboard, raw X reads or personal Codex quota claims."
+  ],
+  "allowed_paths": [
+    "src/main/java/app/resetwatch/ResetMessages.java",
+    "src/main/java/app/resetwatch/ResetAnnouncements.java",
+    "src/main/java/app/resetwatch/ResetWatch.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/test/java/app/resetwatch/ResetMessagesTest.java",
+    "src/test/java/app/resetwatch/ResetAnnouncementsTest.java",
+    "src/test/java/app/resetwatch/ResetWatchManualReportTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Startup greeting text and speech finish first; reset news is shown/spoken only after a three-second gap, without blocking or delivering after disposal/auto pause.",
+      "verification": "Virtual queue tests and actual native PetWindow fixture with unfinished warmup/weather/greeting audio, timer bounds, text identity and owner close."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Automatic and explicit manual reset reports reach hosted-mode speech exactly once, retain global mute and report audio failure.",
+      "verification": "Hosted=true synthetic speech controller in the actual bridge; manual new/cached/paused native paths, matching bubble/voice, failed-future and close tests. Generic background policy remains untouched."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Text and voice briefly state the structured local reset date; no raw summary/post timestamp or invented future date, while historical/failure/unknown cases stay honest.",
+      "verification": "Formatter date/timezone/unknown/expiry fixtures, preserved manual/history tests and actual settings/bubble screenshots; only affected exact-base/head checks, CI and installed pet-only smoke."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "A public forecast is not personal quota arrival; latest-by and historical date wording must not imply current account balance.",
+    "An already running old process must be exited/reopened to load the updated entry; do not kill it or inspect its private settings."
+  ],
+  "rollback": "Revert the merge and restore prior desktop entry; reminder history remains compatible and private runtime/credentials unchanged.",
+  "review_budget": {
+    "max_diff_bytes": 140000
+  }
+}
