@@ -94,27 +94,14 @@ public final class ResetWatch implements AutoCloseable {
             if (closed.get()) throw new CancellationException();
             boolean refreshed = state != before;
             Notice notice = state.latest != null ? state.latest : state.history;
-            String introduction;
-            if (!refreshed && !lastAttempt.equals(attempt)) introduction = notice == null ? "博士，这次检查没成功。" : "博士，这次检查没成功，先报一下上次的记录。";
-            else if (!refreshed) introduction = notice == null ? "博士，刚查过。" : "博士，刚查过，先报一下最近的记录。";
+            ResetMessages.State result;
+            if (!refreshed && !lastAttempt.equals(attempt)) result = ResetMessages.State.FAILED;
+            else if (!refreshed) result = ResetMessages.State.CACHED;
             else if (notice != null && !before.seen.contains(notice.key()) && notice == state.latest
                     && (!notice.at().isBefore(clock.instant().minus(Duration.ofHours(24))) || notice.pendingAt(clock.instant())))
-                introduction = "博士，补给站有新消息。";
-            else introduction = "博士，暂时没发现新消息。";
-            if (notice == null) {
-                return new ManualReport(status, introduction + "我这里还没有可通报的重置消息，有新补给再叫你。", null);
-            }
-            String date = notice.at().atZone(ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 H:mm"));
-            String summary = notice.summary();
-            if (summary.codePointCount(0, summary.length()) > 300) summary = summary.substring(0, summary.offsetByCodePoints(0, 300)) + "…";
-            String qualification = "";
-            if (notice.kind() == Kind.PREVIEW) {
-                qualification = notice.resetAt() != null && !notice.pendingAt(clock.instant())
-                        ? "这条预告的时间已经过去，仅作历史消息回顾。"
-                        : !refreshed || state.latest == null ? "这条预告目前未确认仍然有效，仅作历史消息回顾。"
-                        : "预告还不代表个人额度已经到账。";
-            }
-            return new ManualReport(status, introduction + "最近一条是" + date + "的" + notice.kind().label + "：" + summary + qualification, notice);
+                result = ResetMessages.State.NEW;
+            else result = ResetMessages.State.UNCHANGED;
+            return new ManualReport(status, ResetMessages.manual(notice, clock, result, notice != null && notice == state.latest), notice);
         });
     }
     private void load() throws IOException {

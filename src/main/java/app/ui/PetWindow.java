@@ -609,23 +609,32 @@ public class PetWindow extends JFrame {
 
     private void initResetWatch() {
         if (resetWatch == null) resetWatch = app.resetwatch.ResetWatch.userDefault();
-        resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch, report -> SwingUtilities.invokeLater(() -> {
-            if (!disposing) showResetWatchMessage(report.text(), report.notice() != null);
-        }));
-        resetWatch.onNotice(notice -> SwingUtilities.invokeLater(() -> {
-            if (!disposing && resetWatch.enabled()) showResetWatchMessage(notice.kind().speech, true);
-        }));
+        CompletableFuture<?> greeting = startupWeatherGreetingFuture == null ? CompletableFuture.completedFuture(null) : startupWeatherGreetingFuture;
+        resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch, greeting,
+                startupWeatherGreetingFuture == null ? java.time.Duration.ZERO : app.resetwatch.ResetAnnouncements.STARTUP_PAUSE, report -> {
+            var completed = new CompletableFuture<Void>();
+            SwingUtilities.invokeLater(() -> {
+                if (disposing || completed.isCancelled()) { completed.cancel(false); return; }
+                try {
+                    CompletableFuture<Void> speaking = showResetWatchMessage(report.text(), report.notice() != null);
+                    completed.whenComplete((value, error) -> { if (completed.isCancelled()) speaking.cancel(true); });
+                    speaking.whenComplete((value, error) -> { if (error == null) completed.complete(null); else completed.completeExceptionally(error); });
+                } catch (RuntimeException error) { completed.completeExceptionally(error); }
+            });
+            return completed;
+        });
+        resetWatch.onNotice(resetWatchWindow::announce);
         resetWatch.start();
     }
 
-    private void showResetWatchMessage(String text, boolean linkedSource) {
+    private CompletableFuture<Void> showResetWatchMessage(String text, boolean linkedSource) {
         if (!linkedSource) showSpeechBubble(text, javafx.util.Duration.seconds(18));
         else if (workbenchDocked && workbenchWindow != null) workbenchWindow.showResetNotice(text, javafx.util.Duration.seconds(18));
         else {
             if (speechBubbleWindow == null) speechBubbleWindow = new PetSpeechBubbleWindow();
             speechBubbleWindow.showResetNextTo(getBounds(), text, javafx.util.Duration.seconds(18));
         }
-        speakBackgroundSpeechBubble(text);
+        return speechController == null ? CompletableFuture.completedFuture(null) : speechController.speakFullTextAsync(text);
     }
 
     private void openResetWatchSettings() {
@@ -1090,22 +1099,28 @@ public class PetWindow extends JFrame {
         return moveX <= 3 && moveY <= 3;
     }
 
-    private void showStartupWeatherGreeting() {
-        CompletableFuture<String> greeting = startupWeatherGreetingFuture;
-        if (greeting == null && weatherGreetingService != null) greeting = weatherGreetingService.startupGreeting();
-        if (greeting == null) return;
-        greeting.thenAccept(text -> SwingUtilities.invokeLater(() -> {
-            if (!disposing && petAnimationPanel != null && (isShowing() || workbenchDocked)) {
-                showSpeechBubble(text, WEATHER_GREETING_BUBBLE_DURATION);
-                if (speechController != null) speechController.speakStartupGreetingIfIdle(text);
-            }
+    private CompletableFuture<String> showStartupWeatherGreeting(CompletableFuture<String> greeting) {
+        var finished = new CompletableFuture<String>();
+        greeting.whenComplete((text, error) -> SwingUtilities.invokeLater(() -> {
+            if (disposing || petAnimationPanel == null || !(isShowing() || workbenchDocked)) { finished.complete(""); return; }
+            String message = error == null && text != null && !text.isBlank() ? text : "博士，我来啦。";
+            try {
+                showSpeechBubble(message, WEATHER_GREETING_BUBBLE_DURATION);
+                CompletableFuture<Void> spoken = speechController == null ? CompletableFuture.completedFuture(null) : speechController.speakStartupGreetingIfIdle(message);
+                spoken.whenComplete((value, failure) -> finished.complete(message));
+            } catch (RuntimeException failure) { finished.complete(message); }
         }));
+        return finished;
     }
 
     private void showStartupWeatherGreetingAfterSpeechReady() {
-        if (speechController == null) { showStartupWeatherGreeting(); return; }
-        speechController.readyForSpeechFuture().handle((ready, error) -> null)
-                .thenRun(this::showStartupWeatherGreeting);
+        CompletableFuture<String> greeting = startupWeatherGreetingFuture;
+        if (greeting == null && weatherGreetingService != null) greeting = weatherGreetingService.startupGreeting();
+        if (greeting == null) return;
+        CompletableFuture<String> text = greeting;
+        CompletableFuture<Void> ready = speechController == null ? CompletableFuture.completedFuture(null)
+                : speechController.readyForSpeechFuture().handle((value, error) -> null);
+        startupWeatherGreetingFuture = ready.thenCompose(value -> showStartupWeatherGreeting(text));
     }
 
     private String safeErrorMessage(Throwable error) {
