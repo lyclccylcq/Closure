@@ -99,14 +99,14 @@ class StartupGreetingWindowTest {
             weather.complete("早上好，博士！今天晴天，出门带件外套。"); swing(() -> null); assertTrue(spoken.isEmpty());
             warmup.complete(null); await(() -> spoken.size() == 1); assertTrue(spoken.getFirst().startsWith("早上好"));
             Thread.sleep(120); swing(() -> null); assertEquals(1, spoken.size()); assertFalse(audio.isDone());
-            await(() -> { try { return bubbleText(pet).equals(spoken.getFirst()); } catch (Exception error) { return false; } });
+            awaitBubble(pet, spoken.getFirst());
             captureBubble(pet, "startup-greeting");
             int before = stops.get(); long finished = System.nanoTime(); audio.complete(null);
             Thread.sleep(500); assertEquals(1, spoken.size()); assertEquals(before, stops.get());
             await(() -> spoken.size() == 2);
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - finished) >= 2900);
             assertTrue(spoken.getLast().contains("Tibo 预计最晚")); assertTrue(spoken.getLast().length() < 40); assertFalse(spoken.getLast().contains(notice.summary()));
-            await(() -> { try { return bubbleText(pet).equals(spoken.getLast()); } catch (Exception error) { return false; } });
+            awaitBubble(pet, spoken.getLast());
             captureBubble(pet, "startup-reset");
             System.out.println("CLOSURE_GREETING_RESET_ORDER_PASS hosted=true realGreetingCompletion=true threeSecondGap=true greetingTextFirst=true conciseDate=true oneReset=true");
         } finally { swing(() -> { pet.dispose(); return null; }); watch.close(); speech.close(); }
@@ -116,6 +116,13 @@ class StartupGreetingWindowTest {
             Object bubble = field(pet, "speechBubbleWindow"); if (bubble == null) return "";
             var label = (javafx.scene.control.Label) field(bubble, "speechLabel"); return label == null ? "" : label.getText();
         });
+    }
+    private static void awaitBubble(PetWindow pet, String expected) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(6); String actual = "";
+        while (System.nanoTime() < until) {
+            actual = bubbleText(pet); if (expected.equals(actual)) return; Thread.sleep(20);
+        }
+        captureBubble(pet, "greeting-failed-text"); assertEquals(expected, actual, "Actual greeting bubble must match speech");
     }
     private static void captureBubble(PetWindow pet, String name) throws Exception {
         ChatWindowLifecycleTest.fx(() -> {
