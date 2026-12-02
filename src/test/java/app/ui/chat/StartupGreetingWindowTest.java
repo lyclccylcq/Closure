@@ -134,7 +134,7 @@ class StartupGreetingWindowTest {
     }
     private static void begin(PetWindow pet) throws Exception { var method = PetWindow.class.getDeclaredMethod("showStartupWeatherGreetingAfterSpeechReady"); method.setAccessible(true); method.invoke(pet); }
     private static void set(Object owner, String name, Object value) throws Exception { var f = PetWindow.class.getDeclaredField(name); f.setAccessible(true); f.set(owner, value); }
-    private static Object field(Object owner, String name) throws Exception { var f = PetWindow.class.getDeclaredField(name); f.setAccessible(true); return f.get(owner); }
+    private static Object field(Object owner, String name) throws Exception { var f = owner.getClass().getDeclaredField(name); f.setAccessible(true); return f.get(owner); }
     private static void await(java.util.function.BooleanSupplier condition) throws Exception {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
         while (!condition.getAsBoolean() && System.nanoTime() < until) Thread.sleep(20);
