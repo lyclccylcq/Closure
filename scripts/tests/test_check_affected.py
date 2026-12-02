@@ -15,7 +15,7 @@ import check_affected as checks
 class SelectionTests(unittest.TestCase):
     def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
         scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
-        self.assertEqual(scope["java"], ["app.resetwatch.ResetFeedTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest"])
+        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest"])
         self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
         self.assertFalse(scope["startup"])
         self.assertFalse(any(".billing." in name or ".voice." in name for name in scope["java"]))
@@ -54,6 +54,20 @@ class SelectionTests(unittest.TestCase):
             self.assertIn("MainStartupWindowTest", scope["native"])
             self.assertIn("PetWorkbenchDockTest", scope["native"])
             self.assertNotIn("method_scopes", scope)
+
+    def test_greeting_and_reset_regions_select_only_their_two_windows(self):
+        pet = "src/main/java/app/ui/PetWindow.java"
+        original = (checks.ROOT / pet).read_text()
+        greeting = original.replace('finished.complete(message)', 'finished.complete(message.strip())')
+        both = greeting.replace('showResetWatchMessage(report.text(), report.notice() != null)', 'showResetWatchMessage(report.text().strip(), report.notice() != null)')
+        self.assertEqual(checks.pet_notification_regions(original, greeting), {"greeting-window"})
+        self.assertEqual(checks.pet_notification_regions(original, both), {"greeting-window", "reset-watch-window"})
+        self.assertFalse(checks.pet_notification_regions(original, both.replace("private void initWorkBreakReminder", "private void otherReminder")))
+        scope = checks.select([pet], path_groups={pet: checks.pet_notification_regions(original, both)})
+        self.assertEqual(scope["native"], ["ResetWatchWindowTest", "StartupGreetingWindowTest"])
+        self.assertFalse(scope["startup"])
+        self.assertEqual(scope["java"], [])
+        self.assertEqual(checks.select(["src/test/java/app/ui/chat/StartupGreetingWindowTest.java"])["native"], ["StartupGreetingWindowTest"])
 
     def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",

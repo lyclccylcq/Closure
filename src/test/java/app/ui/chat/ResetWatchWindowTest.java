@@ -43,10 +43,12 @@ class ResetWatchWindowTest {
         var registry = new Conversations(temp.resolve("conversations"), () -> null);
         var spoken = new LinkedBlockingQueue<String>();
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, new VoiceProfile("synthetic", temp.resolve("unused.wav"), "synthetic", "zh")), text -> {}, true);
-        var speech = new ChatSpeechController(new AssistantSpeechService() {
+        var constructor = ChatSpeechController.class.getDeclaredConstructor(AssistantSpeechService.class, VoiceProfileRegistry.class, boolean.class, java.util.function.Consumer.class, boolean.class, boolean.class);
+        constructor.setAccessible(true);
+        var speech = constructor.newInstance(new AssistantSpeechService() {
             public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return CompletableFuture.completedFuture(null); }
             public void stop() { } public void close() { }
-        }, profiles, true, text -> {});
+        }, profiles, true, (java.util.function.Consumer<String>) text -> {}, false, true);
         WorkbenchWindow workbench = edt(() -> new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE));
         PetWindow pet = edt(() -> {
             var window = PetWindow.startupSmokeWindow(() -> workbench,
@@ -55,7 +57,7 @@ class ResetWatchWindowTest {
             window.setVisible(true); return window;
         });
         try {
-            await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertEquals(ResetFeed.Kind.RESET.speech, spoken.poll(3, TimeUnit.SECONDS));
+            await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
             edt(() -> {
                 var field = PetWindow.class.getDeclaredField("popupMenu"); field.setAccessible(true); var menu = (JPopupMenu) field.get(pet);
                 JMenuItem entry = Arrays.stream(menu.getComponents()).filter(c -> c instanceof JMenuItem item && "pet-reset-watch".equals(item.getName())).map(c -> (JMenuItem) c).findFirst().orElseThrow();
@@ -64,7 +66,7 @@ class ResetWatchWindowTest {
             await(() -> settings() != null); fx(() -> { settings().hide(); return null; });
             clock.advance(); current.set(notice("10002", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS));
-            await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains(ResetFeed.Kind.RESET.speech));
+            await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone())));
             fx(() -> { var root = desktopBubble().getScene().getRoot(); assertTrue(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
 
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
@@ -73,9 +75,9 @@ class ResetWatchWindowTest {
                 return dock != null && dock.lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null;
             });
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
-            assertEquals(ResetFeed.Kind.RESET.speech, spoken.poll(3, TimeUnit.SECONDS));
+            assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
             await(() -> { root(workbench).applyCss(); root(workbench).layout();
-                return root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech); });
+                return root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone())); });
             fx(() -> {
                 root(workbench).applyCss(); root(workbench).layout();
                 var credit = root(workbench).lookup("#reset-watch-source");
@@ -111,16 +113,16 @@ class ResetWatchWindowTest {
             });
             await(() -> calls.get() == 4 && !((Button) settings().getScene().lookup("#reset-watch-check")).isDisabled());
             String freshReport = spoken.poll(3, TimeUnit.SECONDS);
-            assertNotNull(freshReport); assertTrue(freshReport.contains("补给站有新消息")); assertTrue(freshReport.contains("合成未来重置预告"));
+            assertNotNull(freshReport); assertTrue(freshReport.contains("Tibo 预计最晚")); assertFalse(freshReport.contains("合成未来重置预告"));
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(freshReport));
             assertNull(spoken.poll(120, TimeUnit.MILLISECONDS), "One manual check must not also trigger an automatic voice");
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
             String cachedReport = spoken.poll(3, TimeUnit.SECONDS); assertNotNull(cachedReport);
-            assertTrue(cachedReport.contains("刚查过")); assertTrue(cachedReport.contains("合成未来重置预告")); assertEquals(4, calls.get());
+            assertTrue(cachedReport.contains("上次消息是")); assertTrue(cachedReport.contains("重置额度")); assertEquals(4, calls.get());
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(cachedReport));
             fx(() -> { assertTrue(root(workbench).lookup("#reset-watch-source").isVisible()); capture(root(workbench), "manual-report"); return null; });
             fx(() -> { assertTrue(text(settings().getScene().getRoot()).contains("每 12 小时"));
-                assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("预告重置时间："));
+                assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("重置预告"));
                 var page = settings().getScene().getRoot(); page.applyCss(); page.layout();
                 for (String id : new String[]{"reset-watch-explanation", "reset-watch-latest"}) {
                     var label = (Label) page.lookup("#" + id);
@@ -134,12 +136,12 @@ class ResetWatchWindowTest {
             await(() -> calls.get() == 5 && !watch.status().busy());
             assertFalse(watch.status().enabled());
             String pausedReport = spoken.poll(3, TimeUnit.SECONDS); assertNotNull(pausedReport);
-            assertTrue(pausedReport.contains("暂时没发现新消息")); assertTrue(pausedReport.contains("合成未来重置预告"));
+            assertTrue(pausedReport.contains("暂无新消息")); assertTrue(pausedReport.contains("重置额度"));
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(pausedReport));
             assertNull(watch.status().nextCheck());
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
-            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
+            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
         } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); watch.close(); registry.close(); speech.close(); }
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }

@@ -1,0 +1,69 @@
+package app.resetwatch;
+
+import java.time.Duration;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.*;
+
+/** Reset-owned delivery queue: greeting first, a pause, then one completed utterance at a time. */
+public final class ResetAnnouncements implements AutoCloseable {
+    public static final Duration STARTUP_PAUSE = Duration.ofSeconds(3);
+    private record Entry(ResetWatch.ManualReport report, BooleanSupplier allowed) { }
+    private final Queue<Entry> waiting = new ConcurrentLinkedQueue<>();
+    private final ScheduledExecutorService worker;
+    private final Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver;
+    private final Consumer<Throwable> failed;
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private volatile CompletableFuture<Void> playing;
+    private boolean ready, busy;
+
+    public ResetAnnouncements(CompletableFuture<?> greeting, Duration pause,
+            Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver, Consumer<Throwable> failed) {
+        this(greeting, pause, deliver, failed, Executors.newSingleThreadScheduledExecutor(task -> {
+            var thread = new Thread(task, "closure-reset-announcements"); thread.setDaemon(true); return thread;
+        }));
+    }
+    ResetAnnouncements(CompletableFuture<?> greeting, Duration pause,
+            Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver, Consumer<Throwable> failed, ScheduledExecutorService worker) {
+        this.worker = Objects.requireNonNull(worker); this.deliver = Objects.requireNonNull(deliver); this.failed = Objects.requireNonNull(failed);
+        if (pause.isNegative()) throw new IllegalArgumentException("Invalid pause");
+        Objects.requireNonNull(greeting).whenComplete((value, error) -> execute(() -> {
+            try { worker.schedule(() -> { ready = true; drain(); }, pause.toMillis(), TimeUnit.MILLISECONDS); }
+            catch (RejectedExecutionException ignored) { }
+        }));
+    }
+    public void submit(ResetWatch.ManualReport report, BooleanSupplier allowed) {
+        Objects.requireNonNull(report); Objects.requireNonNull(allowed);
+        execute(() -> { waiting.add(new Entry(report, allowed)); drain(); });
+    }
+    private void drain() {
+        if (!ready || busy || closed.get()) return;
+        Entry entry;
+        while ((entry = waiting.poll()) != null) {
+            if (!entry.allowed.getAsBoolean()) continue;
+            busy = true;
+            try { playing = Objects.requireNonNull(deliver.apply(entry.report)); }
+            catch (RuntimeException error) { complete(error); return; }
+            if (closed.get()) { playing.cancel(true); return; }
+            playing.whenComplete((value, error) -> execute(() -> { complete(error); }));
+            return;
+        }
+    }
+    private void complete(Throwable error) {
+        playing = null; busy = false;
+        if (error != null && !closed.get()) try { failed.accept(error); } catch (RuntimeException ignored) { }
+        drain();
+    }
+    private void execute(Runnable action) {
+        if (closed.get()) return;
+        try { worker.execute(() -> { if (!closed.get()) action.run(); }); }
+        catch (RejectedExecutionException ignored) { }
+    }
+    @Override public void close() {
+        if (!closed.compareAndSet(false, true)) return;
+        waiting.clear(); worker.shutdownNow();
+        var speech = playing; if (speech != null) speech.cancel(true);
+    }
+}

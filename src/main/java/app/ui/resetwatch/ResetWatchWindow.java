@@ -17,7 +17,9 @@ import java.util.concurrent.CompletableFuture;
 /** A small asynchronous settings page, owned by the existing desktop/workbench entry. */
 public final class ResetWatchWindow {
     private final ResetWatch watch;
-    private final java.util.function.Consumer<ResetWatch.ManualReport> announce;
+    private final ResetAnnouncements announcements;
+    private ResetWatch.ManualReport displayedReport;
+    private volatile String voiceStatus = "";
     private Stage stage;
     private CheckBox enabled;
     private Label status, checked, latest;
@@ -29,9 +31,19 @@ public final class ResetWatchWindow {
     private long revision;
     private Runnable unsubscribe = () -> {};
 
-    public ResetWatchWindow(ResetWatch watch) { this(watch, report -> {}); }
-    public ResetWatchWindow(ResetWatch watch, java.util.function.Consumer<ResetWatch.ManualReport> announce) {
-        this.watch = java.util.Objects.requireNonNull(watch); this.announce = java.util.Objects.requireNonNull(announce);
+    public ResetWatchWindow(ResetWatch watch) { this(watch, CompletableFuture.completedFuture(null), Duration.ZERO, report -> CompletableFuture.completedFuture(null)); }
+    public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause,
+            java.util.function.Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
+        this.watch = java.util.Objects.requireNonNull(watch);
+        announcements = new ResetAnnouncements(greeting, pause, deliver, error -> {
+            voiceStatus = "语音未播出，请检查语音设置。";
+            if (initialized) Platform.runLater(() -> { if (!disposed && stage != null) status.setText(voiceStatus); });
+        });
+    }
+    public void announce(ResetFeed.Notice notice) {
+        voiceStatus = "";
+        announcements.submit(new ResetWatch.ManualReport(watch.status(), ResetMessages.automatic(notice, Clock.systemDefaultZone()), notice),
+                () -> watch.enabled() && (notice.resetAt() == null || notice.pendingAt(Instant.now())));
     }
     public void show(Rectangle owner) {
         new JFXPanel(); // Called on Swing EDT: initializes the existing JavaFX runtime only.
@@ -81,9 +93,9 @@ public final class ResetWatchWindow {
         stage.setOnHidden(event -> { revision++; unsubscribe.run(); unsubscribe = () -> {}; });
     }
     private void manualCheck() {
-        long ticket = revision;
+        long ticket = revision; voiceStatus = "";
         operation(watch.checkAndReport().thenApply(report -> {
-            Platform.runLater(() -> { if (!disposed && ticket == revision) announce.accept(report); });
+            Platform.runLater(() -> { if (!disposed && ticket == revision) { displayedReport = report; excerpt.setText(report.text()); announcements.submit(report, () -> true); } });
             return report.status();
         }));
     }
@@ -98,15 +110,15 @@ public final class ResetWatchWindow {
     private void present(ResetWatch.Status value) {
         updating = true; enabled.setSelected(value.enabled()); updating = false;
         enabled.setDisable(!value.loaded()); check.setDisable(value.busy());
-        check.setText(value.busy() ? "检查中…" : "手动检查并播报"); status.setText(value.message());
+        check.setText(value.busy() ? "检查中…" : "手动检查并播报"); status.setText(voiceStatus.isEmpty() ? value.message() : voiceStatus);
         checked.setText(value.checkedAt() == null ? "尚未成功检查" : "上次成功检查：" + time(value.checkedAt()));
         var notice = value.latest();
-        latest.setText(notice == null ? "尚未取得消息" : notice.kind().label + " · " + time(notice.at())
-                + (notice.resetAt() == null ? "" : "\n预告重置时间：" + time(notice.resetAt())));
-        excerpt.setText(notice == null ? "" : notice.summary());
+        latest.setText(notice == null ? "尚未取得消息" : notice.kind().label
+                + (notice.resetAt() == null ? "" : " · " + ResetMessages.day(notice.resetAt(), Clock.systemDefaultZone())));
+        excerpt.setText(displayedReport != null ? displayedReport.text() : notice == null ? "" : ResetMessages.automatic(notice, Clock.systemDefaultZone()));
         post.setText(notice == null ? "" : notice.url().toString()); post.setDisable(notice == null);
     }
     private static String time(Instant value) { return value.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MM-dd HH:mm")); }
     public void hide() { if (!initialized) return; Platform.runLater(() -> { if (stage != null) stage.hide(); }); }
-    public void dispose() { disposed = true; if (!initialized) return; Platform.runLater(() -> { revision++; unsubscribe.run(); if (stage != null) stage.close(); }); }
+    public void dispose() { disposed = true; announcements.close(); if (!initialized) return; Platform.runLater(() -> { revision++; unsubscribe.run(); if (stage != null) stage.close(); }); }
 }

@@ -38,6 +38,7 @@ NATIVE = {
 GROUPS = {
     "reset-watch": (["app/resetwatch/*Test.java"], [], ["ResetWatchWindowTest"]),
     "reset-watch-window": ([], [], ["ResetWatchWindowTest"]),
+    "greeting-window": ([], [], ["StartupGreetingWindowTest"]),
     "settings-menu": ([], [], ["WorkbenchSettingsMenuTest"]),
     "memory-window": ([], [], ["MemoryWindowTest"]),
     "memory-fixture": ([], [], []),
@@ -207,6 +208,8 @@ def groups_for(path, dependency_delta=None):
         return {"reset-watch-window", "speech-bubble", "workbench-surface"}, []
     if "/resetwatch/" in path:
         return {"reset-watch-window" if "/ui/" in path else "reset-watch"}, []
+    if Path(path).name == "StartupGreetingWindowTest.java":
+        return {"greeting-window"}, []
     if Path(path).name == "ResetWatchWindowTest.java":
         return {"reset-watch-window"}, []
     if path == "src/main/resources/ui/settings-menu.css" or Path(path).name in {"WorkbenchSettingsMenu.java", "WorkbenchSettingsMenuTest.java"}:
@@ -330,7 +333,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "greeting-window"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),
@@ -338,21 +341,47 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
                             and (root / path).is_file())}
 
 
+def pet_notification_regions(before, after):
+    """Prove only the reset bridge and/or greeting methods changed, never other pet code."""
+    patterns = {
+        "reset-watch-window": (r"(?m)^    private void initResetWatch\(\) \{", "    private void openResetWatchSettings() {",
+                               {"initResetWatch", "showResetWatchMessage"}),
+        "greeting-window": (r"(?m)^    private (?:void|CompletableFuture<String>) showStartupWeatherGreeting\(", "    private String safeErrorMessage(",
+                            {"showStartupWeatherGreeting", "showStartupWeatherGreetingAfterSpeechReady"}),
+    }
+    if before == after:
+        return set()
+    masks, chosen = [], set()
+    for group, (pattern, end, allowed) in patterns.items():
+        regions = []
+        for text in [before, after]:
+            starts = list(re.finditer(pattern, text))
+            if len(starts) != 1 or text.count(end) != 1:
+                return set()
+            begin, finish = starts[0].start(), text.index(end)
+            if begin >= finish:
+                return set()
+            body = text[begin:finish]
+            members = re.findall(r"(?m)^    (?:private|protected|public) .*$", body)
+            for member in members:
+                match = re.match(r"    private (?:void|CompletableFuture<(?:String|Void)>) (\w+)\(", member)
+                if not match or match[1] not in allowed:
+                    return set()
+            regions.append((begin, finish, body))
+        masks.append((group, regions))
+        if regions[0][2] != regions[1][2]:
+            chosen.add(group)
+    surrounding = []
+    for index, text in enumerate([before, after]):
+        for group, regions in sorted(masks, key=lambda item: item[1][index][0], reverse=True):
+            begin, finish, _ = regions[index]
+            text = text[:begin] + "<owned-notification-region:" + group + ">" + text[finish:]
+        surrounding.append(text)
+    return chosen if surrounding[0] == surrounding[1] else set()
+
+
 def reset_bridge_only_edit(before, after):
-    """A narrow source proof; any edit outside the two notification methods stays broad."""
-    start = "    private void initResetWatch() {"
-    end = "    private void openResetWatchSettings() {"
-    if before == after or any(text.count(marker) != 1 for text in [before, after] for marker in [start, end]):
-        return False
-    old_start, new_start = before.index(start), after.index(start)
-    old_end, new_end = before.index(end), after.index(end)
-    if old_start >= old_end or new_start >= new_end or before[:old_start] != after[:new_start] or before[old_end:] != after[new_end:]:
-        return False
-    for text, begin, finish in [(before, old_start, old_end), (after, new_start, new_end)]:
-        members = re.findall(r"(?m)^    (?:private|protected|public) .*$", text[begin:finish])
-        if not members or any(not re.match(r"    private void (?:initResetWatch|showResetWatchMessage)\(", member) for member in members):
-            return False
-    return True
+    return pet_notification_regions(before, after) == {"reset-watch-window"}
 
 
 def plan(root, environ):
@@ -363,9 +392,10 @@ def plan(root, environ):
     if pet in paths:
         try:
             before, after = (git(root, "show", ref + ":" + pet).decode() for ref in [base, head])
-            if reset_bridge_only_edit(before, after):
-                overrides[pet] = {"reset-watch-window"}
-                method_scopes[pet] = "Only initResetWatch/showResetWatchMessage changed; all surrounding source is identical."
+            owned = pet_notification_regions(before, after)
+            if owned:
+                overrides[pet] = owned
+                method_scopes[pet] = "Only notification regions " + ", ".join(sorted(owned)) + " changed; all surrounding source is identical."
         except subprocess.CalledProcessError:
             pass  # A new/deleted owner has no narrow proof; keep the normal owner scope.
     result = select(paths, root, dependency_changes(root, base, head) if "pom.xml" in paths else None, overrides)
