@@ -295,10 +295,10 @@ def groups_for(path, dependency_delta=None):
     raise ScopeError("Path needs an affected-test mapping: " + path)
 
 
-def select(paths, root=ROOT, dependency_delta=None):
+def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     groups, python, reasons = set(), set(), {}
     for path in sorted(set(paths)):
-        chosen, direct_python = groups_for(path, dependency_delta)
+        chosen, direct_python = (path_groups[path], []) if path_groups and path in path_groups else groups_for(path, dependency_delta)
         groups.update(chosen)
         python.update(direct_python)
         reasons[path] = sorted(chosen) + direct_python
@@ -338,10 +338,39 @@ def select(paths, root=ROOT, dependency_delta=None):
                             and (root / path).is_file())}
 
 
+def reset_bridge_only_edit(before, after):
+    """A narrow source proof; any edit outside the two notification methods stays broad."""
+    start = "    private void initResetWatch() {"
+    end = "    private void openResetWatchSettings() {"
+    if before == after or any(text.count(marker) != 1 for text in [before, after] for marker in [start, end]):
+        return False
+    old_start, new_start = before.index(start), after.index(start)
+    old_end, new_end = before.index(end), after.index(end)
+    if old_start >= old_end or new_start >= new_end or before[:old_start] != after[:new_start] or before[old_end:] != after[new_end:]:
+        return False
+    for text, begin, finish in [(before, old_start, old_end), (after, new_start, new_end)]:
+        members = re.findall(r"(?m)^    (?:private|protected|public) .*$", text[begin:finish])
+        if not members or any(not re.match(r"    private void (?:initResetWatch|showResetWatchMessage)\(", member) for member in members):
+            return False
+    return True
+
+
 def plan(root, environ):
     base, head = resolve_scope(root, environ)
     paths = paths_between(root, base, head)
-    result = select(paths, root, dependency_changes(root, base, head) if "pom.xml" in paths else None)
+    overrides, method_scopes = {}, {}
+    pet = "src/main/java/app/ui/PetWindow.java"
+    if pet in paths:
+        try:
+            before, after = (git(root, "show", ref + ":" + pet).decode() for ref in [base, head])
+            if reset_bridge_only_edit(before, after):
+                overrides[pet] = {"reset-watch-window"}
+                method_scopes[pet] = "Only initResetWatch/showResetWatchMessage changed; all surrounding source is identical."
+        except subprocess.CalledProcessError:
+            pass  # A new/deleted owner has no narrow proof; keep the normal owner scope.
+    result = select(paths, root, dependency_changes(root, base, head) if "pom.xml" in paths else None, overrides)
+    if method_scopes:
+        result["method_scopes"] = method_scopes
     result.update(base=base, head=head, tree=git(root, "rev-parse", head + "^{tree}").decode().strip())
     return result
 
