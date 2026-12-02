@@ -15,7 +15,7 @@ import check_affected as checks
 class SelectionTests(unittest.TestCase):
     def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
         scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
-        self.assertEqual(scope["java"], ["app.resetwatch.ResetFeedTest", "app.resetwatch.ResetWatchTest"])
+        self.assertEqual(scope["java"], ["app.resetwatch.ResetFeedTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest"])
         self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
         self.assertFalse(scope["startup"])
         self.assertFalse(any(".billing." in name or ".voice." in name for name in scope["java"]))
@@ -23,6 +23,37 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(ui["native"], ["ResetWatchWindowTest"])
         self.assertEqual(ui["java"], [])
         self.assertTrue(ui["build"])
+
+    def test_reset_bridge_proof_rejects_mixed_or_unknown_owner_edits(self):
+        original = (checks.ROOT / "src/main/java/app/ui/PetWindow.java").read_text()
+        changed = original.replace("showResetWatchMessage(report.text(), report.notice() != null)", "showResetWatchMessage(report.text().strip(), report.notice() != null)")
+        self.assertNotEqual(original, changed)
+        self.assertTrue(checks.reset_bridge_only_edit(original, changed))
+        self.assertFalse(checks.reset_bridge_only_edit(original, changed.replace("private void initWorkBreakReminder", "private void changedWorkReminder")))
+        self.assertFalse(checks.reset_bridge_only_edit(original, original))
+        self.assertFalse(checks.reset_bridge_only_edit("missing boundary", changed))
+        unknown = changed.replace("    private void openResetWatchSettings() {", "    private String unrelatedField;\n    private void openResetWatchSettings() {")
+        self.assertFalse(checks.reset_bridge_only_edit(original, unknown))
+
+    def test_exact_plan_explains_reset_bridge_scope_and_keeps_broad_fallback(self):
+        pet = "src/main/java/app/ui/PetWindow.java"
+        original = (checks.ROOT / pet).read_text()
+        changed = original.replace("showResetWatchMessage(report.text(), report.notice() != null)", "showResetWatchMessage(report.text().strip(), report.notice() != null)")
+        candidate = [changed]
+        def fake_git(root, *args):
+            if args[0] == "show": return (original if args[1].startswith("before:") else candidate[0]).encode()
+            return b"1234567890"
+        with patch.object(checks, "resolve_scope", return_value=("before", "after")), patch.object(checks, "paths_between", return_value=[pet]), patch.object(checks, "git", side_effect=fake_git):
+            scope = checks.plan(checks.ROOT, {})
+            self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
+            self.assertFalse(scope["startup"])
+            self.assertIn("surrounding source is identical", scope["method_scopes"][pet])
+            candidate[0] = changed.replace("private void initWorkBreakReminder", "private void changedWorkReminder")
+            scope = checks.plan(checks.ROOT, {})
+            self.assertTrue(scope["startup"])
+            self.assertIn("MainStartupWindowTest", scope["native"])
+            self.assertIn("PetWorkbenchDockTest", scope["native"])
+            self.assertNotIn("method_scopes", scope)
 
     def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",

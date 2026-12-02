@@ -15,11 +15,12 @@ import static app.resetwatch.ResetFeed.*;
 public final class ResetWatch implements AutoCloseable {
     public record Status(boolean loaded, boolean enabled, boolean busy, Instant checkedAt,
                          Instant nextCheck, String message, Notice latest) { }
-    private record State(boolean enabled, boolean seeded, List<String> seen, Instant checkedAt, Notice latest) { }
+    public record ManualReport(Status status, String text, Notice notice) { }
+    private record State(boolean enabled, boolean seeded, List<String> seen, Instant checkedAt, Notice latest, Notice history) { }
     private final Path path;
     private final Source source;
     private final Clock clock;
-    private enum Cause { STARTUP, PERIODIC, MANUAL, ENABLE }
+    private enum Cause { STARTUP, PERIODIC, MANUAL, REPORT, ENABLE }
     private static final Duration INTERVAL = Duration.ofHours(12);
     private final ScheduledExecutorService worker;
     private final CopyOnWriteArrayList<Consumer<Status>> listeners = new CopyOnWriteArrayList<>();
@@ -68,7 +69,7 @@ public final class ResetWatch implements AutoCloseable {
             try {
                 load();
                 if (revision != controls.get()) throw new CancellationException();
-                State next = new State(enabled, enabled && !state.enabled ? false : state.seeded, state.seen, state.checkedAt, state.latest);
+                State next = new State(enabled, enabled && !state.enabled ? false : state.seeded, state.seen, state.checkedAt, state.latest, state.history);
                 save(next); state = next;
                 if (timer != null) timer.cancel(false);
                 automaticDue = null;
@@ -85,6 +86,37 @@ public final class ResetWatch implements AutoCloseable {
     public CompletableFuture<Status> checkNow() {
         return submit(() -> { load(); return poll(Cause.MANUAL); });
     }
+    /** Explicit user reporting; automatic checks keep their existing silence/deduplication policy. */
+    public CompletableFuture<ManualReport> checkAndReport() {
+        return submit(() -> {
+            load(); State before = state; Instant attempt = lastAttempt;
+            poll(Cause.REPORT);
+            if (closed.get()) throw new CancellationException();
+            boolean refreshed = state != before;
+            Notice notice = state.latest != null ? state.latest : state.history;
+            String introduction;
+            if (!refreshed && !lastAttempt.equals(attempt)) introduction = notice == null ? "博士，这次检查没成功。" : "博士，这次检查没成功，先报一下上次的记录。";
+            else if (!refreshed) introduction = notice == null ? "博士，刚查过。" : "博士，刚查过，先报一下最近的记录。";
+            else if (notice != null && !before.seen.contains(notice.key()) && notice == state.latest
+                    && (!notice.at().isBefore(clock.instant().minus(Duration.ofHours(24))) || notice.pendingAt(clock.instant())))
+                introduction = "博士，补给站有新消息。";
+            else introduction = "博士，暂时没发现新消息。";
+            if (notice == null) {
+                return new ManualReport(status, introduction + "我这里还没有可通报的重置消息，有新补给再叫你。", null);
+            }
+            String date = notice.at().atZone(ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 H:mm"));
+            String summary = notice.summary();
+            if (summary.codePointCount(0, summary.length()) > 300) summary = summary.substring(0, summary.offsetByCodePoints(0, 300)) + "…";
+            String qualification = "";
+            if (notice.kind() == Kind.PREVIEW) {
+                qualification = notice.resetAt() != null && !notice.pendingAt(clock.instant())
+                        ? "这条预告的时间已经过去，仅作历史消息回顾。"
+                        : !refreshed || state.latest == null ? "这条预告目前未确认仍然有效，仅作历史消息回顾。"
+                        : "预告还不代表个人额度已经到账。";
+            }
+            return new ManualReport(status, introduction + "最近一条是" + date + "的" + notice.kind().label + "：" + summary + qualification, notice);
+        });
+    }
     private void load() throws IOException {
         if (state != null) return;
         state = read();
@@ -92,13 +124,15 @@ public final class ResetWatch implements AutoCloseable {
         publish(enabledGate.get(), false, null, state.enabled ? "监控已开启，等待检查。" : "监控已暂停。");
     }
     private Status poll(Cause cause) {
-        boolean manual = cause == Cause.MANUAL;
+        boolean manual = cause == Cause.MANUAL || cause == Cause.REPORT;
         if (closed.get() || (!manual && !enabledGate.get())) return status;
         Instant now = clock.instant();
         Instant allowed = notBefore.isAfter(lastAttempt.plusSeconds(60)) ? notBefore : lastAttempt.plusSeconds(60);
         if (now.isBefore(allowed)) {
             if (!manual) schedule(Duration.between(now, allowed), cause); // Preserve a deferred launch check's identity.
-            publish(enabledGate.get(), false, nextAutomatic(), "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
+            publish(enabledGate.get(), false, nextAutomatic(), cause == Cause.REPORT
+                    ? "刚检查过或消息源要求等待，本次使用已保存的记录通报。"
+                    : "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
             return status;
         }
         long revision = controls.get(); lastAttempt = now; notBefore = now.plusSeconds(60);
@@ -127,12 +161,12 @@ public final class ResetWatch implements AutoCloseable {
             }
             while (receipts.size() > 512) receipts.remove(receipts.iterator().next());
             if (alert != null) latest = alert;
-            State next = new State(state.enabled, true, List.copyOf(receipts), now, latest);
+            State next = new State(state.enabled, true, List.copyOf(receipts), now, latest, latest != null ? latest : state.history);
             save(next); state = next;
             if (!manual) schedule(nextDelay, Cause.PERIODIC);
             publish(enabledGate.get(), false, nextAutomatic(), !snapshot.warning().isBlank() ? snapshot.warning()
                     : enabledGate.get() ? "检查完成，后续每 12 小时检查一次。" : "检查完成，自动监控仍暂停。");
-            if (alert != null && !closed.get() && enabledGate.get() && revision == controls.get()) {
+            if (cause != Cause.REPORT && alert != null && !closed.get() && enabledGate.get() && revision == controls.get()) {
                 try { notification.accept(alert); }
                 catch (RuntimeException error) { publish(true, false, nextAutomatic(), "新消息已记录，请在提醒设置中查看。"); }
             }
@@ -175,7 +209,7 @@ public final class ResetWatch implements AutoCloseable {
         return result;
     }
     private State read() throws IOException {
-        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return new State(true, false, List.of(), null, null);
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return new State(true, false, List.of(), null, null, null);
         if (Files.isSymbolicLink(path) || Files.size(path) > 131072) throw new IOException("无效提醒记录。");
         var properties = new Properties();
         try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) { properties.load(reader); }
@@ -194,11 +228,20 @@ public final class ResetWatch implements AutoCloseable {
                 seen.add(key);
             }
             Instant checked = properties.containsKey("checked") ? Instant.parse(properties.getProperty("checked")) : null;
-            Notice latest = properties.containsKey("last.id") ? new Notice(properties.getProperty("last.id"), Kind.valueOf(properties.getProperty("last.kind")),
-                    Instant.parse(properties.getProperty("last.at")), properties.getProperty("last.summary"), java.net.URI.create(properties.getProperty("last.url")),
-                    properties.containsKey("last.reset_at") ? Instant.parse(properties.getProperty("last.reset_at")) : null) : null;
-            return new State(enabled, seeded, List.copyOf(seen), checked, latest);
+            Notice latest = readNotice(properties, "last."), history = readNotice(properties, "history.");
+            return new State(enabled, seeded, List.copyOf(seen), checked, latest, history != null ? history : latest);
         } catch (RuntimeException error) { throw new IOException("提醒记录格式无法识别，原文件已保留。"); }
+    }
+    private static Notice readNotice(Properties values, String prefix) {
+        return values.containsKey(prefix + "id") ? new Notice(values.getProperty(prefix + "id"), Kind.valueOf(values.getProperty(prefix + "kind")),
+                Instant.parse(values.getProperty(prefix + "at")), values.getProperty(prefix + "summary"), java.net.URI.create(values.getProperty(prefix + "url")),
+                values.containsKey(prefix + "reset_at") ? Instant.parse(values.getProperty(prefix + "reset_at")) : null) : null;
+    }
+    private static void putNotice(Properties values, String prefix, Notice notice) {
+        if (notice == null) return;
+        values.setProperty(prefix + "id", notice.id()); values.setProperty(prefix + "kind", notice.kind().name());
+        values.setProperty(prefix + "at", notice.at().toString()); values.setProperty(prefix + "summary", notice.summary()); values.setProperty(prefix + "url", notice.url().toString());
+        if (notice.resetAt() != null) values.setProperty(prefix + "reset_at", notice.resetAt().toString());
     }
     private static boolean bool(Properties values, String key) {
         String value = values.getProperty(key);
@@ -211,11 +254,7 @@ public final class ResetWatch implements AutoCloseable {
         values.setProperty("seen.count", "" + next.seen.size());
         for (int i = 0; i < next.seen.size(); i++) values.setProperty("seen." + i, next.seen.get(i));
         if (next.checkedAt != null) values.setProperty("checked", next.checkedAt.toString());
-        if (next.latest != null) {
-            values.setProperty("last.id", next.latest.id()); values.setProperty("last.kind", next.latest.kind().name());
-            values.setProperty("last.at", next.latest.at().toString()); values.setProperty("last.summary", next.latest.summary()); values.setProperty("last.url", next.latest.url().toString());
-            if (next.latest.resetAt() != null) values.setProperty("last.reset_at", next.latest.resetAt().toString());
-        }
+        putNotice(values, "last.", next.latest); putNotice(values, "history.", next.history);
         Path parent = path.getParent(); boolean created = !Files.exists(parent, LinkOption.NOFOLLOW_LINKS);
         Files.createDirectories(parent);
         if (!Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(path)) throw new IOException("提醒数据目录不可用。");

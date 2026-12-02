@@ -91,6 +91,7 @@ class ResetWatchWindowTest {
             });
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().contains("10.0"));
             assertFalse(fx(() -> root(workbench).lookup("#reset-watch-source").isVisible()), "Normal account messages clear relay attribution");
+            spoken.clear();
             fx(() -> {
                 ((Button) root(workbench).lookup("#workbench-settings")).fire();
                 var menu = javafx.stage.Window.getWindows().stream().filter(w -> w instanceof ContextMenu && w.isShowing()).map(w -> (ContextMenu) w).findFirst().orElseThrow();
@@ -103,10 +104,21 @@ class ResetWatchWindowTest {
                 var page = settings().getScene().getRoot();
                 assertTrue(((CheckBox) page.lookup("#reset-watch-enabled")).isSelected());
                 assertTrue(((Hyperlink) page.lookup("#reset-watch-post")).getText().contains("/thsottiaux/status/10003"));
+                assertEquals("手动检查并播报", ((Button) page.lookup("#reset-watch-check")).getText());
+                assertFalse(text(page).contains("5 分钟"));
                 ((Button) page.lookup("#reset-watch-check")).fire();
                 assertNotEquals(javafx.scene.Cursor.WAIT, settings().getScene().getCursor()); return null;
             });
             await(() -> calls.get() == 4 && !((Button) settings().getScene().lookup("#reset-watch-check")).isDisabled());
+            String freshReport = spoken.poll(3, TimeUnit.SECONDS);
+            assertNotNull(freshReport); assertTrue(freshReport.contains("补给站有新消息")); assertTrue(freshReport.contains("合成未来重置预告"));
+            await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(freshReport));
+            assertNull(spoken.poll(120, TimeUnit.MILLISECONDS), "One manual check must not also trigger an automatic voice");
+            fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
+            String cachedReport = spoken.poll(3, TimeUnit.SECONDS); assertNotNull(cachedReport);
+            assertTrue(cachedReport.contains("刚查过")); assertTrue(cachedReport.contains("合成未来重置预告")); assertEquals(4, calls.get());
+            await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(cachedReport));
+            fx(() -> { assertTrue(root(workbench).lookup("#reset-watch-source").isVisible()); capture(root(workbench), "manual-report"); return null; });
             fx(() -> { assertTrue(text(settings().getScene().getRoot()).contains("每 12 小时"));
                 assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("预告重置时间："));
                 var page = settings().getScene().getRoot(); page.applyCss(); page.layout();
@@ -121,9 +133,13 @@ class ResetWatchWindowTest {
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
             await(() -> calls.get() == 5 && !watch.status().busy());
             assertFalse(watch.status().enabled());
+            String pausedReport = spoken.poll(3, TimeUnit.SECONDS); assertNotNull(pausedReport);
+            assertTrue(pausedReport.contains("暂时没发现新消息")); assertTrue(pausedReport.contains("合成未来重置预告"));
+            await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(pausedReport));
+            assertNull(watch.status().nextCheck());
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
-            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
+            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
         } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); watch.close(); registry.close(); speech.close(); }
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }

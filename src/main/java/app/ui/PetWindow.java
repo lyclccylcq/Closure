@@ -609,19 +609,23 @@ public class PetWindow extends JFrame {
 
     private void initResetWatch() {
         if (resetWatch == null) resetWatch = app.resetwatch.ResetWatch.userDefault();
-        resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch);
+        resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch, report -> SwingUtilities.invokeLater(() -> {
+            if (!disposing) showResetWatchMessage(report.text(), report.notice() != null);
+        }));
         resetWatch.onNotice(notice -> SwingUtilities.invokeLater(() -> {
-            if (disposing || !resetWatch.enabled()) return;
-            String text = notice.kind().speech;
-            if (workbenchDocked && workbenchWindow != null) {
-                workbenchWindow.showResetNotice(text, javafx.util.Duration.seconds(18));
-            } else {
-                if (speechBubbleWindow == null) speechBubbleWindow = new PetSpeechBubbleWindow();
-                speechBubbleWindow.showResetNextTo(getBounds(), text, javafx.util.Duration.seconds(18));
-            }
-            speakBackgroundSpeechBubble(text);
+            if (!disposing && resetWatch.enabled()) showResetWatchMessage(notice.kind().speech, true);
         }));
         resetWatch.start();
+    }
+
+    private void showResetWatchMessage(String text, boolean linkedSource) {
+        if (!linkedSource) showSpeechBubble(text, javafx.util.Duration.seconds(18));
+        else if (workbenchDocked && workbenchWindow != null) workbenchWindow.showResetNotice(text, javafx.util.Duration.seconds(18));
+        else {
+            if (speechBubbleWindow == null) speechBubbleWindow = new PetSpeechBubbleWindow();
+            speechBubbleWindow.showResetNextTo(getBounds(), text, javafx.util.Duration.seconds(18));
+        }
+        speakBackgroundSpeechBubble(text);
     }
 
     private void openResetWatchSettings() {
