@@ -38,6 +38,7 @@ NATIVE = {
 GROUPS = {
     "reset-watch": (["app/resetwatch/*Test.java"], [], ["ResetWatchWindowTest"]),
     "reset-watch-window": ([], [], ["ResetWatchWindowTest"]),
+    "reset-watch-fixture": ([], [], []),
     "greeting-window": ([], [], ["StartupGreetingWindowTest"]),
     "settings-menu": ([], [], ["WorkbenchSettingsMenuTest"]),
     "memory-window": ([], [], ["MemoryWindowTest"]),
@@ -206,6 +207,8 @@ def groups_for(path, dependency_delta=None):
         raise ScopeError("Script needs an affected-test mapping: " + path)
     if Path(path).name == "ResetLinks.java":
         return {"reset-watch-window", "speech-bubble", "workbench-surface"}, []
+    if path.startswith("src/test/java/app/resetwatch/") and path.endswith("Test.java"):
+        return {"reset-watch-fixture"}, []
     if "/resetwatch/" in path:
         return {"reset-watch-window" if "/ui/" in path else "reset-watch"}, []
     if Path(path).name == "StartupGreetingWindowTest.java":
@@ -333,7 +336,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "greeting-window"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

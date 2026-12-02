@@ -23,6 +23,10 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(ui["native"], ["ResetWatchWindowTest"])
         self.assertEqual(ui["java"], [])
         self.assertTrue(ui["build"])
+        fixture = checks.select(["src/test/java/app/resetwatch/ResetWatchManualReportTest.java"])
+        self.assertEqual(fixture["java"], ["app.resetwatch.ResetWatchManualReportTest"])
+        self.assertEqual(fixture["native"], [])
+        self.assertTrue(fixture["build"])
 
     def test_reset_bridge_proof_rejects_mixed_or_unknown_owner_edits(self):
         original = (checks.ROOT / "src/main/java/app/ui/PetWindow.java").read_text()
