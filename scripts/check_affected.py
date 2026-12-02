@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "ResetWatchWindowTest": "nativeResetWatchTest",
     "WorkbenchSettingsMenuTest": "nativeSettingsMenuTest",
     "MemoryWindowTest": "nativeMemoryTest",
     "WorkbenchArtWindowTest": "nativeWorkbenchArtTest",
@@ -35,6 +36,8 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "reset-watch": (["app/resetwatch/*Test.java"], [], ["ResetWatchWindowTest"]),
+    "reset-watch-window": ([], [], ["ResetWatchWindowTest"]),
     "settings-menu": ([], [], ["WorkbenchSettingsMenuTest"]),
     "memory-window": ([], [], ["MemoryWindowTest"]),
     "memory-fixture": ([], [], []),
@@ -200,6 +203,12 @@ def groups_for(path, dependency_delta=None):
             if token in path:
                 return {group}, []
         raise ScopeError("Script needs an affected-test mapping: " + path)
+    if Path(path).name == "ResetLinks.java":
+        return {"reset-watch-window", "speech-bubble", "workbench-surface"}, []
+    if "/resetwatch/" in path:
+        return {"reset-watch-window" if "/ui/" in path else "reset-watch"}, []
+    if Path(path).name == "ResetWatchWindowTest.java":
+        return {"reset-watch-window"}, []
     if path == "src/main/resources/ui/settings-menu.css" or Path(path).name in {"WorkbenchSettingsMenu.java", "WorkbenchSettingsMenuTest.java"}:
         return {"settings-menu"}, []
     if path == "src/main/resources/ui/message-bubbles.css":
@@ -321,7 +330,7 @@ def select(paths, root=ROOT, dependency_delta=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

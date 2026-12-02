@@ -21,7 +21,8 @@ import java.awt.image.BufferedImage;
 final class WorkbenchPetDock extends VBox {
     private final ImageView image = new ImageView();
     private final Label bubble = new Label();
-    private final ScrollPane message = new ScrollPane(bubble);
+    private final ScrollPane message = new ScrollPane();
+    private final javafx.scene.control.Hyperlink source = app.resetwatch.ResetLinks.credit();
     private final PauseTransition hideBubble = new PauseTransition(Duration.seconds(12));
     private WritableImage pixels;
     private boolean busy;
@@ -43,11 +44,13 @@ final class WorkbenchPetDock extends VBox {
         bubble.setId("workbench-pet-bubble"); bubble.getStyleClass().add("workbench-pet-bubble");
         bubble.setWrapText(true); bubble.setMinWidth(0); bubble.setMaxWidth(Double.MAX_VALUE);
         bubble.setMinHeight(Region.USE_PREF_SIZE); bubble.setVisible(false);
+        source.setVisible(false); source.managedProperty().bind(source.visibleProperty());
+        message.setContent(bubble);
         message.setFitToWidth(true); message.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         message.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED); message.setPrefViewportHeight(90); message.setMaxHeight(120);
         message.getStyleClass().add("workbench-account-bubble-scroll"); message.setVisible(false); message.managedProperty().bind(message.visibleProperty());
         StackPane portrait = new StackPane(image); portrait.setMinSize(180,180); portrait.setMaxSize(180,180);
-        getChildren().addAll(message,portrait);
+        getChildren().addAll(message,source,portrait);
         hideBubble.setOnFinished(event -> hideBubble());
     }
     void showFrame(BufferedImage frame) { pixels = SwingFXUtils.toFXImage(frame, pixels); image.setImage(pixels); }
@@ -57,9 +60,11 @@ final class WorkbenchPetDock extends VBox {
         image.setAccessibleText(value ? "正在查询消耗与余额" : "查询并汇报今日消耗与估算余额");
     }
     void showBubble(String text, Duration duration) {
+        source.setVisible(false);
         bubble.setText(text); bubble.setVisible(true); message.setVisible(true); message.setVvalue(0);
         hideBubble.stop(); hideBubble.setDuration(duration == null ? Duration.seconds(12) : duration); hideBubble.playFromStart();
     }
-    void hideBubble() { hideBubble.stop(); bubble.setVisible(false); message.setVisible(false); }
+    void showResetNotice(String text, Duration duration) { showBubble(text, duration); source.setVisible(true); }
+    void hideBubble() { source.setVisible(false); hideBubble.stop(); bubble.setVisible(false); message.setVisible(false); }
     void close() { hideBubble(); image.setImage(null); pixels = null; }
 }

@@ -41,6 +41,7 @@ public final class WorkbenchWindow extends JFrame {
     private final AtomicBoolean petFrameQueued = new AtomicBoolean();
     private Runnable petInteraction = () -> { };
     private Runnable settingsAction = () -> { };
+    private Runnable resetWatchAction = () -> { };
     private record PetFrame(long epoch, BufferedImage image) { }
 
     public WorkbenchWindow() {
@@ -125,6 +126,9 @@ public final class WorkbenchWindow extends JFrame {
                     view.setSettingsAction(() -> SwingUtilities.invokeLater(() -> {
                         if (!disposed && windowVisible) settingsAction.run();
                     }));
+                    view.setResetWatchAction(() -> SwingUtilities.invokeLater(() -> {
+                        if (!disposed && windowVisible) resetWatchAction.run();
+                    }));
                     view.setVisible(windowVisible);
                     panel.setScene(new Scene(view));
                     publishPetFrame();
@@ -181,6 +185,14 @@ public final class WorkbenchWindow extends JFrame {
     }
 
     public void setPetActions(Runnable interact) { petInteraction = java.util.Objects.requireNonNull(interact); }
+
+    public void setResetWatchAction(Runnable action) { resetWatchAction = java.util.Objects.requireNonNull(action); }
+
+    public void showResetNotice(String text, javafx.util.Duration duration) {
+        if (!disposed) Platform.runLater(() -> {
+            if (view != null && windowVisible) view.showResetNotice(text, duration);
+        });
+    }
 
     public void setSettingsAction(Runnable action) { settingsAction = java.util.Objects.requireNonNull(action); }
 

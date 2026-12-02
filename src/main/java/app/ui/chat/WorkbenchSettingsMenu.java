@@ -20,7 +20,7 @@ final class WorkbenchSettingsMenu {
     private final String stylesheet = Objects.requireNonNull(
             getClass().getResource("/ui/settings-menu.css")).toExternalForm();
 
-    WorkbenchSettingsMenu(Runnable openAccounts, Runnable openMemory) {
+    WorkbenchSettingsMenu(Runnable openAccounts, Runnable openMemory, Runnable openResetWatch) {
         UiFonts.javaFxFamily();
         menu.setId("workbench-settings-menu");
         menu.getStyleClass().add("workbench-settings-menu");
@@ -34,7 +34,9 @@ final class WorkbenchSettingsMenu {
                                 + "M9.2 9.2 L17 17 M13 13 L15 11 M15.5 15.5 L17.5 13.5", openAccounts),
                 item("workbench-memory-menu", "会话与记忆",
                         "M10 4.5 C7 2.5 4 2.5 2 3.5 V16.5 C5 15.5 7.5 16 10 18 "
-                                + "M10 4.5 C13 2.5 16 2.5 18 3.5 V16.5 C15 15.5 12.5 16 10 18 V4.5", openMemory));
+                                + "M10 4.5 C13 2.5 16 2.5 18 3.5 V16.5 C15 15.5 12.5 16 10 18 V4.5", openMemory),
+                item("workbench-reset-watch-menu", "额度重置提醒",
+                        "M5 8 C5 1 15 1 15 8 V13 L17 15 H3 L5 13 Z M8 18 H12", openResetWatch));
         // Style the skin before the first size calculation, independently of owner CSS.
         var skin = new ContextMenuSkin(menu);
         menu.setSkin(skin);

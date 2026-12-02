@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0059",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Monitor Tibo Codex reset announcements",
+  "objective": "Closure monitors public @thsottiaux Codex reset announcements while running and delivers deduplicated character-consistent text/voice notices, with persistent controls and original-post links.",
+  "architecture": [
+    "User requested this feature and confirmed @thsottiaux on 2026-12-02. Codex implements directly in an isolated checkout without Claude/subagents; preserve private settings/conversations and current art/launch behavior.",
+    "Use the free documented GET https://codex-reset.com/api/feed?locale=zh relay, not paid X API calls or account login. Identify Closure and repository in User-Agent, provide linked attribution on every displayed relay-data surface and link validated @thsottiaux X posts. Read only stable documented fields; no direct X or personal quota claims. Primary contract https://codex-reset.com/developers and /openapi.json verified with a free read-only connection.",
+    "Classify ordinary reset only from group=reset and announcement_state=announced; explicit preview=true remains a preview, and known banked lifecycle states stay separate. Unknown/ambiguous rows and unrelated authors never trigger alerts. Source freshness, malformed fields/URLs and future times are validated; fetched_at reflects ingestion freshness, not how recently Tibo posted. External text is plain display data and never an AI instruction. Fixed persona-consistent spoken lines avoid reciting arbitrary post text.",
+    "A single daemon worker handles HTTP, scheduling and atomic private local state. Default enabled, five-minute interval while Closure runs, no more than one request/minute including manual refresh, bounded timeouts/body and retry/backoff/Retry-After. First successful enable establishes a silent baseline; persistent event-phase IDs prevent repeat notices across restarts; only fresh unseen notices may alert, coalesced to the latest. State-write errors do not falsely acknowledge or broadcast. Disable/disposal suppress late callbacks.",
+    "Settings menu adds 额度重置提醒 in desktop and workbench; its small window provides enabled control, manual check, status/last-check/recent notice and original/source links. All storage/network work is asynchronous; keep normal cursor. Do not replace the workbench pet account-query click. Account/memory forms and existing model menus retain behavior.",
+    "Reuse current desktop/workbench bubbles and background speech controller. Relay-data notices have a linked source credit, which is cleared for ordinary messages. On hide/dispose close settings subscriptions/windows and stop service at application shutdown; offline startup/native fixtures never start real monitoring.",
+    "Exact affected mappings cover reset service/parser/state/window, bubble attribution and menu integration. Validate synthetic HTTP, stale/rate-limit/malformed responses, classification, silent initial baseline, restart/phase dedupe, disable/close races, storage failures and native desktop/workbench notice/settings behavior. Only affected tests; CI/fresh-ready merge/main and original installed entry delivery remain gates."
+  ],
+  "non_goals": [
+    "No paid X API, OAuth/cookies, posting/following/messaging on X, background monitoring after Closure exits, reading personal Codex usage, redeeming resets, prediction promises, or real AI/TTS/key/account calls in tests. No general social-media dashboard or memory/persona rewrite."
+  ],
+  "allowed_paths": [
+    "src/main/java/app/resetwatch/*.java",
+    "src/test/java/app/resetwatch/*.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
+    "src/main/java/app/ui/chat/WorkbenchPetDock.java",
+    "src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "A free keyless read-only relay watches only confirmed @thsottiaux reset-related events, distinguishes preview/reset/banked states and rejects stale/invalid/other-author data.",
+      "verification": "Bounded synthetic local HTTP and parser contract tests; documented source/credit and one real public endpoint contract probe; no paid/private calls."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Background checks persist enable state and phase dedupe, silently baseline initial history, respect intervals/backoff and prevent duplicate/stale/disabled/disposed callbacks or notification before successful state save.",
+      "verification": "Fixed-clock fake sources, process/reopen state, HTTP timeout/rate limits, write failures, concurrent disable/close and explicit no-global-tests scope."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "New settings and manual check work from desktop/workbench; notices show text and source links on the active pet, follow existing speech policy and preserve account-query click and pet-only startup.",
+      "verification": "Synthetic native integrated pet/workbench/settings fixture and related existing menus/bubble/window checks with actual screenshots; scoped CI/build and installed entry smoke."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Public third-party relay availability/latency is best effort; never claim direct X or personal quota observation. Attributions link the independent source.",
+    "Fixed classification deliberately skips ambiguous hints and undocumented fields. Monitoring only runs while Closure runs; no catch-up speech for old initial history."
+  ],
+  "rollback": "Revert merge and restore prior installed launcher; retain private monitoring state, credentials and conversation data.",
+  "review_budget": {
+    "max_diff_bytes": 220000
+  }
+}

@@ -113,6 +113,14 @@ macOS 将 Admin key 保存到**系统钥匙串**，退出后保留，后续查�
 
 [DeepSeek 余额](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/) · [New API 令牌额度](https://doc.newapi.pro/en/api/token-usage/) · [New API 兼容接口](https://github.com/QuantumNous/new-api/blob/main/controller/billing.go) · [SiliconFlow 账户信息](https://github.com/siliconflow/siliconcloud/blob/main/openapi.yaml)
 
+### Tibo 额度重置提醒
+
+可露运行时会关注 **[@thsottiaux](https://x.com/thsottiaux)** 的 Codex 重置公告，每 5 分钟检查一次。默认开启；桌宠右键或工作台左下角「设置／管理 → 额度重置提醒」可以暂停、手动检查，并查看最近消息和原帖。检查在后台进行，失败会延后重试；退出可露后不继续监控。
+
+新消息通过当前模式的可露文字气泡提醒，语音遵循已有朗读设置。首次启用只建立基线，不补播历史；开关、最近记录和事件去重保存在 `~/.closure/reset-watch.properties`，重启后保留。手动刷新同样遵守至少一分钟及限流等待，不会重复播报。
+
+数据来自免费、无需密钥的独立监测站 **[codex-reset.com](https://codex-reset.com/)** 的[公开接口](https://codex-reset.com/developers)，保留可点击来源和 Tibo 原帖。它是公开公告的转述，不直接读取 X 或你的个人 Codex 配额，也不复用 OpenAI Admin key。已公告的重置、明确预告、可储存的重置次数分别处理；不把预告、概率或源站观察的账户当成你已到账。消息源过期、断网或数据不完整时不推断新重置。
+
 ## AI 对话与记忆
 
 复制公开配置模板，编辑新文件填写自己的端点、密钥和模型名：
