@@ -122,7 +122,13 @@ class ResetWatchWindowTest {
             await(() -> calls.get() == 4 && !((Button) settings().getScene().lookup("#reset-watch-check")).isDisabled());
             fx(() -> { assertTrue(text(settings().getScene().getRoot()).contains("每 12 小时"));
                 assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("预告重置时间："));
-                capture(settings().getScene().getRoot(), "reset-settings"); ((CheckBox) settings().getScene().lookup("#reset-watch-enabled")).fire(); return null; });
+                var page = settings().getScene().getRoot(); page.applyCss(); page.layout();
+                for (String id : new String[]{"reset-watch-explanation", "reset-watch-latest"}) {
+                    var label = (Label) page.lookup("#" + id);
+                    assertTrue(label.getHeight() + 1 >= label.prefHeight(label.getWidth()), "Setting text must fit: " + id);
+                    assertFalse(((javafx.scene.text.Text) label.lookup(".text")).getText().contains("…"), "Setting text must be fully rendered");
+                }
+                capture(page, "reset-settings"); ((CheckBox) settings().getScene().lookup("#reset-watch-enabled")).fire(); return null; });
             await(() -> !watch.status().enabled());
             clock.advance();
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
