@@ -72,12 +72,21 @@ class ResetWatchWindowTest {
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS), "The workbench notice must reach the speech bridge");
             try {
-                await(() -> root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech));
+                await(() -> { root(workbench).applyCss(); root(workbench).layout();
+                    return root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech); });
             } catch (AssertionError failure) {
                 System.out.println("RESET_FIXTURE_STATUS " + watch.status() + " calls=" + calls.get());
                 edt(() -> { var field = PetWindow.class.getDeclaredField("workbenchDocked"); field.setAccessible(true);
                     System.out.println("RESET_FIXTURE_DOCK " + field.get(pet) + " visible=" + workbench.isVisible()); return null; });
-                fx(() -> { System.out.println("RESET_FIXTURE_TEXT " + text(root(workbench))); capture(root(workbench), "failed-notice"); return null; });
+                fx(() -> { System.out.println("RESET_FIXTURE_TEXT " + text(root(workbench)));
+                    var dock = root(workbench).lookup("#workbench-pet-dock");
+                    for (String name : new String[]{"bubble", "source", "message"}) {
+                        var field = WorkbenchPetDock.class.getDeclaredField(name); field.setAccessible(true);
+                        var node = (javafx.scene.Node) field.get(dock);
+                        System.out.println("RESET_FIXTURE_NODE " + name + " visible=" + node.isVisible() + " managed=" + node.isManaged() + " bounds=" + node.getBoundsInParent()
+                                + (node instanceof Label label ? " text=" + label.getText() : ""));
+                    }
+                    capture(root(workbench), "failed-notice"); return null; });
                 throw failure;
             }
             fx(() -> {
