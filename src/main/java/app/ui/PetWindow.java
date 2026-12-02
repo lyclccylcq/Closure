@@ -180,6 +180,8 @@ public class PetWindow extends JFrame {
     private PetSpeechBubbleWindow speechBubbleWindow;
     private final Supplier<BalanceService> accountConnections;
     private PetAccountMenus accountMenus;
+    private app.resetwatch.ResetWatch resetWatch;
+    private app.ui.resetwatch.ResetWatchWindow resetWatchWindow;
     private CompletableFuture<app.billing.BalanceReport> workbenchAccountRequest;
 
     /**
@@ -268,24 +270,30 @@ public class PetWindow extends JFrame {
      * 构造方法：创建桌宠窗口。
      */
     public PetWindow() {
-        this(false, null, null);
+        this(false, null, null, null);
     }
 
     /** Creates the real window/model without starting services, audio or user reminders. */
     public static PetWindow startupSmokeWindow() {
-        return new PetWindow(true, null, null);
+        return new PetWindow(true, null, null, null);
     }
 
     public static PetWindow startupSmokeWindow(Supplier<WorkbenchWindow> workbenches) {
-        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches), null);
+        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches), null, null);
     }
 
     /** Offline menu fixture: the supplied connection is synthetic and never resolved from user settings. */
     public static PetWindow startupSmokeWindow(Supplier<WorkbenchWindow> workbenches, BalanceService accounts) {
-        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches), java.util.Objects.requireNonNull(accounts));
+        return new PetWindow(true, java.util.Objects.requireNonNull(workbenches), java.util.Objects.requireNonNull(accounts), null);
     }
 
-    private PetWindow(boolean startupSmoke, Supplier<WorkbenchWindow> workbenches, BalanceService accounts) {
+    /** Offline fixture with synthetic monitoring, using the production menu and notice bridge. */
+    public static PetWindow startupSmokeWindow(Supplier<WorkbenchWindow> workbenches, BalanceService accounts, app.resetwatch.ResetWatch watch) {
+        return new PetWindow(true, workbenches, accounts, java.util.Objects.requireNonNull(watch));
+    }
+
+    private PetWindow(boolean startupSmoke, Supplier<WorkbenchWindow> workbenches, BalanceService accounts, app.resetwatch.ResetWatch watch) {
+        resetWatch = watch;
         accountConnections = accounts != null ? () -> accounts : startupSmoke
                 ? () -> () -> CompletableFuture.failedFuture(new BalanceException("离线预览不查询账户。"))
                 : BalanceService::fromEnvironment;
@@ -301,6 +309,7 @@ public class PetWindow extends JFrame {
         if (startupSmoke) {
             openPetModel();
             if (workbenches != null) initPopupMenu();
+            if (resetWatch != null) initResetWatch();
             return;
         }
 
@@ -337,6 +346,7 @@ public class PetWindow extends JFrame {
         startWorkBreakReminder();
         startEventReminder();
         startIdleChatterTimer();
+        initResetWatch();
     }
 
     /**
@@ -595,6 +605,28 @@ public class PetWindow extends JFrame {
 
     private void speakBackgroundSpeechBubble(String text) {
         if (speechController != null) speechController.speakBackgroundText(text);
+    }
+
+    private void initResetWatch() {
+        if (resetWatch == null) resetWatch = app.resetwatch.ResetWatch.userDefault();
+        resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch);
+        resetWatch.onNotice(notice -> SwingUtilities.invokeLater(() -> {
+            if (disposing || !resetWatch.enabled()) return;
+            String text = notice.kind().speech;
+            if (workbenchDocked && workbenchWindow != null) {
+                workbenchWindow.showResetNotice(text, javafx.util.Duration.seconds(18));
+            } else {
+                if (speechBubbleWindow == null) speechBubbleWindow = new PetSpeechBubbleWindow();
+                speechBubbleWindow.showResetNextTo(getBounds(), text, javafx.util.Duration.seconds(18));
+            }
+            speakBackgroundSpeechBubble(text);
+        }));
+        resetWatch.start();
+    }
+
+    private void openResetWatchSettings() {
+        if (disposing || resetWatchWindow == null) return;
+        resetWatchWindow.show(workbenchDocked && workbenchWindow != null ? workbenchWindow.getBounds() : getBounds());
     }
 
     private void initWorkBreakReminder() {
@@ -1143,6 +1175,8 @@ public class PetWindow extends JFrame {
         popupMenu.addSeparator();
         popupMenu.add(accountMenus.managementItem());
         popupMenu.add(accountMenus.queryMenu());
+        JMenuItem resetItem = new JMenuItem("额度重置提醒…"); resetItem.setName("pet-reset-watch"); resetItem.setFont(menuFont);
+        resetItem.addActionListener(event -> openResetWatchSettings()); popupMenu.add(resetItem);
         popupMenu.addSeparator();
 
         JMenu characterActions = new JMenu("动作");
@@ -1250,6 +1284,7 @@ public class PetWindow extends JFrame {
             if (!disposing && workbenchDocked && workbenchWindow == window && accountMenus != null)
                 accountMenus.openWorkbenchSettings(window, query -> queryWorkbenchAccount(window, query));
         });
+        window.setResetWatchAction(this::openResetWatchSettings);
         window.addComponentListener(new ComponentAdapter() {
             @Override public void componentShown(ComponentEvent event) {
                 if (workbenchWindow == window) dockPetInWorkbench();
@@ -1307,6 +1342,7 @@ public class PetWindow extends JFrame {
     }
 
     private void restoreDesktopPet() {
+        if (resetWatchWindow != null) resetWatchWindow.hide();
         if (accountMenus != null) accountMenus.closeWorkbenchSettings();
         if (accountMenus != null && workbenchAccountRequest != null) accountMenus.cancel(workbenchAccountRequest);
         workbenchAccountRequest = null;
@@ -1410,6 +1446,8 @@ public class PetWindow extends JFrame {
 
     private void exitApplication() {
         disposing = true;
+        if (resetWatchWindow != null) resetWatchWindow.dispose();
+        if (resetWatch != null) resetWatch.close();
         if (accountMenus != null) accountMenus.close();
         releaseWorkbenchFrames.run();
         closeRoaming();
@@ -1466,6 +1504,8 @@ public class PetWindow extends JFrame {
     @Override
     public void dispose() {
         disposing = true;
+        if (resetWatchWindow != null) resetWatchWindow.dispose();
+        if (resetWatch != null) resetWatch.close();
         if (accountMenus != null) accountMenus.close();
         releaseWorkbenchFrames.run();
         closeRoaming();

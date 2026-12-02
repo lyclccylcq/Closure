@@ -13,6 +13,17 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
+        scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
+        self.assertEqual(scope["java"], ["app.resetwatch.ResetFeedTest", "app.resetwatch.ResetWatchTest"])
+        self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
+        self.assertFalse(scope["startup"])
+        self.assertFalse(any(".billing." in name or ".voice." in name for name in scope["java"]))
+        ui = checks.select(["src/test/java/app/ui/chat/ResetWatchWindowTest.java"])
+        self.assertEqual(ui["native"], ["ResetWatchWindowTest"])
+        self.assertEqual(ui["java"], [])
+        self.assertTrue(ui["build"])
+
     def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
                                "src/main/resources/ui/settings-menu.css",

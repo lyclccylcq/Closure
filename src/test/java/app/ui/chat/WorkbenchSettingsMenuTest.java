@@ -56,7 +56,8 @@ class WorkbenchSettingsMenuTest {
                 await(() -> popup() != null);
                 ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
                 fx(() -> {
-                    assertEquals(2, menu.getItems().size());
+                    assertEquals(3, menu.getItems().size());
+                    assertEquals("workbench-reset-watch-menu", menu.getItems().get(2).getId());
                     assertEquals("API 账户管理", menu.getItems().get(0).getText());
                     assertEquals("会话与记忆", menu.getItems().get(1).getText());
                     assertEquals("workbench-memory-menu", menu.getItems().get(1).getId());
@@ -67,7 +68,7 @@ class WorkbenchSettingsMenuTest {
                     var bounds = panel.localToScreen(panel.getLayoutBounds());
                     System.out.println("SETTINGS_POPUP_BOUNDS panel=" + bounds + " windowWidth=" + menu.getWidth());
                     assertTrue(bounds.getWidth() >= 240 && bounds.getWidth() < 280);
-                    assertTrue(bounds.getHeight() >= 80 && bounds.getHeight() < 115);
+                    assertTrue(bounds.getHeight() >= 115 && bounds.getHeight() < 155);
                     var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
                     System.out.println("SETTINGS_POPUP_ANCHOR " + anchor);
                     assertTrue(bounds.getMaxY() <= anchor.getMinY() - 4);

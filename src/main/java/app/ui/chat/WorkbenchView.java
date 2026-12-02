@@ -44,6 +44,7 @@ final class WorkbenchView extends BorderPane {
     private double summaryWidth = 306;
     private WorkbenchPetDock petDock;
     private Runnable openSettings = () -> {};
+    private Runnable openResetWatch = () -> {};
 
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
                   ChatSpeechController speech) {
@@ -58,7 +59,7 @@ final class WorkbenchView extends BorderPane {
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
                   ChatSpeechController speech, CharacterActivityListener activity,app.memory.Conversations conversations) {
         this.conversations=conversations;
-        settingsMenu = new WorkbenchSettingsMenu(() -> openSettings.run(), this::openMemory);
+        settingsMenu = new WorkbenchSettingsMenu(() -> openSettings.run(), this::openMemory, () -> openResetWatch.run());
         this.services = services;
         this.speech = speech;
         this.activity = Objects.requireNonNull(activity);
@@ -241,6 +242,12 @@ final class WorkbenchView extends BorderPane {
     void openProject(Path directory) {
         showSummary.setSelected(true);
         project.openProject(directory);
+    }
+
+    void setResetWatchAction(Runnable action) { openResetWatch = Objects.requireNonNull(action); }
+
+    void showResetNotice(String text, javafx.util.Duration duration) {
+        if (petDock != null) petDock.showResetNotice(text, duration);
     }
 
     void setSettingsAction(Runnable action) { openSettings = Objects.requireNonNull(action); }

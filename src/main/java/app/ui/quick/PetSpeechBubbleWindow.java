@@ -40,6 +40,7 @@ public class PetSpeechBubbleWindow {
 
     private Stage stage;
     private Label speechLabel;
+    private javafx.scene.control.Hyperlink source;
     private ScrollPane speechScroll;
     private StackPane content;
     private Timeline streamTimeline;
@@ -55,6 +56,14 @@ public class PetSpeechBubbleWindow {
     }
 
     public void showNextTo(Rectangle petBounds, String speechText, Duration autoHideDelay) {
+        showNextTo(petBounds, speechText, autoHideDelay, false);
+    }
+
+    public void showResetNextTo(Rectangle petBounds, String speechText, Duration autoHideDelay) {
+        showNextTo(petBounds, speechText, autoHideDelay, true);
+    }
+
+    private void showNextTo(Rectangle petBounds, String speechText, Duration autoHideDelay, boolean credited) {
         Rectangle bounds = new Rectangle(petBounds);
         String normalizedSpeech = normalizeSpeech(speechText);
         Duration normalizedAutoHideDelay = normalizeAutoHideDelay(autoHideDelay);
@@ -62,6 +71,7 @@ public class PetSpeechBubbleWindow {
         runOnFxThread(() -> {
             ensureStage();
             stopCurrentPresentation();
+            source.setVisible(credited);
             resizeForSpeech(bounds, normalizedSpeech);
             moveStageNextTo(bounds);
             stage.show();
@@ -175,7 +185,11 @@ public class PetSpeechBubbleWindow {
                 -fx-padding: 0;
                 """);
 
-        StackPane root = new StackPane(speechScroll);
+        source = app.resetwatch.ResetLinks.credit();
+        source.setVisible(false); source.managedProperty().bind(source.visibleProperty());
+        var body = new javafx.scene.layout.VBox(5, speechScroll, source);
+        javafx.scene.layout.VBox.setVgrow(speechScroll, javafx.scene.layout.Priority.ALWAYS);
+        StackPane root = new StackPane(body);
         root.setPadding(new Insets(13, 16, 13, 16));
         root.setStyle(UiFonts.fxStyle("""
                 -fx-background-color: rgba(8, 12, 18, 0.88);
@@ -197,7 +211,8 @@ public class PetSpeechBubbleWindow {
                 - scrollInsets.getLeft() - scrollInsets.getRight();
         double height = Math.ceil(speechLabel.prefHeight(textWidth)
                 + padding.getTop() + padding.getBottom()
-                + scrollInsets.getTop() + scrollInsets.getBottom());
+                + scrollInsets.getTop() + scrollInsets.getBottom()
+                + (source.isVisible() ? source.prefHeight(-1) + 5 : 0));
         Screen screen = screenFor(petBounds);
         double limit = screen == null ? MAX_WINDOW_HEIGHT
                 : Math.min(MAX_WINDOW_HEIGHT, screen.getVisualBounds().getHeight() - 2 * DIALOG_EDGE_GAP);
