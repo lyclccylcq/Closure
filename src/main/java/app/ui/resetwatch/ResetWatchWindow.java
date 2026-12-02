@@ -48,15 +48,15 @@ public final class ResetWatchWindow {
         });
     }
     private void create() {
-        stage = new Stage(); stage.setTitle("额度重置提醒"); stage.setAlwaysOnTop(true); stage.setWidth(510); stage.setHeight(440); stage.setMinWidth(440); stage.setMinHeight(400);
+        stage = new Stage(); stage.setTitle("额度重置提醒"); stage.setAlwaysOnTop(true); stage.setWidth(510); stage.setHeight(500); stage.setMinWidth(440); stage.setMinHeight(470);
         Label title = new Label("关注 Tibo · @thsottiaux"); title.setStyle("-fx-font-size: 17px; -fx-font-weight: bold;");
         enabled = new CheckBox("启用额度重置提醒"); enabled.setId("reset-watch-enabled");
         enabled.setOnAction(event -> { if (!updating) operation(watch.setEnabled(enabled.isSelected())); });
-        Label explanation = new Label("可露运行时每 5 分钟检查一次。首次连接不补播旧消息；公开公告不代表你的个人账户已经到账。"); explanation.setWrapText(true);
+        Label explanation = new Label("上线检查一次，之后每 12 小时检查。没有新消息就不提醒；未到期的预告可在下次上线时再次提醒。公开公告不代表个人账户已经到账。"); explanation.setWrapText(true); explanation.setId("reset-watch-explanation");
         status = new Label(); status.setId("reset-watch-status"); status.setWrapText(true);
         checked = new Label(); checked.setId("reset-watch-checked");
         latest = new Label("尚未取得消息"); latest.setId("reset-watch-latest"); latest.setWrapText(true);
-        excerpt = new TextArea(); excerpt.setId("reset-watch-excerpt"); excerpt.setEditable(false); excerpt.setWrapText(true); excerpt.setPrefRowCount(3);
+        excerpt = new TextArea(); excerpt.setId("reset-watch-excerpt"); excerpt.setEditable(false); excerpt.setWrapText(true); excerpt.setPrefRowCount(3); excerpt.setMinHeight(40);
         excerpt.setStyle("-fx-control-inner-background: #242230; -fx-text-fill: #ede8f6; -fx-background-insets: 0;");
         post = new Hyperlink(); post.setId("reset-watch-post"); post.setStyle("-fx-text-fill: #c7b5ee; -fx-font-size: 11px;"); post.setWrapText(true);
         post.setOnAction(event -> { var notice = watch.status().latest(); if (notice != null) ResetLinks.open(notice.url()); });
@@ -71,6 +71,9 @@ public final class ResetWatchWindow {
         // Inline text colors avoid loading any remote content or changing other scenes.
         for (var label : new Label[]{title, explanation, status, checked, latest}) label.setStyle(label.getStyle() + "-fx-text-fill: #eeeaf4;");
         enabled.setStyle("-fx-text-fill: #eeeaf4;"); stage.setScene(scene);
+        for (var label : new Label[]{explanation, status, latest}) {
+            label.setMinHeight(Region.USE_PREF_SIZE); label.setMaxWidth(Double.MAX_VALUE);
+        }
         stage.setOnHidden(event -> { revision++; unsubscribe.run(); unsubscribe = () -> {}; });
     }
     private void operation(CompletableFuture<ResetWatch.Status> future) {
@@ -87,7 +90,8 @@ public final class ResetWatchWindow {
         check.setText(value.busy() ? "检查中…" : "检查一次"); status.setText(value.message());
         checked.setText(value.checkedAt() == null ? "尚未成功检查" : "上次成功检查：" + time(value.checkedAt()));
         var notice = value.latest();
-        latest.setText(notice == null ? "尚未取得消息" : notice.kind().label + " · " + time(notice.at()));
+        latest.setText(notice == null ? "尚未取得消息" : notice.kind().label + " · " + time(notice.at())
+                + (notice.resetAt() == null ? "" : "\n预告重置时间：" + time(notice.resetAt())));
         excerpt.setText(notice == null ? "" : notice.summary());
         post.setText(notice == null ? "" : notice.url().toString()); post.setDisable(notice == null);
     }

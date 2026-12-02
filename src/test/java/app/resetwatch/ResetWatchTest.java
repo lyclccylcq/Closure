@@ -27,11 +27,11 @@ class ResetWatchTest {
         while (System.nanoTime() < end && !condition.getAsBoolean()) Thread.sleep(10);
         assertTrue(condition.getAsBoolean());
     }
-    @Test void silentBaselineDurableReceiptsAndFreshOfflineCatchUp() throws Exception {
+    @Test void startupNoticeDurableReceiptsAndFreshOfflineCatchUp() throws Exception {
         var clock = new Time(); var data = new AtomicReference<>(List.of(notice("10001", Kind.RESET, clock.instant())));
         var received = new LinkedBlockingQueue<Notice>(); Path file = temp.resolve("data/watch.properties");
         try (var watch = new ResetWatch(file, () -> new Snapshot(clock.instant(), data.get()), clock)) {
-            watch.onNotice(received::add); watch.start(); await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertTrue(received.isEmpty());
+            watch.onNotice(received::add); watch.start(); await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertEquals("10001", received.poll(2, TimeUnit.SECONDS).id()); assertTrue(received.isEmpty());
             clock.advance(61); data.set(List.of(data.get().getFirst(), notice("10002", Kind.RESET, clock.instant()))); watch.checkNow().get();
             assertEquals("10002", received.take().id()); assertTrue(received.isEmpty());
             clock.advance(61); watch.checkNow().get(); assertTrue(received.isEmpty());
@@ -46,7 +46,7 @@ class ResetWatchTest {
         var clock = new Time(); var current = new AtomicReference<>(notice("10001", Kind.PREVIEW, clock.instant()));
         var messages = new LinkedBlockingQueue<Notice>(); Path file = temp.resolve("watch.properties");
         try (var watch = new ResetWatch(file, () -> new Snapshot(clock.instant(), List.of(current.get())), clock)) {
-            watch.onNotice(messages::add); watch.start(); await(() -> watch.status().checkedAt() != null);
+            watch.onNotice(messages::add); watch.start(); await(() -> watch.status().checkedAt() != null); assertEquals(Kind.PREVIEW, messages.poll(2, TimeUnit.SECONDS).kind());
             clock.advance(61); current.set(notice("10001", Kind.RESET, clock.instant())); watch.checkNow().get(); assertEquals(Kind.RESET, messages.take().kind());
             watch.setEnabled(false).get(); assertFalse(watch.enabled());
             clock.advance(61); current.set(notice("10002", Kind.RESET, clock.instant())); watch.setEnabled(true).get();
@@ -62,7 +62,7 @@ class ResetWatchTest {
         var clock = new Time(); var current = new AtomicReference<>(notice("10001", Kind.RESET, clock.instant()));
         var stale = new AtomicBoolean(); var messages = new LinkedBlockingQueue<Notice>(); Path file = temp.resolve("watch.properties");
         try (var watch = new ResetWatch(file, () -> new Snapshot(stale.get() ? clock.instant().minusSeconds(3600) : clock.instant(), List.of(current.get())), clock)) {
-            watch.onNotice(messages::add); watch.start(); await(() -> watch.status().checkedAt() != null);
+            watch.onNotice(messages::add); watch.start(); await(() -> watch.status().checkedAt() != null); assertEquals("10001", messages.poll(2, TimeUnit.SECONDS).id());
             Instant before = watch.status().checkedAt(); clock.advance(61); current.set(notice("10002", Kind.RESET, clock.instant())); stale.set(true); watch.checkNow().get();
             assertEquals(before, watch.status().checkedAt()); assertTrue(messages.isEmpty());
             stale.set(false); clock.advance(601); Files.delete(file); Files.createDirectory(file); watch.checkNow().get();
@@ -89,7 +89,7 @@ class ResetWatchTest {
             return new Snapshot(clock.instant(), List.of(notice(block.get() ? "10002" : "10001", Kind.RESET, clock.instant())));
         }, clock);
         try {
-            watch.onNotice(value -> messages.incrementAndGet()); watch.start(); await(() -> watch.status().checkedAt() != null);
+            watch.onNotice(value -> messages.incrementAndGet()); watch.start(); await(() -> watch.status().checkedAt() != null); await(() -> messages.get() == 1); messages.set(0);
             clock.advance(61); block.set(true); var query = watch.checkNow(); assertTrue(entered.await(2, TimeUnit.SECONDS));
             var disable = watch.setEnabled(false); assertFalse(watch.enabled()); release.countDown(); query.get(); disable.get(); assertEquals(0, messages.get());
             watch.close(); assertThrows(CancellationException.class, () -> watch.checkNow().join()); assertFalse(watch.enabled());
