@@ -70,7 +70,16 @@ class ResetWatchWindowTest {
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
             await(() -> root(workbench).lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null);
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
-            await(() -> root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech));
+            assertNotNull(spoken.poll(3, TimeUnit.SECONDS), "The workbench notice must reach the speech bridge");
+            try {
+                await(() -> root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetFeed.Kind.RESET.speech));
+            } catch (AssertionError failure) {
+                System.out.println("RESET_FIXTURE_STATUS " + watch.status() + " calls=" + calls.get());
+                edt(() -> { var field = PetWindow.class.getDeclaredField("workbenchDocked"); field.setAccessible(true);
+                    System.out.println("RESET_FIXTURE_DOCK " + field.get(pet) + " visible=" + workbench.isVisible()); return null; });
+                fx(() -> { System.out.println("RESET_FIXTURE_TEXT " + text(root(workbench))); capture(root(workbench), "failed-notice"); return null; });
+                throw failure;
+            }
             fx(() -> {
                 root(workbench).applyCss(); root(workbench).layout();
                 var credit = root(workbench).lookup("#reset-watch-source");
