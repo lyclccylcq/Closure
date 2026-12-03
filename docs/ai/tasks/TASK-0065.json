@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0065",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Bundle current character art and fixed speech for automatic first launch",
+  "objective": "A fresh clone/build includes the current model, theme, mascot and six existing fixed voice clips; first startup prepares them automatically without an installation Markdown guide, FFmpeg or real TTS generation.",
+  "architecture": [
+    "The user explicitly confirmed on 2026-12-03 that public redistribution authorization has been obtained and requested bundling current art/voice in the repository. Preserve original notices and provenance; do not infer MIT artwork rights or claim independent legal verification. No secrets, personal speech, chat, configs, model weights or obsolete imports.",
+    "Package only the active twelve-clip model manifest/57 atlases/notices/provenance, seven theme icons/manifest/notice, current welcome idle art, and six existing fixed WAV files matching public phrase request identities. Keep other tracked resources intact. Public per-file manifests record SHA-256 and size without local paths or timestamps.",
+    "Classloader-based art resolver works inside JARs and normal classes. On first use verify and atomically extract a version/content-addressed cache off the EDT through Main preparation. Bound paths/count/sizes, reject traversal/symlink escape and corrupt input, preserve explicit user overrides and existing user installations. Reuse verified cache metadata on later launches without hashing 140 MB each time.",
+    "Default pet/theme/welcome loaders use bundled resources automatically. Adapt desktop cache fingerprints for large immutable bundled payloads using size/mtime plus fully hashed index metadata, while normal code/resources retain content hashing and model pages retain runtime hash validation. No slower repeated full-pack hashing.",
+    "Bundled fixed speech is available without generating TTS or shipping credentials. Use exact default public identity mapping for configured Fish; support finite fixed phrases when no dynamic backend is configured, with the existing mute/stop/cancel/lifecycle behavior. Arbitrary chat/weather/account text continues to require the chosen API/backend and never becomes a bundled personal cache.",
+    "Use independent Codex agents for allowlisted art packaging and voice integration; root owns the resolver, loader integration, selector, overall review and delivery. No Claude. Validate actual bundled media mechanically against canonical local source hashes/PCM headers and representative rendered art; do not dump binary data into model context.",
+    "Large binary review packet is permitted up to 250 MB for these explicitly authorized assets; audit complete binary Git objects against signed-off source manifest and hashes, read all textual code/metadata diffs and view real images. Keep individual tracked files below GitHub limits; do not add Git LFS installation requirements.",
+    "Only related asset/sprite/theme/mascot/fixed-speech/controller/launcher tests and selected native startup/art/model fixtures run. New asset paths get explicit mapping. Verify isolated home and JAR/classpath startup, first extraction/cache reuse, resource completeness and no network/cloud generation; exact CI, merge, main CI and original-entry delivery remain gates."
+  ],
+  "non_goals": [
+    "No new AI calls, voice generation, user credential bundling, old model restoration, UI sound restoration or dynamic offline TTS model download."
+  ],
+  "allowed_paths": [
+    "src/main/resources/bundled/art/*",
+    "src/main/resources/bundled/voice/*",
+    "src/main/java/app/assets/BundledAssets.java",
+    "src/main/java/app/character/animation/sprite/SpriteModel.java",
+    "src/main/java/app/ui/chat/WorkbenchAssets.java",
+    "src/main/java/app/ui/chat/WorkbenchMascot.java",
+    "src/main/java/app/service/ChatSpeechController.java",
+    "src/main/java/app/voice/FishAudioClient.java",
+    "src/main/java/app/voice/Bundled*.java",
+    "src/test/java/app/assets/BundledAssetsTest.java",
+    "src/test/java/app/voice/Bundled*Test.java",
+    "src/test/java/app/voice/FishAudioClientTest.java",
+    "src/test/java/app/service/ChatSpeechControllerTest.java",
+    "src/test/java/app/ui/chat/BundledResourcesWindowTest.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "scripts/launch_desktop.py",
+    "scripts/tests/test_launch_desktop.py",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "README.md",
+    "docs/character/new-model.md",
+    "docs/art/README.md",
+    "docs/art/bundled-resources.md",
+    "deploy/tts/FISH.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "All current art is present and automatically usable in a clean home/JAR without downloading/converting assets or altering user overrides.",
+      "verification": "Public active-pack hash manifest, extractor safety/cache tests, real 12-clip model/theme assertions and isolated-home/JAR native startup."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Six existing public fixed clips ship with provenance, need no network/key to play, and preserve mute/cancel/lifecycle; dynamic speech still requires its selected backend.",
+      "verification": "Exact public request-key matching, WAV/header/hash checks, fake-player/controller/no-network tests and unchanged provider-identity isolation."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Fresh users follow launch/configuration instructions without manual asset installation; startup remains cached and repository includes no secrets/personal audio.",
+      "verification": "README/provenance review, narrow exact affected plan, archive and JAR asset completeness, cached launch timing, main CI and original installed entry/override preservation."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Artwork/voice ownership remains with the respective owners; maintainer-confirmed redistribution does not extend a blanket MIT grant.",
+    "The repository gains roughly 140 MB of media; initial extraction/build costs occur once. Dynamic AI/TTS still needs user-specific credentials."
+  ],
+  "rollback": "Revert the merge/launcher. Versioned extracted cache is separate from explicit user assets and private runtime; no credentials or existing installations are deleted.",
+  "review_budget": {
+    "max_diff_bytes": 250000000
+  }
+}
