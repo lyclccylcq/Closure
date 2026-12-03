@@ -443,6 +443,35 @@ class ChatSpeechControllerTest {
         assertEquals(List.of("start", "finish", "start", "finish"), events);
     }
 
+    @Test
+    void selectedFishWithoutAKeyUsesOnlyItsExactDefaultIdentityAndPreservesMute() throws Exception {
+        var settings = new Properties(); settings.setProperty("voice.autoSpeak", "false");
+        var missing = assertThrows(FishAudioConfig.MissingApiKeyException.class,
+                () -> FishAudioConfig.fromProperties(settings));
+        var player = new RecordingPlayer();
+        var controller = ChatSpeechController.fromMissingFishKey(missing, player, message -> { });
+        assertFalse(controller.isAutoSpeakEnabled());
+        assertTrue(controller.usesHostedVoice());
+        controller.speakFixedPhraseAsync("别戳啦，我在呢。").join();
+        assertTrue(player.files.isEmpty());
+        controller.setAutoSpeakEnabled(true);
+        var speaking = controller.speakFixedPhraseAsync("别戳啦，我在呢。");
+        Path copy = player.files.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(copy != null && Files.exists(copy));
+        player.finish(); speaking.get(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(Files.exists(copy));
+        assertTrue(controller.speakFullTextAsync("普通动态朗读。").isCompletedExceptionally());
+        for (String[] changed : new String[][]{{"fish.model", "drama-3"},
+                {"fish.referenceId", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, {"fish.baseUrl", "https://example.invalid"}}) {
+            var other = new Properties(); other.setProperty(changed[0], changed[1]);
+            var error = assertThrows(FishAudioConfig.MissingApiKeyException.class,
+                    () -> FishAudioConfig.fromProperties(other));
+            var unavailable = ChatSpeechController.fromMissingFishKey(error, player, message -> { });
+            assertTrue(unavailable.speakFixedPhraseAsync("别戳啦，我在呢。").isCompletedExceptionally());
+            assertTrue(player.files.isEmpty());
+        }
+    }
+
     private static final class RecordingPlayer implements VoiceAudioPlayer {
         private final java.util.concurrent.BlockingQueue<Path> files = new java.util.concurrent.LinkedBlockingQueue<>();
         private CompletableFuture<Void> playback;

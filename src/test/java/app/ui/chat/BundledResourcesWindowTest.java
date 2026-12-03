@@ -20,6 +20,7 @@ class BundledResourcesWindowTest {
     @Test void cleanHomeUsesBundledPetThemeAndMascotWithoutImporters() throws Exception {
         List<String> keys=List.of("user.home","closure.petAssetsDirectory","closure.workbenchThemeDirectory","closure.workbenchMascotDirectory");
         Map<String,String> before=new HashMap<>();for(String key:keys)before.put(key,System.getProperty(key));
+        home=home.toRealPath();
         System.setProperty("user.home",home.toString());for(String key:keys.subList(1,keys.size()))System.setProperty(key,"");
         PetWindow pet=null;WorkbenchWindow workbench=null;
         try {

@@ -212,7 +212,7 @@ def groups_for(path, dependency_delta=None):
         raise ScopeError("Script needs an affected-test mapping: " + path)
     if path.startswith("src/main/resources/bundled/art/") or Path(path).name in {"BundledAssets.java", "BundledAssetsTest.java", "BundledResourcesWindowTest.java", "SpriteModel.java", "WorkbenchAssets.java", "WorkbenchMascot.java"}:
         return {"bundled-art"}, []
-    if path.startswith("src/main/resources/bundled/voice/") or ("/voice/" in path and Path(path).name.startswith("Bundled")) or Path(path).name in {"FishAudioClient.java", "FishAudioConfig.java", "ChatSpeechController.java"}:
+    if path.startswith("src/main/resources/bundled/voice/") or ("/voice/" in path and Path(path).name.startswith("Bundled")) or Path(path).name in {"FishAudioClient.java", "FishAudioClientTest.java", "FishAudioConfig.java", "FishAudioConfigTest.java", "ChatSpeechController.java", "ChatSpeechControllerTest.java"}:
         return {"bundled-voice"}, []
     if path == "src/main/java/app/Main.java":
         return {"startup"}, []

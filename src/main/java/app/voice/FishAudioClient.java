@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** One complete hosted WAV per utterance; no synthesis on readiness and no automatic retries. */
 public final class FishAudioClient implements VoiceSynthesisClient {
@@ -28,7 +29,7 @@ public final class FishAudioClient implements VoiceSynthesisClient {
     private final HttpClient httpClient;
     private final Path temporaryDirectory;
     private final FixedPhraseAudioCache fixedPhraseCache;
-    private final BundledFixedPhrases bundledPhrases = new BundledFixedPhrases();
+    private final BundledFixedPhrases bundledPhrases;
 
     public FishAudioClient(FishAudioConfig config) {
         this(config, null, Path.of(".runtime", "fish-voice", "fixed-lines"));
@@ -47,10 +48,23 @@ public final class FishAudioClient implements VoiceSynthesisClient {
     }
 
     FishAudioClient(FishAudioConfig config, Path temporaryDirectory, Path fixedPhraseDirectory, HttpClient httpClient) {
+        this(config, temporaryDirectory, fixedPhraseDirectory, httpClient, BundledFixedPhrases.class::getResourceAsStream);
+    }
+
+    FishAudioClient(FishAudioConfig config, Path temporaryDirectory, Path fixedPhraseDirectory, HttpClient httpClient,
+                    Function<String, InputStream> bundledResources) {
         this.config = Objects.requireNonNull(config, "config");
         this.temporaryDirectory = temporaryDirectory;
         fixedPhraseCache = new FixedPhraseAudioCache(fixedPhraseDirectory, temporaryDirectory);
         this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+        BundledFixedPhrases available;
+        try {
+            available = new BundledFixedPhrases(Objects.requireNonNull(bundledResources, "bundledResources"));
+        } catch (VoiceSynthesisException exception) {
+            // The optional recording index must not disable a configured provider or its existing cache.
+            available = null;
+        }
+        bundledPhrases = available;
     }
 
     @Override
@@ -165,7 +179,7 @@ public final class FishAudioClient implements VoiceSynthesisClient {
             return CompletableFuture.failedFuture(new VoiceSynthesisException("Fish 单次朗读不能超过 2000 字。"));
         }
         String identity = config.getBaseUri() + "\n" + config.getModel() + "\n" + requestJson(request.getText());
-        if (bundledPhrases.containsIdentity(identity)) {
+        if (bundledPhrases != null && bundledPhrases.containsIdentity(identity)) {
             return deliverAudio(bundledPhrases.render(identity, temporaryDirectory), consumer);
         }
         return deliverAudio(fixedPhraseCache.synthesize(identity, () -> allowSynthesis ? synthesize(request)

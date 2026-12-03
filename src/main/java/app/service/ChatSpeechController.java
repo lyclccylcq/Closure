@@ -112,11 +112,7 @@ public final class ChatSpeechController implements AutoCloseable {
                 System.out.println("CLOSURE_VOICE_CONFIGURED fish model=" + config.getModel());
                 return controller;
             } catch (FishAudioConfig.MissingApiKeyException exception) {
-                if (exception.hasBundledPhrases()) {
-                    return fromBundledVoice(exception.isAutoSpeakEnabled(), new AudioPlayerService(),
-                            warningSink, exception, true);
-                }
-                return new ChatSpeechController(exception.isAutoSpeakEnabled(), warningSink, exception, true);
+                return fromMissingFishKey(exception, new AudioPlayerService(), warningSink);
             } catch (RuntimeException exception) {
                 return new ChatSpeechController(true, warningSink, exception, true);
             }
@@ -164,10 +160,22 @@ public final class ChatSpeechController implements AutoCloseable {
     static ChatSpeechController fromBundledVoice(boolean autoSpeakEnabled, VoiceAudioPlayer player,
                                                  Consumer<String> warningSink, Throwable dynamicUnavailable,
                                                  boolean hostedVoice) {
-        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, BundledFixedPhrases.profile()),
-                warningSink, true);
-        return new ChatSpeechController(SpeechService.forHostedVoice(new BundledVoiceClient(dynamicUnavailable), player),
-                profiles, autoSpeakEnabled, warningSink, false, hostedVoice);
+        try {
+            var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, BundledFixedPhrases.profile()),
+                    warningSink, true);
+            return new ChatSpeechController(SpeechService.forHostedVoice(new BundledVoiceClient(dynamicUnavailable), player),
+                    profiles, autoSpeakEnabled, warningSink, false, hostedVoice);
+        } catch (RuntimeException exception) {
+            return new ChatSpeechController(autoSpeakEnabled, warningSink, exception, hostedVoice);
+        }
+    }
+
+    static ChatSpeechController fromMissingFishKey(FishAudioConfig.MissingApiKeyException exception,
+                                                   VoiceAudioPlayer player, Consumer<String> warningSink) {
+        if (exception.hasBundledPhrases()) {
+            return fromBundledVoice(exception.isAutoSpeakEnabled(), player, warningSink, exception, true);
+        }
+        return new ChatSpeechController(exception.isAutoSpeakEnabled(), warningSink, exception, true);
     }
 
     private static ChatSpeechController unavailable(

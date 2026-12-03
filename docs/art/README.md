@@ -13,3 +13,5 @@ python3 scripts/import_workbench_assets.py --skin /本机/dsh-closure-skin
 导入器只读取并验证七个固定 PNG 的 Git blob，写入 `~/.closure/assets/workbench/theme`。重新导入前保留原目录备份，不修改角色动画、工作台 idle 资源、密钥或余额配置。旧 `--pet` 参数保留兼容但不会读取该目录。不再导入或播放点击/完成等界面音效，也不需要 ffmpeg。
 
 默认使用随附主题；显式指定的主题目录缺少或损坏素材时，保留内置图标或蝙蝠轮廓回退，无需联网。`closure.workbenchThemeDirectory` 可覆盖个人主题目录。角色语音汇报仍使用原有 TTS。
+
+导入自定义主题后，通过 JVM 参数 `-Dclosure.workbenchThemeDirectory=/自选主题目录` 指定它；默认启动仍优先使用随附主题。

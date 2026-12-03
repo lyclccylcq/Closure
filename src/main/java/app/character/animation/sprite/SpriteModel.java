@@ -122,25 +122,37 @@ public final class SpriteModel {
 
     private BufferedImage read(Page page) {
         try {
-            byte[] bytes = Files.readAllBytes(page.path());
-            if (!digest(bytes).equals(page.sha256())) throw new IllegalArgumentException("Model page checksum changed");
-            try (ImageInputStream stream = ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
-                var readers = ImageIO.getImageReaders(stream);
-                if (!readers.hasNext()) throw new IllegalArgumentException("Unsupported model page");
-                ImageReader reader = readers.next();
-                try {
-                    reader.setInput(stream);
-                    if (!reader.getFormatName().equalsIgnoreCase("png") || reader.getWidth(0) != width * columns
-                            || reader.getHeight(0) != height * (pageFrames / columns)) {
-                        throw new IllegalArgumentException("Wrong model page dimensions");
-                    }
-                    BufferedImage image = reader.read(0);
-                    if (!image.getColorModel().hasAlpha()) throw new IllegalArgumentException("Model page has no alpha");
-                    return image;
-                } finally { reader.dispose(); }
-            }
-        } catch (IOException error) {
-            throw new IllegalArgumentException("Cannot decode model page", error);
+            return readOnce(page);
+        } catch (IOException | IllegalArgumentException failure) {
+            try {
+                if (app.assets.BundledAssets.repair(page.path(), page.sha256())) return readOnce(page);
+            } catch (IOException | IllegalArgumentException repairFailure) { failure.addSuppressed(repairFailure); }
+            if (failure instanceof IllegalArgumentException invalid) throw invalid;
+            throw new IllegalArgumentException("Cannot decode model page", failure);
+        }
+    }
+
+    private BufferedImage readOnce(Page page) throws IOException {
+        byte[] bytes;
+        try (var input = Files.newInputStream(page.path(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            bytes = input.readNBytes(16_000_001);
+        }
+        if (bytes.length > 16_000_000) throw new IllegalArgumentException("Model page is too large");
+        if (!digest(bytes).equals(page.sha256())) throw new IllegalArgumentException("Model page checksum changed");
+        try (ImageInputStream stream = ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw new IllegalArgumentException("Unsupported model page");
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(stream);
+                if (!reader.getFormatName().equalsIgnoreCase("png") || reader.getWidth(0) != width * columns
+                        || reader.getHeight(0) != height * (pageFrames / columns)) {
+                    throw new IllegalArgumentException("Wrong model page dimensions");
+                }
+                BufferedImage image = reader.read(0);
+                if (!image.getColorModel().hasAlpha()) throw new IllegalArgumentException("Model page has no alpha");
+                return image;
+            } finally { reader.dispose(); }
         }
     }
 

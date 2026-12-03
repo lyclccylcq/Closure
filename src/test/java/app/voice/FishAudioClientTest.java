@@ -558,9 +558,70 @@ class FishAudioClientTest {
         assertDirectoryEmpty();
     }
 
+    @Test
+    void missingOrCorruptBundledManifestPreservesConfiguredDynamicSpeechAndFixedCache() throws Exception {
+        assertUnavailableBundlePreservesProvider(path -> null, directory.resolve("missing"));
+        assertUnavailableBundlePreservesProvider(path -> new java.io.ByteArrayInputStream(
+                "format.version=invalid".getBytes(StandardCharsets.UTF_8)), directory.resolve("corrupt"));
+    }
+
+    private void assertUnavailableBundlePreservesProvider(java.util.function.Function<String, java.io.InputStream> loader,
+                                                          Path temporary) throws Exception {
+        Files.createDirectory(temporary);
+        Path cache = temporary.resolve("fixed-lines");
+        var network = new BlockedNetwork();
+        var settings = new Properties(); settings.setProperty("fish.apiKey", "synthetic-test-token");
+        FishAudioConfig config = FishAudioConfig.fromProperties(settings);
+        var client = new FishAudioClient(config, temporary, cache, network, loader);
+        var request = new TtsRequest("别戳啦，我在呢。", "zh", config.getVoiceProfile());
+        assertThrows(ExecutionException.class, () -> client.synthesize(request).get(3, TimeUnit.SECONDS));
+        assertThrows(ExecutionException.class, () -> client.synthesizeFixedPhraseStream(request,
+                audio -> fail("The blocked provider must not deliver audio")).get(3, TimeUnit.SECONDS));
+        assertEquals(2, network.requests.get());
+        assertEquals("https://api.fish.audio/v1/tts", network.lastRequest.get().uri().toString());
+        assertEquals("s2.1-pro-free", network.lastRequest.get().headers().firstValue("model").orElseThrow());
+
+        Files.createDirectory(cache);
+        // This canonical public request key already existed before bundled resources were introduced.
+        Files.write(cache.resolve("51cf56df0c059a2b748b134338d7ae9e958c9039c7d8429f934fc0f086aaaa84.wav"), wav());
+        var delivered = new AtomicReference<Path>();
+        client.replayFixedPhraseStream(request, audio -> delivered.set(((FileTtsAudioResult) audio).getAudioFile()))
+                .get(3, TimeUnit.SECONDS);
+        assertArrayEquals(wav(), Files.readAllBytes(delivered.get()));
+        Files.delete(delivered.get());
+        assertEquals(2, network.requests.get());
+
+        var changed = new Properties(); changed.putAll(settings);
+        changed.setProperty("fish.model", "drama-3");
+        changed.setProperty("fish.referenceId", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        changed.setProperty("fish.baseUrl", "https://example.invalid");
+        var custom = new FishAudioClient(FishAudioConfig.fromProperties(changed), temporary, cache, network, loader);
+        assertThrows(ExecutionException.class, () -> custom.synthesizeFixedPhraseStream(request,
+                audio -> fail("A changed provider identity must not use the default cache")).get(3, TimeUnit.SECONDS));
+        assertEquals(3, network.requests.get());
+        assertEquals("https://example.invalid/v1/tts", network.lastRequest.get().uri().toString());
+        assertEquals("drama-3", network.lastRequest.get().headers().firstValue("model").orElseThrow());
+    }
+
+    @Test
+    void corruptMatchingBundledWavFailsWithoutCloudRetryOrCacheSubstitution() throws Exception {
+        var network = new BlockedNetwork();
+        var settings = new Properties(); settings.setProperty("fish.apiKey", "synthetic-test-token");
+        FishAudioConfig config = FishAudioConfig.fromProperties(settings);
+        var client = new FishAudioClient(config, directory, directory.resolve("fixed-lines"), network,
+                path -> path.endsWith(".wav") ? new java.io.ByteArrayInputStream(wav())
+                        : BundledFixedPhrases.class.getResourceAsStream(path));
+        var request = new TtsRequest("别戳啦，我在呢。", "zh", config.getVoiceProfile());
+        assertThrows(ExecutionException.class, () -> client.synthesizeFixedPhraseStream(request,
+                audio -> fail("Corrupt bundled data must not play")).get(3, TimeUnit.SECONDS));
+        assertEquals(0, network.requests.get());
+        assertDirectoryEmpty();
+    }
+
     /** The exact default public endpoint is tested without permitting any real HTTP request. */
     private static final class BlockedNetwork extends java.net.http.HttpClient {
         private final AtomicInteger requests = new AtomicInteger();
+        private final AtomicReference<java.net.http.HttpRequest> lastRequest = new AtomicReference<>();
         public java.util.Optional<java.net.CookieHandler> cookieHandler() { return java.util.Optional.empty(); }
         public java.util.Optional<java.time.Duration> connectTimeout() { return java.util.Optional.empty(); }
         public Redirect followRedirects() { return Redirect.NEVER; }
@@ -575,6 +636,7 @@ class FishAudioClientTest {
         public <T> CompletableFuture<java.net.http.HttpResponse<T>> sendAsync(java.net.http.HttpRequest request,
                 java.net.http.HttpResponse.BodyHandler<T> handler) {
             requests.incrementAndGet();
+            lastRequest.set(request);
             return CompletableFuture.failedFuture(new IOException("All network access blocked by test"));
         }
         public <T> CompletableFuture<java.net.http.HttpResponse<T>> sendAsync(java.net.http.HttpRequest request,

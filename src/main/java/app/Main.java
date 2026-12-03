@@ -39,6 +39,11 @@ public class Main {
     }
 
     static void preparePetModel(){
+        // The theme remains bundled even when the pet uses a custom directory.
+        String theme=System.getProperty("closure.workbenchThemeDirectory");
+        String mascot=System.getProperty("closure.workbenchMascotDirectory", System.getenv("CLOSURE_WORKBENCH_MASCOT_DIRECTORY"));
+        if(theme==null || theme.isBlank() || mascot==null || mascot.isBlank())
+            app.assets.BundledAssets.directory("theme");
         SpriteModel.local();
     }
 

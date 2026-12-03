@@ -89,7 +89,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(art["java"], ["app.assets.BundledAssetsTest", "app.character.animation.sprite.SpriteModelTest", "app.ui.chat.WorkbenchAssetsTest"])
         self.assertEqual(art["native"], ["BundledResourcesWindowTest"])
         self.assertTrue(art["build"]); self.assertFalse(art["startup"])
-        voice = checks.select(["src/main/resources/bundled/voice/index.properties", "src/main/java/app/voice/FishAudioClient.java", "src/main/java/app/service/ChatSpeechController.java"])
+        voice = checks.select(["src/main/resources/bundled/voice/index.properties", "src/main/java/app/voice/FishAudioClient.java", "src/main/java/app/service/ChatSpeechController.java", "src/test/java/app/voice/FishAudioClientTest.java", "src/test/java/app/voice/FishAudioConfigTest.java", "src/test/java/app/service/ChatSpeechControllerTest.java"])
         self.assertIn("app.voice.FishAudioClientTest", voice["java"])
         self.assertIn("app.voice.FishAudioConfigTest", voice["java"])
         self.assertIn("app.service.ChatSpeechControllerTest", voice["java"])

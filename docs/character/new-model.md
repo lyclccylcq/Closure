@@ -40,7 +40,7 @@ scripts/launch-desktop.command
 ## 检查与旧版
 
 ```sh
-python3 scripts/verify_startup.py --assets-directory "$HOME/.closure/assets/pet"
+scripts/launch-desktop.command --offline --smoke
 ```
 
 该命令打开真实桌面窗口，确认新版播放器和模型单独启动，跳过后端、语音、天气与提醒。相关检查包含真实随附资源、隔离用户目录与类路径加载；原有合成测试仍用于损坏／缺失资源等边界。窗口和资源检查不代表真实 API 连接或语音听感验收。

@@ -46,7 +46,7 @@ cd Closure
 scripts/launch-desktop.command
 ```
 
-首次运行会校验并自动准备内置美术资源，后续复用版本化缓存；不会覆盖手动指定的资源目录。资源随源码和构建产物提供，断网也能加载。来源、再分发说明及清单见[随附资源](docs/art/bundled-resources.md)。动态 AI 与语音服务仍使用用户自己的配置。
+首次运行会校验并自动准备内置美术资源，后续复用版本化缓存；不会覆盖手动指定的资源目录。资源随源码和构建产物提供，断网也能加载。来源、再分发说明及清单见[随附资源](docs/art/bundled-resources.md)。六条固定触碰语音可离线播放；动态 AI 与语音服务仍使用用户自己的配置。
 
 普通 Maven 启动读取本机的 AI 和语音配置。使用 Fish 朗读请配置 API key 后运行对应脚本。[Fish 配置与启动](#fish-云端语音)
 
@@ -81,7 +81,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 - **安静待机**：长时间未交互时暂停闲聊，仍使用待机画面。新版没有行走或睡眠素材，因此不提供行走和自主走动。
 - **旧版保存**：旧模型及其播放器已归档到 [codex/legacy-model-archive-20261129](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)，当前工程已移除旧模型资源、播放器、依赖和兼容入口。
 
-[新版素材、安装、动作与验证](docs/character/new-model.md) · [旧版骨骼行为](docs/character-behavior.md)
+[随附素材、动作与验证](docs/character/new-model.md) · [旧版骨骼行为](docs/character-behavior.md)
 
 ## 工作台
 
@@ -93,7 +93,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 - **点击查账**：点击右下角可露，用同一次查询汇报消耗与余额。文字显示在模型上方的临时气泡，配合角色语音，不显示常驻账本。查询保持手形光标，文字提示进度；等待超过 15 秒会结束本次等待并允许重试。
 - **设置／管理**：左下角的小蝙蝠按钮提供「API 账户管理」「会话与记忆」和「额度重置提醒」。API 小窗口仍仅提供 Admin key 的「保存／重置」和「同步余额…」。工作台模型没有右键菜单；打开设置或保存密钥不会自动查询、播报。关闭工作台时同时关闭设置并取消未完成查询。
 
-主题参考 DSH 可露皮肤的深靛紫配色、按钮图标与蓝青选中涂层，正文使用随应用分发的 Noto Sans SC 常规／粗体。用户消息没有头像和名称，采用随内容收缩的紫灰切角气泡。界面点击与完成音效及其开关已移除，角色 TTS 保留。[主题素材与本机导入](docs/art/README.md) · [字体来源与许可](src/main/resources/ui/fonts/source-manifest.json)
+主题参考 DSH 可露皮肤的深靛紫配色、按钮图标与蓝青选中涂层，正文使用随应用分发的 Noto Sans SC 常规／粗体。用户消息没有头像和名称，采用随内容收缩的紫灰切角气泡。界面点击与完成音效及其开关已移除，角色 TTS 保留。[随附主题与自定义覆盖](docs/art/README.md) · [字体来源与许可](src/main/resources/ui/fonts/source-manifest.json)
 
 ## API 账户与余额估算
 
