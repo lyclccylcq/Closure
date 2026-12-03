@@ -17,7 +17,7 @@ import launch_desktop as launch
 class DesktopLauncherTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(); self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name) / "checkout with spaces"
+        self.root = (Path(self.directory.name) / "checkout with spaces").resolve()
         for folder in ["src/main/java", "scripts", "target/classes/app"]:
             (self.root / folder).mkdir(parents=True)
         for name in ["pom.xml", "scripts/launch_desktop.py", "src/main/java/Main.java", "target/classes/app/Main.class"]:
