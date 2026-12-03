@@ -58,6 +58,12 @@ public class Main {
     private static void verifyStartupSmoke(PetWindow pet){
         SwingUtilities.invokeLater(() -> {
             try{
+                String expectedRuntime=System.getProperty("closure.expectedRuntimeDirectory");
+                if(expectedRuntime!=null){
+                    if(!java.nio.file.Path.of("").toAbsolutePath().normalize().equals(java.nio.file.Path.of(expectedRuntime).toAbsolutePath().normalize()))
+                        throw new IllegalStateException("Desktop runtime working directory differs");
+                    System.out.println("CLOSURE_RUNTIME_DIRECTORY_PASS");
+                }
                 pet.validate();
                 if(!pet.isShowing() || !pet.isDisplayable() || !hasImage(pet.getContentPane())){
                     throw new IllegalStateException("Closure window/model did not initialize");

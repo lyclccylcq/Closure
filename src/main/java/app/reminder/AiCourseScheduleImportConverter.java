@@ -42,12 +42,37 @@ public final class AiCourseScheduleImportConverter implements CourseScheduleImpo
     }
 
     public static CourseScheduleImportConverter fromEnvironment() {
-        try {
-            return new AiCourseScheduleImportConverter(new OpenAiCompatibleChatClient(AiModelConfig.fromEnvironment()));
-        } catch (RuntimeException exception) {
-            System.out.println("课程表 AI 转换配置不可用，仅使用本地解析：" + exception.getMessage());
-            return CourseScheduleImportConverter.disabled();
-        }
+        return lazy(() -> {
+            try {
+                return new AiCourseScheduleImportConverter(new OpenAiCompatibleChatClient(AiModelConfig.fromEnvironment()));
+            } catch (RuntimeException exception) {
+                System.out.println("课表 AI 辅助暂不可用，请检查 config/local-ai.properties；普通课表解析不受影响。");
+                return CourseScheduleImportConverter.disabled();
+            }
+        });
+    }
+
+    static CourseScheduleImportConverter lazy(java.util.function.Supplier<CourseScheduleImportConverter> factory) {
+        Objects.requireNonNull(factory);
+        return new CourseScheduleImportConverter() {
+            private CompletableFuture<CourseScheduleImportConverter> delegate;
+            private boolean closed;
+            @Override public synchronized CompletableFuture<List<String>> convertToScheduleLines(Path source, String parserError) {
+                if (closed) return CompletableFuture.failedFuture(new IllegalStateException("课表转换已关闭"));
+                if (delegate == null) delegate = CompletableFuture.supplyAsync(factory);
+                return delegate.thenCompose(converter -> {
+                    synchronized (this) {
+                        if (closed) return CompletableFuture.failedFuture(new IllegalStateException("课表转换已关闭"));
+                        return converter.convertToScheduleLines(source, parserError);
+                    }
+                });
+            }
+            @Override public synchronized void close() {
+                if (closed) return;
+                closed = true;
+                if (delegate != null) delegate.thenAccept(CourseScheduleImportConverter::close);
+            }
+        };
     }
 
     @Override

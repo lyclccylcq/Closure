@@ -30,7 +30,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_reset_bridge_proof_rejects_mixed_or_unknown_owner_edits(self):
         original = (checks.ROOT / "src/main/java/app/ui/PetWindow.java").read_text()
-        changed = original.replace("showResetWatchMessage(report.text(), report.notice() != null)", "showResetWatchMessage(report.text().strip(), report.notice() != null)")
+        changed = original.replace("showResetWatchMessage(report.text())", "showResetWatchMessage(report.text().strip())")
         self.assertNotEqual(original, changed)
         self.assertTrue(checks.reset_bridge_only_edit(original, changed))
         self.assertFalse(checks.reset_bridge_only_edit(original, changed.replace("private void initWorkBreakReminder", "private void changedWorkReminder")))
@@ -42,7 +42,7 @@ class SelectionTests(unittest.TestCase):
     def test_exact_plan_explains_reset_bridge_scope_and_keeps_broad_fallback(self):
         pet = "src/main/java/app/ui/PetWindow.java"
         original = (checks.ROOT / pet).read_text()
-        changed = original.replace("showResetWatchMessage(report.text(), report.notice() != null)", "showResetWatchMessage(report.text().strip(), report.notice() != null)")
+        changed = original.replace("showResetWatchMessage(report.text())", "showResetWatchMessage(report.text().strip())")
         candidate = [changed]
         def fake_git(root, *args):
             if args[0] == "show": return (original if args[1].startswith("before:") else candidate[0]).encode()
@@ -63,7 +63,7 @@ class SelectionTests(unittest.TestCase):
         pet = "src/main/java/app/ui/PetWindow.java"
         original = (checks.ROOT / pet).read_text()
         greeting = original.replace('finished.complete(message)', 'finished.complete(message.strip())')
-        both = greeting.replace('showResetWatchMessage(report.text(), report.notice() != null)', 'showResetWatchMessage(report.text().strip(), report.notice() != null)')
+        both = greeting.replace('showResetWatchMessage(report.text())', 'showResetWatchMessage(report.text().strip())')
         self.assertEqual(checks.pet_notification_regions(original, greeting), {"greeting-window"})
         self.assertEqual(checks.pet_notification_regions(original, both), {"greeting-window", "reset-watch-window"})
         self.assertFalse(checks.pet_notification_regions(original, both.replace("private void initWorkBreakReminder", "private void otherReminder")))
@@ -72,6 +72,17 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(scope["startup"])
         self.assertEqual(scope["java"], [])
         self.assertEqual(checks.select(["src/test/java/app/ui/chat/StartupGreetingWindowTest.java"])["native"], ["StartupGreetingWindowTest"])
+
+    def test_startup_lazy_course_and_feed_changes_do_not_select_unrelated_windows(self):
+        scope = checks.select(["scripts/launch_desktop.py", "src/main/java/app/Main.java",
+            "src/main/java/app/resetwatch/ResetFeed.java", "src/main/java/app/reminder/AiCourseScheduleImportConverter.java"])
+        self.assertEqual(scope["java"], ["app.reminder.AiCourseScheduleImportConverterTest", "app.resetwatch.ResetFeedTest"])
+        self.assertEqual(scope["native"], ["MainStartupWindowTest"])
+        self.assertEqual(scope["python"], ["scripts.tests.test_launch_desktop", "scripts.tests.test_startup"])
+        self.assertTrue(scope["build"]); self.assertTrue(scope["startup"])
+        isolated = checks.select(["src/main/java/app/reminder/AiCourseScheduleImportConverter.java"])
+        self.assertEqual(isolated["native"], []); self.assertFalse(isolated["startup"])
+        self.assertTrue(isolated["build"])
 
     def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",

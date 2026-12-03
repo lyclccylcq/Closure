@@ -1,22 +1,116 @@
 #!/usr/bin/env python3
-"""Launch this checkout's desktop app with an explicit local runtime directory."""
+"""Build changed sources once, then launch the desktop JVM from its private runtime."""
 import argparse
+import contextlib
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+import time
+import zipfile
 
 from verify_startup import StartupError, java_home
 
+CACHE_VERSION = 1
+DEPENDENCY_GOAL = "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath"
 
-def desktop_command(checkout, runtime, offline=False, smoke=False):
-    command = [str(checkout / "mvnw"), "-q"]
-    if offline:
-        command.append("-o")
-    command.append("-Djavafx.workingDirectory=" + str(runtime))
+
+def fingerprint(paths, root):
+    value = hashlib.sha256()
+    for path in sorted(paths):
+        value.update(path.relative_to(root).as_posix().encode())
+        value.update(b"\0")
+        value.update(path.read_bytes())
+        value.update(b"\0")
+    return value.hexdigest()
+
+
+def build_identity(checkout):
+    paths = [checkout / "pom.xml", checkout / "scripts/launch_desktop.py"]
+    paths.extend(path for path in (checkout / "src/main").rglob("*") if path.is_file())
+    return fingerprint(paths, checkout)
+
+
+def output_identity(checkout):
+    classes = checkout / "target/classes"
+    if not (classes / "app/Main.class").is_file():
+        raise StartupError("Desktop classes are not built")
+    return fingerprint((path for path in classes.rglob("*") if path.is_file()), classes)
+
+
+def dependency_signature(paths):
+    return [{"path": str(path), "size": path.stat().st_size, "modified": path.stat().st_mtime_ns}
+            for path in paths]
+
+
+def cached_dependencies(checkout, jdk):
+    try:
+        cache = json.loads((checkout / "target/desktop-launch.json").read_text())
+        paths = [Path(row["path"]) for row in cache["dependencies"]]
+        if (cache["version"] != CACHE_VERSION or cache["jdk"] != str(jdk)
+                or not paths or any(not path.is_absolute() or path.suffix != ".jar" for path in paths)
+                or cache["source"] != build_identity(checkout)
+                or cache["output"] != output_identity(checkout)
+                or cache["dependencies"] != dependency_signature(paths)):
+            return None
+        return paths
+    except (OSError, ValueError, KeyError, TypeError, StartupError):
+        return None
+
+
+@contextlib.contextmanager
+def build_lock(target):
+    # macOS/Linux launchers can be double-clicked again while the first build is running.
+    import fcntl
+    target.mkdir(parents=True, exist_ok=True)
+    with (target / "desktop-launch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def prepare_desktop(checkout, jdk, environment, offline=False):
+    paths = cached_dependencies(checkout, jdk)
+    if paths is not None:
+        return paths, "cached-jvm"
+    with build_lock(checkout / "target"):
+        paths = cached_dependencies(checkout, jdk)
+        if paths is not None:
+            return paths, "cached-jvm"
+        output = checkout / "target/desktop-classpath.txt"
+        command = [str(checkout / "mvnw"), "-q"] + (["-o"] if offline else [])
+        command += ["-DskipTests", "compile", DEPENDENCY_GOAL, "-DincludeScope=runtime",
+                    "-Dmdep.regenerateFile=true", "-Dmdep.outputFile=" + str(output)]
+        result = subprocess.run(command, cwd=checkout, env=environment)
+        if result.returncode:
+            raise StartupError("Desktop build failed; the app has not started")
+        paths = []
+        for item in output.read_text().strip().split(os.pathsep):
+            path = Path(item)
+            if not path.is_absolute() or path.suffix != ".jar" or not path.is_file():
+                raise StartupError("Desktop dependency path is invalid")
+            with zipfile.ZipFile(path) as archive:
+                # JavaFX publishes empty unclassified jars beside the actual platform modules.
+                if any(name.endswith(".class") for name in archive.namelist()):
+                    paths.append(path)
+        if not paths:
+            raise StartupError("Desktop runtime dependencies are missing")
+        cache = {"version": CACHE_VERSION, "jdk": str(jdk), "source": build_identity(checkout),
+                 "output": output_identity(checkout), "dependencies": dependency_signature(paths)}
+        with tempfile.NamedTemporaryFile(mode="w", dir=checkout / "target", delete=False) as stream:
+            json.dump(cache, stream); temporary = Path(stream.name)
+        os.replace(temporary, checkout / "target/desktop-launch.json")
+        return paths, "built-jvm"
+
+
+def desktop_command(checkout, runtime, jdk, dependencies, smoke=False):
+    command = [str(jdk / "bin/java")]
     if smoke:
-        command.append("-Dclosure.smokeTest=true")
-    command.extend(["compile", "javafx:run"])
+        command += ["-Dclosure.smokeTest=true", "-Dclosure.expectedRuntimeDirectory=" + str(runtime)]
+    command += ["--module-path", os.pathsep.join(map(str, [checkout / "target/classes", *dependencies])),
+                "--module", "com.example.closure/app.Main"]
     return command
 
 
@@ -34,11 +128,14 @@ def main(argv=None):
         if not runtime.is_dir():
             raise StartupError("Runtime directory must be a directory")
         environment = dict(os.environ)
-        environment["JAVA_HOME"] = str(java_home())
+        jdk = java_home(); environment["JAVA_HOME"] = str(jdk)
+        started = time.monotonic()
+        dependencies, mode = prepare_desktop(checkout, jdk, environment, args.offline)
         print(f"CLOSURE_DESKTOP_LAUNCH source={checkout} runtime={runtime}", flush=True)
-        return subprocess.call(desktop_command(checkout, runtime, args.offline, args.smoke),
-                               cwd=checkout, env=environment)
-    except (OSError, StartupError) as error:
+        print(f"CLOSURE_DESKTOP_READY mode={mode} preparation_ms={round((time.monotonic()-started)*1000)}", flush=True)
+        return subprocess.call(desktop_command(checkout, runtime, jdk, dependencies, args.smoke),
+                               cwd=runtime, env=environment)
+    except (OSError, ValueError, zipfile.BadZipFile, StartupError) as error:
         print(str(error), file=sys.stderr)
         return 1
 
