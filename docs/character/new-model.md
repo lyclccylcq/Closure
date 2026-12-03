@@ -6,18 +6,19 @@
 
 动作过渡使用预乘 RGBA 插值后一次绘制，避免分别叠加透明帧造成整体变淡。待机与按住/拖动共用画面时保持动画相位，桌面动画子组件通过整窗缓冲刷新。工作台只订阅当前播放器的完整帧：至多保留一张待传递帧和一个 FX 更新任务，隐藏时取消订阅，不创建第二个角色控制器或模型播放器。
 
-## 本机安装
+## 随项目提供与自动加载
 
-素材来自 [dsh-closure-pet](https://github.com/fengshiyangrouguan/dsh-closure-pet) 的固定提交 `e1008aae230eeb65917593dae7de602d4c8e6204`。这里只使用十二段角色动画，不安装 DSH 插件。先取得该提交的 `assets/video` 目录，安装支持 `libvpx-vp9` 的 FFmpeg，然后运行：
+素材来自 [dsh-closure-pet](https://github.com/fengshiyangrouguan/dsh-closure-pet) 的固定提交 `e1008aae230eeb65917593dae7de602d4c8e6204`。当前十二段动画已转换为透明帧图并随仓库提供；不安装或运行 DSH 插件。新用户克隆项目后直接启动：
 
 ```sh
-python3 scripts/import_pet_model.py "/本机资源包/assets/video"
-./mvnw javafx:run
+scripts/launch-desktop.command
 ```
 
-导入器核对每个源文件的 Git blob、分辨率、帧率和透明标记，将 30fps 素材转换为 444×374 的透明帧，四列四行一页，保存到 `~/.closure/assets/pet/`。新版本全部完成后才原子切换 `model.properties`；失败保留原安装。各次导入的资源子目录会保留，便于回退。来源记录与限制说明也保存在本机。运行时不联网取素材，不需要 FFmpeg。
+首次运行由后台准备阶段校验清单并自动解包到 `~/.closure/assets/bundled/<清单摘要>/`。后续启动复用缓存；所有资源来自本地类路径，可从 JAR 读取，无需 FFmpeg、网络或人工导入。原本手动安装的资源保持原样。
 
-自选资源目录可用 `--output` 导入，并在启动环境设置 `CLOSURE_PET_ASSETS_DIRECTORY`。Java 测试也支持 `-Dclosure.petAssetsDirectory`。缺少或损坏本地新版素材时会提示重新导入；当前工程不包含旧模型，不再回退旧 PNG／骨骼资源。
+自定义资源仍可通过导入器生成：`python3 scripts/import_pet_model.py "/自选资源包/assets/video" --output "/自选输出目录"`，只有该自定义转换需要支持 `libvpx-vp9` 的 FFmpeg。用 `CLOSURE_PET_ASSETS_DIRECTORY` 或 `-Dclosure.petAssetsDirectory` 指定目录会优先使用该目录；显式配置无效时不会悄悄换回内置模型。
+
+内置素材包含 57 张分页透明图，444×374 的源帧以 30fps 播放；清单、大小和 SHA-256 一并提供。资源声明与清单范围见[随附资源](../art/bundled-resources.md)。
 
 ## 动作与交互
 
@@ -42,10 +43,10 @@ python3 scripts/import_pet_model.py "/本机资源包/assets/video"
 python3 scripts/verify_startup.py --assets-directory "$HOME/.closure/assets/pet"
 ```
 
-该命令打开真实桌面窗口，确认新版播放器和模型单独启动，跳过后端、语音、天气与提醒。未安装角色资源的公共 CI 使用明确标注的合成透明图形检查同一播放器；合成检查不代表角色美术已安装或验收。本机交付另检查真实动画、菜单和朗读状态恢复。
+该命令打开真实桌面窗口，确认新版播放器和模型单独启动，跳过后端、语音、天气与提醒。相关检查包含真实随附资源、隔离用户目录与类路径加载；原有合成测试仍用于损坏／缺失资源等边界。窗口和资源检查不代表真实 API 连接或语音听感验收。
 
-删除前的完整版本保存在 [codex/legacy-model-archive-20261129](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)，提交 `cbeb705dd9ffeacdb9c2404557d5c6a870b8dcf6`。当前工程只使用新版模型，旧骨骼/PNG 帧资源、播放器、依赖和预览入口均已移除。资源缺失会提示导入新版，不再回退旧模型。正式 API/TTS 配置不随清理修改。
+删除前的完整版本保存在 [codex/legacy-model-archive-20261129](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)，提交 `cbeb705dd9ffeacdb9c2404557d5c6a870b8dcf6`。当前工程只使用新版模型，旧骨骼/PNG 帧资源、播放器、依赖和预览入口均已移除。默认自动准备随附资源；不恢复旧模型。正式 API/TTS 配置不随清理修改。
 
 ## 素材使用范围
 
-上游 [NOTICE](https://github.com/fengshiyangrouguan/dsh-closure-pet/blob/e1008aae230eeb65917593dae7de602d4c8e6204/NOTICE.md) 将角色动画限定为个人本机娱乐使用，并明确其不属于 MIT 美术授权。角色形象权利仍归原权利人，再分发前需取得相应权利。因此本仓库只提交导入器、播放器和合成测试，不提交视频或角色衍生帧。
+原始 [NOTICE](https://github.com/fengshiyangrouguan/dsh-closure-pet/blob/e1008aae230eeb65917593dae7de602d4c8e6204/NOTICE.md) 随资源保留，角色美术不属于上游代码的 MIT 授权。维护者于 2026-12-03 确认已取得公开再分发授权，当前素材据此随本项目提供；相关权利仍归各权利方，不因此获得对角色形象的通用开源授权。详见[资源声明](../art/bundled-resources.md)。

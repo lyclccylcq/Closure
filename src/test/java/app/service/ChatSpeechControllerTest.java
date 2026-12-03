@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ChatSpeechControllerTest {
     @TempDir
@@ -376,6 +377,89 @@ class ChatSpeechControllerTest {
         controller.stop();
 
         assertEquals(List.of("start", "finish"), events);
+    }
+
+    @Test
+    void bundledOnlySpeechUsesRealLifecycleAndTemporaryCleanupWithoutDynamicSuccess() throws Exception {
+        var player = new RecordingPlayer();
+        var warnings = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var events = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var unavailable = new app.voice.VoiceSynthesisException("Dynamic voice is not configured");
+        var controller = ChatSpeechController.fromBundledVoice(true, player, warnings::add, unavailable, false);
+        controller.setSpeechLifecycleListener(listener(events));
+        controller.readyForSpeechFuture().get(3, java.util.concurrent.TimeUnit.SECONDS);
+        var speech = controller.speakFixedPhraseAsync("别戳啦，我在呢。");
+        Path audio = player.files.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(audio != null && Files.size(audio) > 44);
+        assertEquals(List.of("start"), events);
+        player.finish();
+        speech.get(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(Files.exists(audio));
+        assertEquals(List.of("start", "finish"), events);
+        assertTrue(warnings.isEmpty());
+
+        var failed = controller.speakFullTextAsync("别戳啦，我在呢。");
+        assertTrue(failed.isCompletedExceptionally());
+        assertTrue(assertThrows(java.util.concurrent.CompletionException.class, failed::join)
+                .getCause() == unavailable);
+        assertTrue(player.files.isEmpty());
+        assertTrue(warnings.getLast().contains("Dynamic voice is not configured"));
+        assertTrue(controller.speakFixedPhraseAsync("未登记的固定文字。").isCompletedExceptionally());
+        assertTrue(player.files.isEmpty());
+    }
+
+    @Test
+    void bundledOnlySpeechHonorsInitialMuteStopReplacementAndUnmute() throws Exception {
+        var player = new RecordingPlayer();
+        var events = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var controller = ChatSpeechController.fromBundledVoice(false, player, message -> { },
+                new app.voice.VoiceSynthesisException("No dynamic backend"), false);
+        controller.setSpeechLifecycleListener(listener(events));
+        controller.speakFixedPhraseAsync("别戳啦，我在呢。").join();
+        assertTrue(player.files.isEmpty());
+        assertTrue(events.isEmpty());
+        controller.setAutoSpeakEnabled(true);
+        var first = controller.speakFixedPhraseAsync("别戳啦，我在呢。");
+        Path firstAudio = player.files.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(firstAudio != null && Files.exists(firstAudio));
+        var second = controller.speakFixedPhraseAsync("我正在假装很忙，配合一下。");
+        Path secondAudio = player.files.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(secondAudio != null && Files.exists(secondAudio));
+        assertTrue(first.isCompletedExceptionally());
+        assertFalse(Files.exists(firstAudio));
+        controller.setAutoSpeakEnabled(false);
+        assertTrue(second.isCompletedExceptionally());
+        assertFalse(Files.exists(secondAudio));
+        assertEquals(List.of("start", "finish"), events);
+        controller.speakFixedPhraseAsync("别戳啦，我在呢。").join();
+        assertTrue(player.files.isEmpty());
+        controller.setAutoSpeakEnabled(true);
+        var last = controller.speakFixedPhraseAsync("别戳啦，我在呢。");
+        Path lastAudio = player.files.poll(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(lastAudio != null && Files.exists(lastAudio));
+        controller.stop();
+        assertTrue(last.isCompletedExceptionally());
+        assertFalse(Files.exists(lastAudio));
+        assertEquals(List.of("start", "finish", "start", "finish"), events);
+    }
+
+    private static final class RecordingPlayer implements VoiceAudioPlayer {
+        private final java.util.concurrent.BlockingQueue<Path> files = new java.util.concurrent.LinkedBlockingQueue<>();
+        private CompletableFuture<Void> playback;
+        @Override public void play(Path path) { playAndWait(path); }
+        @Override public synchronized CompletableFuture<Void> playAndWait(Path path) {
+            playback = new CompletableFuture<>(); files.add(path); return playback;
+        }
+        @Override public void stop() {
+            CompletableFuture<Void> active;
+            synchronized (this) { active = playback; playback = null; }
+            if (active != null) active.cancel(true);
+        }
+        private void finish() {
+            CompletableFuture<Void> active;
+            synchronized (this) { active = playback; playback = null; }
+            active.complete(null);
+        }
     }
 
     private ChatSpeechController controller(

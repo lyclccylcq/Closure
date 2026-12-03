@@ -5,6 +5,8 @@ import app.voice.GptSovitsClient;
 import app.voice.GptSovitsConfig;
 import app.voice.FishAudioClient;
 import app.voice.FishAudioConfig;
+import app.voice.BundledFixedPhrases;
+import app.voice.BundledVoiceClient;
 import app.voice.VoiceProfileRegistry;
 import app.voice.VoiceSynthesisException;
 import app.voice.VoiceSynthesisClient;
@@ -109,17 +111,25 @@ public final class ChatSpeechController implements AutoCloseable {
                         config, new FishAudioClient(config), new AudioPlayerService(), warningSink);
                 System.out.println("CLOSURE_VOICE_CONFIGURED fish model=" + config.getModel());
                 return controller;
+            } catch (FishAudioConfig.MissingApiKeyException exception) {
+                if (exception.hasBundledPhrases()) {
+                    return fromBundledVoice(exception.isAutoSpeakEnabled(), new AudioPlayerService(),
+                            warningSink, exception, true);
+                }
+                return new ChatSpeechController(exception.isAutoSpeakEnabled(), warningSink, exception, true);
             } catch (RuntimeException exception) {
                 return new ChatSpeechController(true, warningSink, exception, true);
             }
         }
         boolean autoSpeakEnabled = autoSpeakEnabledFromConfig(warningSink);
         if (!GptSovitsConfig.hasLocalConfigFile() && !GptSovitsConfig.hasRequiredEnvironmentConfig()) {
-            return unavailable(
-                    autoSpeakEnabled,
-                    warningSink,
-                    new VoiceSynthesisException("本地语音配置不存在：" + GptSovitsConfig.localConfigPath())
-            );
+            VoiceSynthesisException cause = new VoiceSynthesisException(
+                    "本地语音配置不存在：" + GptSovitsConfig.localConfigPath());
+            String backend = System.getenv(GptSovitsConfig.ENV_BACKEND);
+            if (backend == null || backend.isBlank()) {
+                return fromBundledVoice(autoSpeakEnabled, new AudioPlayerService(), warningSink, cause, false);
+            }
+            return unavailable(autoSpeakEnabled, warningSink, cause);
         }
 
         try {
@@ -148,6 +158,16 @@ public final class ChatSpeechController implements AutoCloseable {
                 Map.of(SpeechEmotion.NEUTRAL, config.getVoiceProfile()), warningSink, true);
         return new ChatSpeechController(SpeechService.forHostedVoice(client, player),
                 profiles, config.isAutoSpeakEnabled(), warningSink, false, true);
+    }
+
+    /** Finite recordings reuse the ordinary request, stop, mute and playback lifecycle. */
+    static ChatSpeechController fromBundledVoice(boolean autoSpeakEnabled, VoiceAudioPlayer player,
+                                                 Consumer<String> warningSink, Throwable dynamicUnavailable,
+                                                 boolean hostedVoice) {
+        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, BundledFixedPhrases.profile()),
+                warningSink, true);
+        return new ChatSpeechController(SpeechService.forHostedVoice(new BundledVoiceClient(dynamicUnavailable), player),
+                profiles, autoSpeakEnabled, warningSink, false, hostedVoice);
     }
 
     private static ChatSpeechController unavailable(

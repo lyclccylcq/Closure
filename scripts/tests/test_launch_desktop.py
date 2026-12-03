@@ -76,6 +76,19 @@ class DesktopLauncherTest(unittest.TestCase):
         self.assertNotIn("test", command); self.assertNotIn("javafx:run", command)
         self.assertEqual(launch.cached_dependencies(self.root, self.jdk), [self.jar])
 
+    def test_large_bundled_media_use_metadata_while_the_index_stays_content_hashed(self):
+        directory=self.root/"src/main/resources/bundled/art";directory.mkdir(parents=True)
+        media=directory/"page.png";media.write_bytes(b"media bytes")
+        index=directory/"index.properties";index.write_text("hash=first")
+        before=launch.build_identity(self.root)
+        original=Path.read_bytes
+        def checked(path):
+            if path==media:raise AssertionError("A cache fingerprint must not reread large payloads")
+            return original(path)
+        with patch.object(Path,"read_bytes",checked):self.assertEqual(before,launch.build_identity(self.root))
+        index.write_text("hash=other");self.assertNotEqual(before,launch.build_identity(self.root))
+        before=launch.build_identity(self.root);media.write_bytes(b"different media");self.assertNotEqual(before,launch.build_identity(self.root))
+
     def test_build_failure_does_not_publish_cache_or_launch(self):
         with patch.object(launch.subprocess, "run", return_value=Mock(returncode=1)), self.assertRaises(launch.StartupError):
             launch.prepare_desktop(self.root, self.jdk, {}, True)

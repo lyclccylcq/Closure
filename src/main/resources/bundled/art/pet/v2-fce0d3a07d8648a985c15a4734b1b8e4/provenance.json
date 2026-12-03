@@ -1,0 +1,78 @@
+{
+  "source": "https://github.com/fengshiyangrouguan/dsh-closure-pet",
+  "commit": "e1008aae230eeb65917593dae7de602d4c8e6204",
+  "files": [
+    {
+      "file": "idle.webm",
+      "git_blob": "7cf8a0c4191a458500bdced7776db23821c95a0a",
+      "sha256": "0fc547aa644a4087f102ebeeebb6579a91de95fdeba40d17ce805990bd721c3d",
+      "frames": 44
+    },
+    {
+      "file": "talk.webm",
+      "git_blob": "64bc97d01ebbe349862997c7b92e2bc4151d9049",
+      "sha256": "8a2686a2afb1533d970dde76bbaceac3abd47d4b97d857f457dc942600a8af6e",
+      "frames": 150
+    },
+    {
+      "file": "think_begin.webm",
+      "git_blob": "b7dad772dbba8ef3443c5b09fbe7c0732d49c6be",
+      "sha256": "f56a600203eebaa8ff107868f8f368b4e60e924e1ac8ab1367bf557a7ec23233",
+      "frames": 47
+    },
+    {
+      "file": "think_idle.webm",
+      "git_blob": "1b8547c66d5c45df60956057638d7a1a89e60b76",
+      "sha256": "84a5bb9c775b2b77dfe71413d29ee29603a4212203e7b48fe8e1390786671f14",
+      "frames": 64
+    },
+    {
+      "file": "think_exit.webm",
+      "git_blob": "f588b733e0a57525e4c7bfc25b2281c05468cce8",
+      "sha256": "4f4216a72eb3296e987a9d8f3d5063a08ea4d9e6e0a5b7089002bcded59c1922",
+      "frames": 47
+    },
+    {
+      "file": "sad_begin.webm",
+      "git_blob": "afb89e47484b8bc6dd988273a06edcf1393ebd06",
+      "sha256": "80971298e758eca227a903899f231f3c200a4190db0a946e18edefb43e55a199",
+      "frames": 77
+    },
+    {
+      "file": "sad_idle.webm",
+      "git_blob": "e22a5456a50f04d5818bca4aa7d67482d0020f75",
+      "sha256": "b89683ebdd71b33c6837346b00804b96290e09e903238c097a7f3a92d02f1e3f",
+      "frames": 64
+    },
+    {
+      "file": "sad_exit.webm",
+      "git_blob": "a934c070ea7ab5e9a8612ba5b1c9d15c881995a3",
+      "sha256": "124e1af02a03d41d30a6ad01afac6e7d2e6f529ded2772b556da7350465d4475",
+      "frames": 77
+    },
+    {
+      "file": "happy.webm",
+      "git_blob": "49817fb86eff99aeb070ff227ac1e95dd037a44c",
+      "sha256": "f28e88ab4ae0b39914f497be17b7cb7fee3ebba9b952ccdd1ea45743b7c08f23",
+      "frames": 85
+    },
+    {
+      "file": "celebrate.webm",
+      "git_blob": "7158308672dea714e2a6cdb22b71c039355b32c0",
+      "sha256": "8a7f98c3c75f98dd1b6f8994a16f6776add85bc250a24672988d872a9c546c27",
+      "frames": 60
+    },
+    {
+      "file": "interact_1.webm",
+      "git_blob": "3949439d226d94421815d9011234adb604a58f31",
+      "sha256": "ad47b545129c2397cd4a52309b9daa27adc9ba25723315c2f4c88ab14bdc7a05",
+      "frames": 72
+    },
+    {
+      "file": "interact_2.webm",
+      "git_blob": "d490a526f49141997d661cee17714b550122fd7e",
+      "sha256": "f649001aa752fb1b324c149816f5ce501ab225647fa9643f5140022c672bfd51",
+      "frames": 65
+    }
+  ]
+}

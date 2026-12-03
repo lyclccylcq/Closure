@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "BundledResourcesWindowTest": "nativeBundledResourcesTest",
     "ResetWatchWindowTest": "nativeResetWatchTest",
     "WorkbenchSettingsMenuTest": "nativeSettingsMenuTest",
     "MemoryWindowTest": "nativeMemoryTest",
@@ -36,6 +37,8 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "bundled-art": (["app/assets/BundledAssetsTest.java", "app/character/animation/sprite/SpriteModelTest.java", "app/ui/chat/WorkbenchAssetsTest.java"], [], ["BundledResourcesWindowTest"]),
+    "bundled-voice": (["app/voice/Bundled*Test.java", "app/voice/FishAudioClientTest.java", "app/voice/FishAudioConfigTest.java", "app/service/ChatSpeechControllerTest.java"], [], []),
     "reset-feed": (["app/resetwatch/ResetFeedTest.java"], [], []),
     "course-ai-import": (["app/reminder/AiCourseScheduleImportConverterTest.java"], [], []),
     "reset-watch": (["app/resetwatch/*Test.java"], [], ["ResetWatchWindowTest"]),
@@ -207,6 +210,10 @@ def groups_for(path, dependency_delta=None):
             if token in path:
                 return {group}, []
         raise ScopeError("Script needs an affected-test mapping: " + path)
+    if path.startswith("src/main/resources/bundled/art/") or Path(path).name in {"BundledAssets.java", "BundledAssetsTest.java", "BundledResourcesWindowTest.java", "SpriteModel.java", "WorkbenchAssets.java", "WorkbenchMascot.java"}:
+        return {"bundled-art"}, []
+    if path.startswith("src/main/resources/bundled/voice/") or ("/voice/" in path and Path(path).name.startswith("Bundled")) or Path(path).name in {"FishAudioClient.java", "FishAudioConfig.java", "ChatSpeechController.java"}:
+        return {"bundled-voice"}, []
     if path == "src/main/java/app/Main.java":
         return {"startup"}, []
     if Path(path).name == "ResetFeed.java":
@@ -344,7 +351,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

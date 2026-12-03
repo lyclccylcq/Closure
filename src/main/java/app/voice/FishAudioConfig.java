@@ -47,10 +47,7 @@ public final class FishAudioConfig {
             throw new VoiceSynthesisException("fish.model 只接受 s2.1-pro-free 或 drama-3，请明确选择；不会自动切换模型。");
         }
         apiKey = value(environment, properties, ENV_API_KEY, PROPERTY_API_KEY, "");
-        if (apiKey.isEmpty()) {
-            throw new VoiceSynthesisException("缺少 Fish API 凭据：请在本机配置 CLOSURE_FISH_API_KEY 或 fish.apiKey。");
-        }
-        if (apiKey.length() > 512 || !apiKey.matches("[A-Za-z0-9._~+/=-]+")) {
+        if (!apiKey.isEmpty() && (apiKey.length() > 512 || !apiKey.matches("[A-Za-z0-9._~+/=-]+"))) {
             throw new VoiceSynthesisException("Fish API 凭据格式无效，请检查本机配置。");
         }
         referenceId = value(environment, properties, ENV_REFERENCE_ID, PROPERTY_REFERENCE_ID,
@@ -69,6 +66,25 @@ public final class FishAudioConfig {
             throw new VoiceSynthesisException("voice.autoSpeak 必须是 true 或 false。");
         }
         autoSpeakEnabled = Boolean.parseBoolean(autoSpeak);
+        // Parse the public identity and mute setting before reporting an absent key.
+        // Dynamic configuration remains unusable; only the finite exact-identity fallback is eligible.
+        if (apiKey.isEmpty()) throw new MissingApiKeyException(this);
+    }
+
+    public static final class MissingApiKeyException extends VoiceSynthesisException {
+        private final boolean bundledPhrasesAvailable;
+        private final boolean autoSpeakEnabled;
+
+        private MissingApiKeyException(FishAudioConfig config) {
+            super("缺少 Fish API 凭据：请在本机配置 CLOSURE_FISH_API_KEY 或 fish.apiKey。");
+            bundledPhrasesAvailable = FREE_MODEL.equals(config.model)
+                    && DEFAULT_REFERENCE_ID.equals(config.referenceId)
+                    && "https://api.fish.audio".equals(config.baseUri.toString());
+            autoSpeakEnabled = config.autoSpeakEnabled;
+        }
+
+        public boolean hasBundledPhrases() { return bundledPhrasesAvailable; }
+        public boolean isAutoSpeakEnabled() { return autoSpeakEnabled; }
     }
 
     /** Merely inspecting backend selection must not load credentials or local voice files. */

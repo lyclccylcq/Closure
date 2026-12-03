@@ -31,7 +31,7 @@ public final class SpriteModel {
     public static Path localDirectory() {
         String configured = System.getProperty("closure.petAssetsDirectory", System.getenv("CLOSURE_PET_ASSETS_DIRECTORY"));
         return configured == null || configured.isBlank()
-                ? Path.of(System.getProperty("user.home"), ".closure", "assets", "pet") : Path.of(configured);
+                ? app.assets.BundledAssets.directory("pet").orElseGet(() -> Path.of(System.getProperty("user.home"), ".closure", "assets", "pet")) : Path.of(configured);
     }
 
     /** Main warms the first page off the EDT; construction reuses that verified model. */
