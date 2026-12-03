@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0066",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Present Closure with a professional illustrated project README",
+  "objective": "Replace the progress-log style homepage with a concise public project README that introduces shipped capabilities, real UI previews, quick start, configuration, support and documentation, while retaining detailed user guidance.",
+  "architecture": [
+    "Documentation-only change from verified main 2d306ff29853ea10b624bf2d73586b3081196426. Reuse the clean attached readme-progress independent checkout rather than creating another worktree; preserve the active bundled-resources checkout and original installed entry. Codex implements directly, no Claude or subagents.",
+    "Create a project landing README with a clear identity, real interface screenshots, feature overview, requirements/platform boundaries, direct startup, optional AI/TTS configuration, common entry points, documentation links, development and contribution guidance, roadmap and resource credits. Preserve source-only distribution and read-only Git diff limits; do not present it as an autonomous coding agent or invent a project-wide license.",
+    "Move existing detailed interactions, account estimation, reset monitor, memory and reminder instructions to docs/user-guide.md, adapting relative paths/anchors and removing transient developer-update narration. Avoid duplicating detailed implementation history in the homepage.",
+    "Copy two existing verified synthetic/isolated UI captures byte-for-byte into docs/images; inspect all images and retain public provenance, source version and hashes. No private messages, account data, keys, local paths or real API calls. No invented UI mockups or regenerated artwork.",
+    "Only README.md, user-guide Markdown and screenshot/provenance files change, plus the task contract. The exact selector must select no Python/Java/native suites, builds or startup. Check Markdown links/anchors, images and commands against the repo, render a local README preview and inspect the result. Reuse unchanged executable/resource trees; do not rebuild or relaunch the pet for a docs change.",
+    "Publish a reviewed draft PR, wait for current and fresh-ready required checks, merge exact head and verify main CI and documentation-only delivery. Sync the original source checkout only if clean; do not rewrite the installed launcher."
+  ],
+  "non_goals": [
+    "No app/UI/runtime/API/configuration changes, new features, user-data access, generated screenshots, real service calls or personal profile README edits."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "docs/images/*"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "README reads as a polished public project homepage with accurate shipped features, runnable startup/configuration instructions, clear platform and service limits and useful docs/contribution navigation.",
+      "verification": "Review complete textual diff against public source/templates and shipped main; check local links and anchors, feature limits and render readability."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Real screenshots illustrate the current UI without private content; detailed prior instructions remain reachable and resource rights are accurately attributed.",
+      "verification": "Inspect both original and included captures, source-version/provenance/hash proof, valid repository-relative embeds and resource notices; inspect rendered desktop and narrow preview."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Documentation reaches main through the authorized workflow without unrelated testing or runtime changes.",
+      "verification": "Exact base/head plan has empty Python/Java/native/build/startup selections; scoped checks, real packet review/current/fresh-ready CI/precise merge/main CI and docs-only delivery; executable trees and original launcher remain identical."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Screenshots use controlled demo data and document the interface, not live account balances or actual model response quality.",
+    "Code is publicly available but a repository-wide license must not be invented; artwork/font/audio notices retain their individual scopes."
+  ],
+  "rollback": "Revert the documentation merge; no application runtime, private configuration, installed entry or user state changes.",
+  "review_budget": {
+    "max_diff_bytes": 3000000
+  }
+}
