@@ -119,6 +119,29 @@ class FishAudioConfigTest {
         }
     }
 
+    @Test
+    void missingKeyStillReportsMuteAndExactBundledIdentityWithoutCreatingDynamicConfig() {
+        Properties settings = new Properties();
+        settings.setProperty("voice.autoSpeak", "false");
+        var missing = assertThrows(FishAudioConfig.MissingApiKeyException.class,
+                () -> FishAudioConfig.fromProperties(settings));
+        assertTrue(missing.hasBundledPhrases());
+        assertFalse(missing.isAutoSpeakEnabled());
+        for (String[] changed : new String[][]{{"fish.model", "drama-3"},
+                {"fish.referenceId", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, {"fish.baseUrl", "https://example.invalid"}}) {
+            Properties other = new Properties(); other.setProperty(changed[0], changed[1]);
+            var error = assertThrows(FishAudioConfig.MissingApiKeyException.class,
+                    () -> FishAudioConfig.fromProperties(other));
+            assertFalse(error.hasBundledPhrases());
+        }
+        assertFalse(assertThrows(FishAudioConfig.MissingApiKeyException.class,
+                () -> FishAudioConfig.from(Map.of("CLOSURE_VOICE_BACKEND", "fish-drama3"), new Properties()))
+                .hasBundledPhrases());
+        assertFalse(assertThrows(FishAudioConfig.MissingApiKeyException.class,
+                () -> FishAudioConfig.from(Map.of("CLOSURE_VOICE_AUTO_SPEAK", "false"), new Properties()))
+                .isAutoSpeakEnabled());
+    }
+
     private Properties required() {
         Properties properties = new Properties();
         properties.setProperty("fish.apiKey", "synthetic-test-token");

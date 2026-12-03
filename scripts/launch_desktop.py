@@ -23,7 +23,13 @@ def fingerprint(paths, root):
     for path in sorted(paths):
         value.update(path.relative_to(root).as_posix().encode())
         value.update(b"\0")
-        value.update(path.read_bytes())
+        # Bundled media are verified by their hashed index and runtime loader. Avoid
+        # reading 140 MB twice on every cached launch; ordinary code stays content-hashed.
+        if "bundled" in path.relative_to(root).parts and path.suffix in {".png", ".wav"}:
+            metadata = path.stat()
+            value.update(f"media:{metadata.st_size}:{metadata.st_mtime_ns}".encode())
+        else:
+            value.update(path.read_bytes())
         value.update(b"\0")
     return value.hexdigest()
 

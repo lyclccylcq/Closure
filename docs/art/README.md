@@ -2,7 +2,9 @@
 
 工作台保持原有布局和简中字体，参考 DSH 可露主题的紫色按钮、蓝青色选中涂层与轻量扫描线。图标来自固定公开版本 [dsh-closure-skin · e26d58d](https://github.com/fengshiyangrouguan/dsh-closure-skin/tree/e26d58d2042b88efdb2a66b93a8edb30a68a524a)。设置按钮采用其中的 `src/icons/perm-full.png` 小蝙蝠。
 
-代码/样式按 MIT 许可；游戏美术另有权利声明，仅用于个人本机。本项目不提交这些新素材，不安装/运行插件，不导入其字体或音频。来源 blob 清单见 `workbench-assets.json`；样式参考版权属于 FSYRG，MIT 文本附在本目录。
+代码/样式按 MIT 许可；游戏美术另有权利声明。维护者已确认公开再分发授权，原始来源与声明保留，详见[随附资源](bundled-resources.md)。当前七个图标已随仓库和构建产物提供，默认自动准备，无需用户手动安装皮肤；不安装或运行 DSH 插件，不恢复已移除的界面音效。来源 blob 清单见 `workbench-assets.json`；样式参考版权属于 FSYRG，MIT 文本附在本目录。
+
+自定义主题可选用原导入器：
 
 ```bash
 python3 scripts/import_workbench_assets.py --skin /本机/dsh-closure-skin
@@ -10,4 +12,6 @@ python3 scripts/import_workbench_assets.py --skin /本机/dsh-closure-skin
 
 导入器只读取并验证七个固定 PNG 的 Git blob，写入 `~/.closure/assets/workbench/theme`。重新导入前保留原目录备份，不修改角色动画、工作台 idle 资源、密钥或余额配置。旧 `--pet` 参数保留兼容但不会读取该目录。不再导入或播放点击/完成等界面音效，也不需要 ffmpeg。
 
-缺少主题、素材被修改时使用内置图标或蝙蝠轮廓回退，无需联网。`closure.workbenchThemeDirectory` 可覆盖个人主题目录。角色语音汇报仍使用原有 TTS。
+默认使用随附主题；显式指定的主题目录缺少或损坏素材时，保留内置图标或蝙蝠轮廓回退，无需联网。`closure.workbenchThemeDirectory` 可覆盖个人主题目录。角色语音汇报仍使用原有 TTS。
+
+导入自定义主题后，通过 JVM 参数 `-Dclosure.workbenchThemeDirectory=/自选主题目录` 指定它；默认启动仍优先使用随附主题。

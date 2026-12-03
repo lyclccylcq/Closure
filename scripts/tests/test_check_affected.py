@@ -84,6 +84,18 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(isolated["native"], []); self.assertFalse(isolated["startup"])
         self.assertTrue(isolated["build"])
 
+    def test_bundled_assets_select_only_owned_art_and_fixed_speech_paths(self):
+        art = checks.select(["src/main/resources/bundled/art/index.properties", "src/main/java/app/assets/BundledAssets.java", "src/main/java/app/character/animation/sprite/SpriteModel.java", "src/main/java/app/ui/chat/WorkbenchAssets.java"])
+        self.assertEqual(art["java"], ["app.assets.BundledAssetsTest", "app.character.animation.sprite.SpriteModelTest", "app.ui.chat.WorkbenchAssetsTest"])
+        self.assertEqual(art["native"], ["BundledResourcesWindowTest"])
+        self.assertTrue(art["build"]); self.assertFalse(art["startup"])
+        voice = checks.select(["src/main/resources/bundled/voice/index.properties", "src/main/java/app/voice/FishAudioClient.java", "src/main/java/app/service/ChatSpeechController.java", "src/test/java/app/voice/FishAudioClientTest.java", "src/test/java/app/voice/FishAudioConfigTest.java", "src/test/java/app/service/ChatSpeechControllerTest.java"])
+        self.assertIn("app.voice.FishAudioClientTest", voice["java"])
+        self.assertIn("app.voice.FishAudioConfigTest", voice["java"])
+        self.assertIn("app.service.ChatSpeechControllerTest", voice["java"])
+        self.assertFalse(any("GptSovits" in name or "Qwen" in name for name in voice["java"]))
+        self.assertEqual(voice["native"], []); self.assertTrue(voice["build"])
+
     def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
                                "src/main/resources/ui/settings-menu.css",

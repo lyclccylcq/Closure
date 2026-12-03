@@ -1,0 +1,3 @@
+Personal local use only. Game artwork are not covered by MIT.
+Source: fengshiyangrouguan/dsh-closure-skin.
+See their LICENSE/NOTICE.md and Closure docs/art/README.md.

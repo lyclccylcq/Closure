@@ -26,7 +26,7 @@ final class WorkbenchAssets {
     static WorkbenchAssets local() {
         String override = System.getProperty("closure.workbenchThemeDirectory");
         return new WorkbenchAssets(override == null || override.isBlank()
-                ? Path.of(System.getProperty("user.home"), ".closure/assets/workbench/theme") : Path.of(override));
+                ? app.assets.BundledAssets.directory("theme").orElseGet(() -> Path.of(System.getProperty("user.home"), ".closure/assets/workbench/theme")) : Path.of(override));
     }
     synchronized Optional<Path> path(String key) {
         if (!KEYS.contains(key)) return Optional.empty();

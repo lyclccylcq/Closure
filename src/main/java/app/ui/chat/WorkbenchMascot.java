@@ -82,7 +82,7 @@ final class WorkbenchMascot extends ImageView {
                 System.getenv("CLOSURE_WORKBENCH_MASCOT_DIRECTORY"));
         try {
             Path directory = configured == null || configured.isBlank()
-                    ? Path.of(System.getProperty("user.home"), ".closure", "assets", "workbench")
+                    ? app.assets.BundledAssets.directory("mascot").orElseGet(() -> Path.of(System.getProperty("user.home"), ".closure", "assets", "workbench"))
                     : Path.of(configured);
             Path metadata = directory.resolve("idle.properties");
             if (!Files.isRegularFile(metadata)) return null;

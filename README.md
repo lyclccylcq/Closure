@@ -23,7 +23,7 @@
 | 账户短报 | 工作台点击可露，文字与语音汇报消耗／余额；OpenAI 使用组织 Costs 与手动同步后的余额估算 |
 | 账户设置 | 左下角小蝙蝠「设置／管理」入口；macOS 钥匙串保存 Admin key，保存状态与输入内容分开显示 |
 | 主题与排版 | DSH 可露主题配色、按钮图标、蓝青选中层；简中字体、无用户头像的切角气泡，界面音效已移除 |
-| 固定触碰语音 | 六条台词首次成功生成后缓存，重启后复用；日常聊天与查账仍实时合成 |
+| 固定触碰语音 | 六条现有台词随项目提供，默认声线可直接复用；其他声线按各自缓存处理，动态回复仍实时合成 |
 | 额度重置监测 | 关注 Tibo 的公开公告，上线一次、之后每 12 小时后台检查；问候后播报简短日期，手动可重播最近消息 |
 | 天气与提醒 | 按本地时间问候、简报当地天气且不念地名；工作休息提醒、课程／Deadline 导入与当天定时事项 |
 
@@ -40,14 +40,13 @@ git clone https://github.com/lyclccylcq/Closure.git
 cd Closure
 ```
 
-首次运行前，按[本机模型导入说明](docs/character/new-model.md)取得固定版本的角色动画，并安装支持 `libvpx-vp9` 的 FFmpeg。随后导入并启动：
+仓库已包含当前十二段角色动画、工作台主题图标和固定语音。克隆后直接启动，无需另找素材、安装 FFmpeg 或执行导入脚本：
 
 ```bash
-python3 scripts/import_pet_model.py "/本机资源包/assets/video"
-./mvnw javafx:run
+scripts/launch-desktop.command
 ```
 
-角色动画保存在 `~/.closure/assets/pet/`，不随公开仓库分发；只有导入时需要 FFmpeg，应用运行时无需它。
+首次运行会校验并自动准备内置美术资源，后续复用版本化缓存；不会覆盖手动指定的资源目录。资源随源码和构建产物提供，断网也能加载。来源、再分发说明及清单见[随附资源](docs/art/bundled-resources.md)。六条固定触碰语音可离线播放；动态 AI 与语音服务仍使用用户自己的配置。
 
 普通 Maven 启动读取本机的 AI 和语音配置。使用 Fish 朗读请配置 API key 后运行对应脚本。[Fish 配置与启动](#fish-云端语音)
 
@@ -67,7 +66,7 @@ scripts/launch-desktop.command --runtime-directory "/原运行目录"
 
 ### 人物资源
 
-当前工程只包含新版播放器。资源导入、动作与缺少资源时的处理见[新版模型说明](docs/character/new-model.md)。
+当前工程只包含新版播放器。随附资源、动作与自定义覆盖见[新版模型说明](docs/character/new-model.md)。
 
 如果本机有多个 JDK，可在当前终端设置 `JAVA_HOME` 指向 JDK 21 后再运行。macOS 可使用：
 
@@ -82,7 +81,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 - **安静待机**：长时间未交互时暂停闲聊，仍使用待机画面。新版没有行走或睡眠素材，因此不提供行走和自主走动。
 - **旧版保存**：旧模型及其播放器已归档到 [codex/legacy-model-archive-20261129](https://github.com/lyclccylcq/Closure/tree/codex/legacy-model-archive-20261129)，当前工程已移除旧模型资源、播放器、依赖和兼容入口。
 
-[新版素材、安装、动作与验证](docs/character/new-model.md) · [旧版骨骼行为](docs/character-behavior.md)
+[随附素材、动作与验证](docs/character/new-model.md) · [旧版骨骼行为](docs/character-behavior.md)
 
 ## 工作台
 
@@ -94,7 +93,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 - **点击查账**：点击右下角可露，用同一次查询汇报消耗与余额。文字显示在模型上方的临时气泡，配合角色语音，不显示常驻账本。查询保持手形光标，文字提示进度；等待超过 15 秒会结束本次等待并允许重试。
 - **设置／管理**：左下角的小蝙蝠按钮提供「API 账户管理」「会话与记忆」和「额度重置提醒」。API 小窗口仍仅提供 Admin key 的「保存／重置」和「同步余额…」。工作台模型没有右键菜单；打开设置或保存密钥不会自动查询、播报。关闭工作台时同时关闭设置并取消未完成查询。
 
-主题参考 DSH 可露皮肤的深靛紫配色、按钮图标与蓝青选中涂层，正文使用随应用分发的 Noto Sans SC 常规／粗体。用户消息没有头像和名称，采用随内容收缩的紫灰切角气泡。界面点击与完成音效及其开关已移除，角色 TTS 保留。[主题素材与本机导入](docs/art/README.md) · [字体来源与许可](src/main/resources/ui/fonts/source-manifest.json)
+主题参考 DSH 可露皮肤的深靛紫配色、按钮图标与蓝青选中涂层，正文使用随应用分发的 Noto Sans SC 常规／粗体。用户消息没有头像和名称，采用随内容收缩的紫灰切角气泡。界面点击与完成音效及其开关已移除，角色 TTS 保留。[随附主题与自定义覆盖](docs/art/README.md) · [字体来源与许可](src/main/resources/ui/fonts/source-manifest.json)
 
 ## API 账户与余额估算
 
@@ -198,7 +197,7 @@ bash deploy/tts/start-fish-preview.sh
 
 可通过 `CLOSURE_FISH_MODEL=drama-3` 显式选择 Drama3。型号、环境变量、错误处理和本地语音入口见 [Fish 接入说明](deploy/tts/FISH.md)。
 
-Fish 路径会朗读一次时段天气启动问候，替换旧固定开场录音。主动聊天、余额汇报、Tibo 额度消息及未缓存的固定触碰台词使用当前语音服务；Tibo 自动提醒与手动检查都可朗读，后台闲聊和普通日程提醒仍只显示文字。六条固定触碰台词首次成功生成后保存在被 Git 忽略的 `.runtime/fish-voice/fixed-lines/`，之后复用同一份音频。普通聊天、天气问候、余额汇报与额度消息实时合成，不写入固定台词缓存；相同文字重新合成时可能有不同读法。
+Fish 路径会朗读一次时段天气启动问候，替换旧固定开场录音。主动聊天、余额汇报、Tibo 额度消息及未缓存的固定触碰台词使用当前语音服务；Tibo 自动提醒与手动检查都可朗读，后台闲聊和普通日程提醒仍只显示文字。项目已附带六条默认声线的固定触碰音频，精确匹配相同公共请求身份时直接播放，不请求云端。其他声线的固定台词首次成功生成后仍保存在被 Git 忽略的 `.runtime/fish-voice/fixed-lines/`，之后复用同一份音频。普通聊天、天气问候、余额汇报与额度消息实时合成，不写入固定台词缓存；相同文字重新合成时可能有不同读法。
 
 ### GPT-SoVITS 与本地 Qwen
 

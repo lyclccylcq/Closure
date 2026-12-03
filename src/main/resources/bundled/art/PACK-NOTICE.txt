@@ -1,0 +1,19 @@
+Closure bundled artwork pack
+
+The project maintainer confirmed on 2026-12-03 that authorization for public
+redistribution of these current artwork resources with Closure was obtained.
+This records the maintainer's confirmation; it is not independent verification
+of the authorization or a blanket MIT license grant for the artwork.
+Character and artwork rights remain with their respective rights holders.
+The original notices and provenance are preserved in this pack.
+
+Pet animations and welcome mascot:
+https://github.com/fengshiyangrouguan/dsh-closure-pet
+Pinned source commit: e1008aae230eeb65917593dae7de602d4c8e6204
+The welcome mascot is derived from that source's idle.webm.
+
+Workbench icons:
+https://github.com/fengshiyangrouguan/dsh-closure-skin
+Pinned source commit: e26d58d2042b88efdb2a66b93a8edb30a68a524a
+
+See docs/art/bundled-resources.md for the inventory and provenance.
