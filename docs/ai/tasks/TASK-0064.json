@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0064",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Refresh README for shipped desktop, memory and reset monitor features",
+  "objective": "Update project documentation to match the delivered 2026-12-03 behavior, with clear startup, voice and monitoring instructions and honest feature limits.",
+  "architecture": [
+    "Documentation-only update from verified main 4a6a50ccf4f0cae908f52b5fed126adeb50a7e29 in an independent managed checkout. Codex implements directly; one read-only Codex subagent checks the related public profile README. No Claude.",
+    "Update the project date and capability overview, integrate cached direct-JVM startup into the startup section, document optional course AI initialization on actual fallback import, and make Tibo background fetching and source-free short bubbles explicit.",
+    "Reconcile Fish voice wording with actual reset announcement behavior; preserve the public-source attribution in monitoring settings and the distinction between public quota news and private account spend/estimated balance. Keep the Codex-style UI versus autonomous development-agent distinction.",
+    "Only README.md and this versioned task contract change in Closure. Exact affected plan must select no Java/Python/native suites or builds. Validate diff, local Markdown targets/anchors and claims against the shipped code. Reuse unchanged executable tree and already-installed release evidence; do not rebuild, restart windows or rewrite the launcher for prose.",
+    "Check the related public profile README separately and preserve its unrelated content. Publish the reviewed Closure draft PR, wait for current/fresh-ready CI, merge exact head and verify main CI plus documentation-only delivery."
+  ],
+  "non_goals": [
+    "No app/config/API/model changes, live paid calls, visual redesign or new features. No personal data or private configuration reads."
+  ],
+  "allowed_paths": [
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "README accurately describes currently delivered startup, optional course AI, Tibo notifications and Fish reset speech, with clear limits and no stale contradictory copy.",
+      "verification": "Read actual source and full final diff; validate updated internal links and anchors."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Documentation update reaches GitHub without unrelated code changes or runtime checks; related profile text is reconciled if stale.",
+      "verification": "Exact base/head plan has empty test/runtime/build selections; real review, CI/merge/main CI and final remote content validation; executable tree and original desktop entry preserved."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Public documentation describes implemented behavior, not independent user acceptance or a real API connectivity test."
+  ],
+  "rollback": "Revert the documentation commits; no app runtime, state or credentials change.",
+  "review_budget": {
+    "max_diff_bytes": 50000
+  }
+}
