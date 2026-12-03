@@ -72,7 +72,7 @@ class DesktopLauncherTest(unittest.TestCase):
         with patch.object(launch.subprocess, "run", side_effect=built) as build:
             self.assertEqual(launch.prepare_desktop(self.root, self.jdk, {"JAVA_HOME":"/jdk21"}, True), ([self.jar], "built-jvm"))
         command = build.call_args.args[0]
-        self.assertIn("-o", command); self.assertIn("-DskipTests", command); self.assertIn("-DincludeScope=runtime", command)
+        self.assertIn("-o", command); self.assertIn("clean", command); self.assertIn("-DskipTests", command); self.assertIn("-DincludeScope=runtime", command)
         self.assertNotIn("test", command); self.assertNotIn("javafx:run", command)
         self.assertEqual(launch.cached_dependencies(self.root, self.jdk), [self.jar])
 

@@ -51,7 +51,7 @@ def cached_dependencies(checkout, jdk):
         cache = json.loads((checkout / "target/desktop-launch.json").read_text())
         paths = [Path(row["path"]) for row in cache["dependencies"]]
         if (cache["version"] != CACHE_VERSION or cache["jdk"] != str(jdk)
-                or not paths or any(not path.is_absolute() or path.suffix != ".jar" for path in paths)
+                or not paths or any(not path.is_absolute() or path.suffix != ".jar" or not path.is_file() for path in paths)
                 or cache["source"] != build_identity(checkout)
                 or cache["output"] != output_identity(checkout)
                 or cache["dependencies"] != dependency_signature(paths)):
@@ -75,13 +75,13 @@ def prepare_desktop(checkout, jdk, environment, offline=False):
     paths = cached_dependencies(checkout, jdk)
     if paths is not None:
         return paths, "cached-jvm"
-    with build_lock(checkout / "target"):
+    with build_lock(checkout / ".ai-workflow"):
         paths = cached_dependencies(checkout, jdk)
         if paths is not None:
             return paths, "cached-jvm"
         output = checkout / "target/desktop-classpath.txt"
         command = [str(checkout / "mvnw"), "-q"] + (["-o"] if offline else [])
-        command += ["-DskipTests", "compile", DEPENDENCY_GOAL, "-DincludeScope=runtime",
+        command += ["-DskipTests", "clean", "compile", DEPENDENCY_GOAL, "-DincludeScope=runtime",
                     "-Dmdep.regenerateFile=true", "-Dmdep.outputFile=" + str(output)]
         result = subprocess.run(command, cwd=checkout, env=environment)
         if result.returncode:
