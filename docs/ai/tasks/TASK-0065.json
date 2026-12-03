@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0065",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "Bundle current character art and fixed speech for automatic first launch",
   "objective": "A fresh clone/build includes the current model, theme, mascot and six existing fixed voice clips; first startup prepares them automatically without an installation Markdown guide, FFmpeg or real TTS generation.",
@@ -42,7 +42,9 @@
     "docs/character/new-model.md",
     "docs/art/README.md",
     "docs/art/bundled-resources.md",
-    "deploy/tts/FISH.md"
+    "deploy/tts/FISH.md",
+    "src/main/java/app/voice/FishAudioConfig.java",
+    "src/test/java/app/voice/FishAudioConfigTest.java"
   ],
   "acceptance_criteria": [
     {
