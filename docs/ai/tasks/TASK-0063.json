@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0063",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Start from cached JVM and defer optional course AI; hide reset bubble credit",
+  "objective": "Reduce repeated startup work, avoid eager course-AI configuration failure at launch, prove reset source I/O is independent of UI startup and remove the source link from reset bubbles.",
+  "architecture": [
+    "Codex directly implements in an independent managed checkout from verified main cb375f421984a351df93d3725796e7aa19af7c83. The user requested investigation/fix on 2026-12-03. Do not read private configuration, keys, actual schedules or chats. Preserve the current running app and private runtime.",
+    "Observed launcher always runs Maven compile plus javafx:run. Use one build to compile and resolve runtime classpath with pinned Maven dependency plugin, then a validated fingerprinted local launch cache and direct JDK module launch. Include all main sources/resources and built output fingerprints, Java home and dependency file metadata; invalid/missing inputs rebuild. Normal cached launch invokes no Maven/network. Use the selected runtime as actual subprocess cwd; smoke mode verifies it in Java without loading user services.",
+    "The actual running JVM already uses the intended private runtime and its config files exist/readable; no evidence of deletion. User clarified the warning is course analysis. Defer the optional course AI converter/config/client construction until the actual fallback import request; retain local parsing, existing CSV normalization, asynchronous failure, and no configuration write. Do not claim the private AI settings were validated.",
+    "Move default reset HTTP client construction into the existing reset worker request path. No source request, HTTP setup or artificial delay should gate model display or weather greeting. Prove a blocked synthetic fetch does not block start or the EDT. Preserve twelve-hour polling and greeting/audio sequencing.",
+    "Reset text/speech route through the normal shared bubble, without its source credit. Keep settings source/post links available. Native desktop and workbench assertions require hidden credit plus the same short spoken text, manual replay, failure status and lifecycle.",
+    "Add narrow course-import and reset-feed test mappings; retain exact PetWindow reset-region proof. Only affected launcher/selector Python, source/lazy/import Java suites and reset/startup native windows run. No broad speech, weather, other reminders or account regression.",
+    "After actual review, current and fresh-ready CI, exact-head merge and main CI, verify the original installed launcher twice in offline smoke mode, including a cache hit and actual runtime cwd. No live paid API/TTS or reading secret contents."
+  ],
+  "non_goals": [
+    "No private settings rewrite, API token validation/network call, generic AI client rewrite, changed quota polling schedule, user-process kill or unrelated UI redesign."
+  ],
+  "allowed_paths": [
+    "scripts/launch_desktop.py",
+    "scripts/tests/test_launch_desktop.py",
+    "src/main/java/app/Main.java",
+    "src/main/java/app/reminder/AiCourseScheduleImportConverter.java",
+    "src/test/java/app/reminder/AiCourseScheduleImportConverterTest.java",
+    "src/main/java/app/resetwatch/ResetFeed.java",
+    "src/test/java/app/resetwatch/ResetFeedTest.java",
+    "src/test/java/app/resetwatch/ResetWatchTest.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "A valid built launch bypasses Maven and starts the actual Java app from the chosen runtime; changed/missing build/dependency inputs rebuild safely.",
+      "verification": "Launcher cache/invalidation/argv/error tests, actual module smoke with cwd assertion, two original-entry runs with cache-hit marker and recorded timings."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Optional course AI configuration/client is not initialized at application startup; it resolves lazily once on real fallback import while preserving successful parsing and honest failure.",
+      "verification": "Injected lazy factory tests and existing converter behavior tests; no private file content read or changed."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Tibo source setup/fetch cannot gate desktop startup and reset bubbles have no source line while text/speech and settings still work.",
+      "verification": "Lazy client and blocked-source/EDT tests, actual reset desktop/workbench native assertions with hidden source and matching hosted synthetic speech, precise affected scope and CI/delivery."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "First build or changed files still need Maven; cached launches are invalidated by source/build/dependency changes.",
+    "The private AI configuration has not been read or validated. The course warning alone does not establish a chat API failure."
+  ],
+  "rollback": "Revert the merge and restore the prior original launcher; ignored build cache can be regenerated. Private runtime and reminder state stay unchanged.",
+  "review_budget": {
+    "max_diff_bytes": 140000
+  }
+}
