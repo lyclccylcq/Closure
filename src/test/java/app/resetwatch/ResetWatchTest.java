@@ -103,7 +103,13 @@ class ResetWatchTest {
             return new Snapshot(clock.instant(), List.of());
         }, clock);
         try {
-            watch.start(); assertTrue(entered.await(2, TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+                    () -> javax.swing.SwingUtilities.invokeAndWait(watch::start));
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            var responsive = new AtomicBoolean();
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+                    () -> javax.swing.SwingUtilities.invokeAndWait(() -> responsive.set(true)));
+            assertTrue(responsive.get(), "An unfinished public fetch must not block the UI");
             var queued = watch.checkNow(); watch.close(); assertTrue(queued.isDone()); assertTrue(queued.isCancelled());
         } finally { watch.close(); }
     }

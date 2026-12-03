@@ -68,7 +68,7 @@ class ResetWatchWindowTest {
             clock.advance(); current.set(notice("10002", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS));
             await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone())));
-            fx(() -> { var root = desktopBubble().getScene().getRoot(); assertTrue(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
+            fx(() -> { var root = desktopBubble().getScene().getRoot(); assertFalse(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
 
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
             await(() -> {
@@ -82,11 +82,9 @@ class ResetWatchWindowTest {
             fx(() -> {
                 root(workbench).applyCss(); root(workbench).layout();
                 var credit = root(workbench).lookup("#reset-watch-source");
-                assertTrue(credit.isVisible());
-                var creditBounds = credit.localToScene(credit.getBoundsInLocal());
-                var portrait = root(workbench).lookup("#workbench-mascot");
-                assertTrue(creditBounds.getMaxY() <= portrait.localToScene(portrait.getBoundsInLocal()).getMinY());
-                assertTrue(creditBounds.getHeight() >= 14, "The credit must be fully visible outside the message scroll area");
+                assertFalse(credit.isVisible());
+                assertFalse(credit.isManaged(), "No source line should reserve bubble space");
+                assertTrue(root(workbench).lookup("#workbench-mascot").isVisible());
                 capture(root(workbench), "workbench-notice");
                 var image = root(workbench).lookup("#workbench-mascot");
                 image.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 5, 5, 5, 5, MouseButton.PRIMARY, 1, false, false, false, false, true, false, false, false, false, true, null));
@@ -121,7 +119,7 @@ class ResetWatchWindowTest {
             String cachedReport = spoken.poll(3, TimeUnit.SECONDS); assertNotNull(cachedReport);
             assertTrue(cachedReport.contains("上次消息是")); assertTrue(cachedReport.contains("重置额度")); assertEquals(4, calls.get());
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(cachedReport));
-            fx(() -> { assertTrue(root(workbench).lookup("#reset-watch-source").isVisible()); capture(root(workbench), "manual-report"); return null; });
+            fx(() -> { assertFalse(root(workbench).lookup("#reset-watch-source").isVisible()); capture(root(workbench), "manual-report"); return null; });
             fx(() -> { assertTrue(text(settings().getScene().getRoot()).contains("每 12 小时"));
                 assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("重置预告"));
                 var page = settings().getScene().getRoot(); page.applyCss(); page.layout();
@@ -148,7 +146,7 @@ class ResetWatchWindowTest {
             fx(() -> { capture(settings().getScene().getRoot(), "reset-voice-error"); return null; });
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
-            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true linkedCredit=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true speechFailureVisible=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
+            System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true bubbleCreditHidden=true settingsCreditPreserved=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true speechFailureVisible=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
         } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); watch.close(); registry.close(); speech.close(); }
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }

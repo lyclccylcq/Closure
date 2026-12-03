@@ -15,7 +15,8 @@ import java.util.concurrent.Flow;
 public final class ResetFeed implements AutoCloseable {
     public static final URI SOURCE = URI.create("https://codex-reset.com/");
     private static final int MAX_BODY = 1_048_576;
-    private final HttpClient http;
+    private HttpClient http;
+    private final java.util.function.Supplier<HttpClient> clients;
     private final URI endpoint, forecastEndpoint;
     private final Clock clock;
     private volatile CompletableFuture<?> pending;
@@ -51,12 +52,19 @@ public final class ResetFeed implements AutoCloseable {
     }
 
     public ResetFeed() {
-        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build(),
+        this(() -> HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build(),
                 URI.create("https://codex-reset.com/api/feed?locale=zh"), URI.create("https://codex-reset.com/api/forecast?locale=zh"), Clock.systemUTC());
     }
     ResetFeed(HttpClient http, URI endpoint, Clock clock) { this(http, endpoint, null, clock); }
     ResetFeed(HttpClient http, URI endpoint, URI forecastEndpoint, Clock clock) {
-        this.http = http; this.endpoint = endpoint; this.forecastEndpoint = forecastEndpoint; this.clock = clock;
+        this(() -> http, endpoint, forecastEndpoint, clock);
+    }
+    ResetFeed(java.util.function.Supplier<HttpClient> clients, URI endpoint, URI forecastEndpoint, Clock clock) {
+        this.clients = Objects.requireNonNull(clients); this.endpoint = endpoint; this.forecastEndpoint = forecastEndpoint; this.clock = clock;
+    }
+    private synchronized HttpClient client() {
+        if (http == null) http = Objects.requireNonNull(clients.get());
+        return http;
     }
 
     public Snapshot fetch() throws IOException {
@@ -77,7 +85,7 @@ public final class ResetFeed implements AutoCloseable {
     private String read(URI uri, long deadline) throws IOException {
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).header("Accept", "application/json")
                 .header("User-Agent", "Closure/1.0 (+https://github.com/lyclccylcq/Closure)").GET().build();
-        var operation = http.sendAsync(request, info -> new LimitedBody()); pending = operation;
+        var operation = client().sendAsync(request, info -> new LimitedBody()); pending = operation;
         try {
             var response = operation.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
             if (response.statusCode() == 429) throw new FeedException("消息源限流，已延后检查。", retryAfter(response.headers().firstValue("Retry-After").orElse(""), clock.instant()));

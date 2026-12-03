@@ -17,6 +17,27 @@ class ResetFeedTest {
     }
     static String feed(String... rows) { return "{\"fetched_at\":\"" + NOW + "\",\"stale\":false,\"events\":[" + String.join(",", rows) + "]}"; }
 
+    @Test void httpClientIsCreatedOnlyOnTheFirstWorkerRequest() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] data = feed().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, data.length); exchange.getResponseBody().write(data); exchange.close();
+        }); server.start();
+        var calls = new AtomicInteger(); var onEdt = new AtomicBoolean();
+        try (var client = new ResetFeed(() -> {
+            calls.incrementAndGet(); onEdt.set(javax.swing.SwingUtilities.isEventDispatchThread());
+            return HttpClient.newHttpClient();
+        }, URI.create("http://127.0.0.1:" + server.getAddress().getPort()), null, Clock.fixed(NOW, ZoneOffset.UTC))) {
+            assertEquals(0, calls.get());
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try { return client.fetch(); } catch (IOException error) { throw new RuntimeException(error); }
+            }).get(3, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(1, calls.get()); assertFalse(onEdt.get());
+            client.fetch(); assertEquals(1, calls.get());
+        } finally { server.stop(0); }
+    }
+
     @Test void distinguishesResetFromPreviewAndBankedWithoutPromotingUnknownHints() {
         var data = ResetFeed.parse(feed(row("10001", "reset", "\"announcement_state\":\"announced\""),
                 row("10002", "reset", "\"announcement_state\":\"announced\",\"preview\":true"),

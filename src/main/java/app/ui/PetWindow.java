@@ -616,7 +616,7 @@ public class PetWindow extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 if (disposing || completed.isCancelled()) { completed.cancel(false); return; }
                 try {
-                    CompletableFuture<Void> speaking = showResetWatchMessage(report.text(), report.notice() != null);
+                    CompletableFuture<Void> speaking = showResetWatchMessage(report.text());
                     completed.whenComplete((value, error) -> { if (completed.isCancelled()) speaking.cancel(true); });
                     speaking.whenComplete((value, error) -> { if (error == null) completed.complete(null); else completed.completeExceptionally(error); });
                 } catch (RuntimeException error) { completed.completeExceptionally(error); }
@@ -627,13 +627,8 @@ public class PetWindow extends JFrame {
         resetWatch.start();
     }
 
-    private CompletableFuture<Void> showResetWatchMessage(String text, boolean linkedSource) {
-        if (!linkedSource) showSpeechBubble(text, javafx.util.Duration.seconds(18));
-        else if (workbenchDocked && workbenchWindow != null) workbenchWindow.showResetNotice(text, javafx.util.Duration.seconds(18));
-        else {
-            if (speechBubbleWindow == null) speechBubbleWindow = new PetSpeechBubbleWindow();
-            speechBubbleWindow.showResetNextTo(getBounds(), text, javafx.util.Duration.seconds(18));
-        }
+    private CompletableFuture<Void> showResetWatchMessage(String text) {
+        showSpeechBubble(text, javafx.util.Duration.seconds(18));
         return speechController == null ? CompletableFuture.completedFuture(null) : speechController.speakFullTextAsync(text);
     }
 
