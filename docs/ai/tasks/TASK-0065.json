@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0065",
-  "spec_version": 2,
+  "spec_version": 3,
   "status": "READY",
   "title": "Bundle current character art and fixed speech for automatic first launch",
   "objective": "A fresh clone/build includes the current model, theme, mascot and six existing fixed voice clips; first startup prepares them automatically without an installation Markdown guide, FFmpeg or real TTS generation.",
@@ -13,7 +13,8 @@
     "Bundled fixed speech is available without generating TTS or shipping credentials. Use exact default public identity mapping for configured Fish; support finite fixed phrases when no dynamic backend is configured, with the existing mute/stop/cancel/lifecycle behavior. Arbitrary chat/weather/account text continues to require the chosen API/backend and never becomes a bundled personal cache.",
     "Use independent Codex agents for allowlisted art packaging and voice integration; root owns the resolver, loader integration, selector, overall review and delivery. No Claude. Validate actual bundled media mechanically against canonical local source hashes/PCM headers and representative rendered art; do not dump binary data into model context.",
     "Large binary review packet is permitted up to 250 MB for these explicitly authorized assets; audit complete binary Git objects against signed-off source manifest and hashes, read all textual code/metadata diffs and view real images. Keep individual tracked files below GitHub limits; do not add Git LFS installation requirements.",
-    "Only related asset/sprite/theme/mascot/fixed-speech/controller/launcher tests and selected native startup/art/model fixtures run. New asset paths get explicit mapping. Verify isolated home and JAR/classpath startup, first extraction/cache reuse, resource completeness and no network/cloud generation; exact CI, merge, main CI and original-entry delivery remain gates."
+    "Only related asset/sprite/theme/mascot/fixed-speech/controller/launcher tests and selected native startup/art/model fixtures run. New asset paths get explicit mapping. Verify isolated home and JAR/classpath startup, first extraction/cache reuse, resource completeness and no network/cloud generation; exact CI, merge, main CI and original-entry delivery remain gates.",
+    "Main prewarms default theme/mascot resources in its existing background stage even when a custom pet overrides the bundled model. Keep per-page bundled repair bounded and preserve external overrides."
   ],
   "non_goals": [
     "No new AI calls, voice generation, user credential bundling, old model restoration, UI sound restoration or dynamic offline TTS model download."
@@ -44,7 +45,8 @@
     "docs/art/bundled-resources.md",
     "deploy/tts/FISH.md",
     "src/main/java/app/voice/FishAudioConfig.java",
-    "src/test/java/app/voice/FishAudioConfigTest.java"
+    "src/test/java/app/voice/FishAudioConfigTest.java",
+    "src/main/java/app/Main.java"
   ],
   "acceptance_criteria": [
     {
