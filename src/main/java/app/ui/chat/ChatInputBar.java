@@ -4,6 +4,7 @@ import app.ui.UiFonts;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
@@ -65,6 +66,11 @@ final class ChatInputBar extends HBox {
             inputField.setMinWidth(0);
             sendButton.setGraphic(WorkbenchTheme.glyph("send"));
             stopButton.setGraphic(WorkbenchTheme.glyph("stop"));
+            sendButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+            sendButton.setAccessibleText("发送");
+            sendButton.setTooltip(new Tooltip("发送消息 (Enter)"));
+            sendButton.disableProperty().bind(inputField.textProperty().map(String::isBlank));
+            WorkbenchTheme.chamfer(sendButton, 5);
             sendButton.setId("workbench-send");
             sendButton.getStyleClass().add("workbench-send");
             sendButton.setMinWidth(Region.USE_PREF_SIZE);
@@ -72,6 +78,7 @@ final class ChatInputBar extends HBox {
             stopButton.getStyleClass().add("workbench-stop");
             stopButton.setMinWidth(Region.USE_PREF_SIZE);
             Label shortcut=new Label("Enter 发送 · Shift+Enter 换行");
+            shortcut.setGraphic(WorkbenchTheme.glyph("keyboard"));
             shortcut.getStyleClass().add("workbench-shortcut");
             shortcut.setMinWidth(0);
             shortcut.setMaxWidth(Double.MAX_VALUE);
@@ -80,6 +87,7 @@ final class ChatInputBar extends HBox {
             actions.setAlignment(Pos.CENTER_LEFT);
             actions.getStyleClass().add("workbench-composer-actions");
             VBox surface=new VBox(inputField,actions);
+            WorkbenchTheme.chamfer(surface, 10);
             surface.getStyleClass().add("workbench-composer-surface");
             HBox.setHgrow(surface,Priority.ALWAYS);
             getChildren().add(surface);

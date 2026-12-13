@@ -159,6 +159,7 @@ class WorkbenchWindowTest {
             assertNotNull(view().lookup(".workbench-welcome"));
             assertButtonGraphic("workbench-new-session");
             assertButtonGraphic("workbench-project-entry");
+            assertSame(WorkbenchTheme.DIRECTORY, ((ImageView) button("workbench-project-entry").getGraphic()).getImage());
             assertFalse(filesToggle().isSelected());
             assertNull(files());
             capture("workbench-welcome");
@@ -227,11 +228,22 @@ class WorkbenchWindowTest {
             assertTrue(conversationWidth() < focusedWidth);
             assertNotNull(files());
             assertButtonGraphic("workbench-open-project");
+            assertSame(WorkbenchTheme.ADD_PROJECT, ((ImageView) button("workbench-open-project").getGraphic()).getImage());
+            var readOnly = (Label) view().lookup("#workbench-read-only");
+            assertNotNull(readOnly.getGraphic());
+            assertEquals("只读", readOnly.getText());
             view().openProject(project);
             return null;
         });
         await(() -> files().getItems().size() == 3);
-        fx(() -> { assertEquals("示例项目",button("workbench-project-entry").getText());selectChange("z-outside.txt");return null; });
+        fx(() -> {
+            assertEquals("示例项目", button("workbench-project-entry").getText());
+            view().applyCss(); view().layout();
+            assertSame(WorkbenchTheme.OPEN_DIRECTORY, ((ImageView) button("workbench-project-entry").getGraphic()).getImage());
+            assertNotNull(files().lookup(".glyph-file"));
+            selectChange("z-outside.txt");
+            return null;
+        });
         await(() -> preview().getText().contains("符号链接"));assertFalse(fx(()->preview().getText()).contains("outside the selected project"));
         fx(() -> {selectChange("sample.bin");return null;});await(()->preview().getText().contains("Binary files"));
         fx(() -> {selectChange("src/WorkspaceTask.java");return null;});

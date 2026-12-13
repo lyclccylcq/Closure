@@ -1,97 +1,133 @@
+/* Closure workbench · DSH palette and scanlines inspired by FSYRG. See docs/art/README.md. */
 .workbench {
-    -fx-background-color: #111021;
-    -fx-base: #211e36;
-    -fx-accent: #ae9bff;
-    -fx-focus-color: #c1b1ff;
-    -fx-faint-focus-color: #b3a0ff26;
+    -fx-background-color: #0c0c19;
+    -fx-base: #1b1831;
+    -fx-accent: #35e0d0;
+    -fx-focus-color: #35e0d0;
+    -fx-faint-focus-color: #35e0d024;
+    -closure-lines: linear-gradient(from 0px 0px to 0px 3px, repeat, #cdbfff08 0%, #cdbfff08 30%, transparent 30%, transparent 100%);
+    -closure-stripes: linear-gradient(from 0px 0px to 0px 4px, repeat, #dcd7ff10 0%, #dcd7ff10 25%, transparent 25%, transparent 100%);
 }
 
 .workbench-navigation {
-    -fx-background-color: linear-gradient(to bottom, #1b1831 0%, #151428 100%);
-    -fx-border-color: transparent #35304b transparent transparent;
-    -fx-padding: 12 12 14 12;
+    -fx-background-color: linear-gradient(to bottom, #111124, #0b0c1a), -closure-lines;
+    -fx-border-color: transparent #352051 transparent transparent;
+    -fx-padding: 10 10 12 10;
 }
 
-.workbench-identity {
-    -fx-background-color:
-        linear-gradient(to right, #30244f 0%, #1d1b35 100%),
-        linear-gradient(from 0px 0px to 0px 4px, repeat, #ede7ff12 0%, #ede7ff12 25%, #ede7ff00 25%, #ede7ff00 100%);
-    -fx-background-radius: 5;
-    -fx-padding: 9 9 9 9;
-}
-
+.workbench-identity { -fx-padding: 9 5 14 5; }
 .workbench-brand {
-    -fx-text-fill: #f4efff;
+    -fx-text-fill: #b276ff;
+    -fx-effect: dropshadow(gaussian, #8400ff55, 7, 0, 0, 0);
 }
 
-.workbench-title, .workbench-heading {
-    -fx-text-fill: #d4c6ff;
-}
-
-.workbench-navigation > .workbench-heading {
-    -fx-padding: 7 5 0 5;
-}
+.workbench-heading { -fx-text-fill: #ac9ac4; }
+.workbench-navigation > .workbench-heading { -fx-padding: 13 10 0 10; }
 
 .workbench-toolbar {
-    -fx-background-color: #18162b;
-    -fx-padding: 10 14 10 14;
-    -fx-border-color: transparent transparent #3e3458 transparent;
+    -fx-background-color: linear-gradient(to right, #111021, #1b1231), -closure-lines;
+    -fx-padding: 10 16;
+    -fx-border-color: transparent transparent #41205e transparent;
 }
 
 .workbench-conversation-title {
-    -fx-font-size: 14px;
+    -fx-font-size: 15px;
     -fx-font-weight: bold;
     -fx-text-fill: #f0e9ff;
 }
 
-.workbench-action, .workbench-panel-toggle, .workbench-project-entry, .workbench-send, .workbench-stop {
-    -fx-background-radius: 5;
-    -fx-border-radius: 5;
-    -fx-padding: 5 9 5 9;
-    -fx-graphic-text-gap: 7;
-    -fx-text-fill: #e6dafa;
-    -fx-border-color: transparent;
+.workbench-glyph {
+    -fx-fill: transparent;
+    -fx-stroke: #b8a5ce;
+    -fx-stroke-width: 1.4;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
 }
+.glyph-send { -fx-stroke: white; -fx-stroke-width: 2.3; }
+.glyph-stop { -fx-fill: #d1bfdc; -fx-stroke: transparent; }
+.glyph-more { -fx-fill: #eeeaff; -fx-stroke: transparent; }
+.glyph-keyboard, .glyph-chat { -fx-stroke-width: 1.1; }
+.glyph-file { -fx-stroke: #87adff; }
+.glyph-memory, .glyph-reset-watch { -fx-stroke: #f4efff; -fx-stroke-width: 1.7; }
 
-.workbench-panel-toggle, .workbench-project-entry, .workbench-stop {
+.workbench-action, .workbench-panel-toggle, .workbench-project-entry, .workbench-shortcut-entry,
+.workbench-settings, .workbench-send, .workbench-stop, #workbench-quick-add {
     -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-border-color: transparent;
+    -fx-border-radius: 6;
+    -fx-padding: 6 9;
+    -fx-graphic-text-gap: 9;
+    -fx-text-fill: #e9e4f7;
+    -fx-cursor: hand;
 }
 
-.workbench-action, .workbench-panel-toggle:selected {
-    -fx-background-color: #2c2444;
-    -fx-border-color: #4c3e68;
+.workbench-action {
+    -fx-background-color: linear-gradient(to bottom, #423679, #291e58 60%, #191336), -closure-stripes;
+    -fx-border-color: #77609e;
 }
 
-.workbench-action:hover, .workbench-action:focused,
-.workbench-panel-toggle:hover, .workbench-panel-toggle:focused,
-.workbench-project-entry:hover, .workbench-project-entry:focused,
-.workbench-stop:hover, .workbench-stop:focused {
-    -fx-background-color: #392e53;
-    -fx-border-color: #8c78bd;
+#workbench-new-session {
+    -fx-padding: 8 12;
+    -fx-font-weight: bold;
+    -fx-font-size: 14px;
+    -fx-border-width: 2;
+    -fx-effect: dropshadow(gaussian, #070610, 3, 0.6, 1, 2);
 }
 
-.workbench-navigation > .workbench-action, .workbench-project-entry {
+.workbench-shortcut-entry, #workbench-project-entry, .workbench-settings {
     -fx-alignment: center-left;
+    -fx-font-size: 14px;
+    -fx-graphic-text-gap: 10;
+    -fx-padding: 6 10;
+}
+.workbench-settings {
+    -fx-padding: 10 12;
+    -fx-background-color: #211932;
+    -fx-border-color: #49335d;
+}
+.workbench-panel-toggle:selected {
+    -fx-background-color: #311751;
+    -fx-text-fill: #fcf6ff;
+}
+.workbench-panel-toggle:selected .workbench-glyph { -fx-stroke: #f6efff; }
+#workbench-toggle-navigation { -fx-padding: 7; }
+#workbench-quick-add {
+    -fx-background-color: linear-gradient(to bottom, #614999, #382868);
+    -fx-background-radius: 20;
+    -fx-border-color: #aa8bd9;
+    -fx-border-radius: 20;
+    -fx-padding: 7;
+}
+.workbench-action:hover, .workbench-action:focused, #workbench-quick-add:hover, #workbench-quick-add:focused {
+    -fx-background-color: linear-gradient(to bottom, #584492, #2a1e59), -closure-stripes;
+    -fx-border-color: #ba97ed;
+}
+.workbench-panel-toggle:hover, .workbench-project-entry:hover, .workbench-shortcut-entry:hover,
+.workbench-stop:hover, .workbench-settings:hover {
+    -fx-background-color: #312448;
+}
+.workbench-panel-toggle:focused, .workbench-project-entry:focused, .workbench-shortcut-entry:focused,
+.workbench-stop:focused, .workbench-settings:focused {
+    -fx-border-color: #b99be4;
 }
 
 .workbench-send {
-    -fx-background-color: #b5a5f5;
-    -fx-text-fill: #201634;
-    -fx-font-weight: bold;
+    -fx-background-color: linear-gradient(to bottom, #cb5084, #932558), -closure-stripes;
+    -fx-border-color: #f084ad;
+    -fx-border-width: 1.5;
+    -fx-padding: 8;
 }
-
+.workbench-send:disabled { -fx-opacity: 0.45; -fx-cursor: default; }
 .workbench-send:hover, .workbench-send:focused {
-    -fx-background-color: #cfc0ff;
-    -fx-border-color: #f3eaff;
+    -fx-background-color: linear-gradient(to bottom, #dd6496, #a53673), -closure-stripes;
+    -fx-border-color: #ffbfd8;
 }
 
-.workbench-conversation, .workbench-chat {
-    -fx-background-color: #121223;
+.workbench-conversation {
+    -fx-background-color: linear-gradient(to bottom right, #0b0b17, #100e21 65%, #18112c), -closure-lines;
 }
-
-.workbench-welcome {
-    -fx-background-color: transparent;
-}
+.workbench-chat, .workbench-welcome { -fx-background-color: transparent; }
 
 .workbench-welcome-name {
     -fx-text-fill: #f4eefe;
@@ -133,8 +169,8 @@
 }
 
 .workbench-pet-bubble {
-    -fx-background-color: #29223e;
-    -fx-border-color: #786295;
+    -fx-background-color: #262039;
+    -fx-border-color: #74608f;
     -fx-border-radius: 12;
     -fx-background-radius: 12;
     -fx-text-fill: #eee7fa;
@@ -154,14 +190,14 @@
 }
 
 .workbench-panels, .workbench-browser {
-    -fx-background-color: #2e2948;
+    -fx-background-color: #100e20;
     -fx-padding: 0;
 }
 
 .workbench-panels > .split-pane-divider,
 .workbench-browser > .split-pane-divider {
     -fx-padding: 0 2 0 0;
-    -fx-background-color: #483a63;
+    -fx-background-color: #3e2957;
 }
 
 .workbench-browser:vertical > .split-pane-divider {
@@ -169,46 +205,49 @@
 }
 
 .workbench-project {
-    -fx-background-color: #171529;
+    -fx-background-color: #131124;
     -fx-padding: 11 12 13 12;
 }
 
-.workbench-session-list, .workbench-file-tree {
+.workbench-project-card {
+    -fx-background-color: #1c1830;
+    -fx-border-color: #43365b;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 5 0 5 9;
+}
+.workbench-project-card .workbench-project-entry { -fx-padding: 5 6; -fx-graphic-text-gap: 5; }
+
+.workbench-session-list {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-border-color: transparent;
+    -fx-padding: 2;
 }
-
-.workbench-file-tree {
-    -fx-background-color: #151325;
-    -fx-border-color: #35304b;
-    -fx-border-radius: 4;
-}
-
-.workbench-session-list .list-cell, .workbench-file-tree .tree-cell {
+.workbench-session-list .list-cell {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: #dad3e9;
-    -fx-padding: 7 6 7 6;
-    -fx-graphic-text-gap: 7;
+    -fx-border-width: 1.5;
+    -fx-text-fill: #e2dcee;
+    -fx-padding: 7 9;
+    -fx-graphic-text-gap: 9;
+    -fx-font-size: 14px;
 }
-
-.workbench-session-list .list-cell:filled:hover, .workbench-file-tree .tree-cell:filled:hover {
-    -fx-background-color: #28243f;
+.workbench-session-list .list-cell:filled:hover {
+    -fx-background-color: #28223d;
+    -fx-background-radius: 11;
 }
-
-.workbench-session-list .list-cell:filled:selected,
-.workbench-file-tree .tree-cell:filled:selected {
-    -fx-background-color: #35294e;
-    -fx-background-radius: 5;
-    -fx-border-radius: 5;
-    -fx-border-color: #53436f;
-    -fx-text-fill: #f6eaff;
+.workbench-session-list .list-cell:filled:selected {
+    -fx-background-color: #070914, linear-gradient(to bottom, #3b70d0 0%, #2b56a8 55%, #1d3f82 100%),
+        linear-gradient(from 0px 0px to 0px 3px, repeat, #35e0d019 0%, #35e0d019 28%, transparent 28%, transparent 100%);
+    -fx-background-insets: 0, 1.5, 2;
+    -fx-background-radius: 11;
+    -fx-border-radius: 11;
+    -fx-border-color: #35e0d0b3;
+    -fx-text-fill: #edffff;
+    -fx-effect: dropshadow(gaussian, #35e0d033, 6, 0.1, 0, 0);
 }
-
-.workbench-file-tree .tree-cell .tree-disclosure-node .arrow {
-    -fx-background-color: #b3a5d1;
-}
+.workbench-session-list .list-cell:filled:selected .glyph-chat { -fx-stroke: #c3ffff; }
+.workbench-session-list:focused .list-cell:filled:selected .glyph-chat { -fx-stroke-width: 1.7; }
 
 .workbench-path, .workbench-shortcut {
     -fx-text-fill: #aaa2c4;
@@ -216,7 +255,7 @@
 }
 
 .workbench-preview-pane {
-    -fx-background-color: #171529;
+    -fx-background-color: #131124;
     -fx-padding: 12 0 0 0;
 }
 
@@ -254,21 +293,16 @@
 }
 
 .workbench-composer-surface {
-    -fx-background-color: #201a33;
-    -fx-border-color: #594775;
-    -fx-background-radius: 10;
-    -fx-border-radius: 10;
-    -fx-padding: 5 7 5 7;
+    -fx-background-color: linear-gradient(to bottom, #232134, #151520), -closure-stripes;
+    -fx-border-color: #68567e;
+    -fx-border-width: 2;
+    -fx-padding: 6 8;
 }
 
-.workbench-composer-surface:focus-within {
-    -fx-border-color: #a48cde;
-}
-
+.workbench-composer-surface:focus-within { -fx-border-color: #a88ad7; }
 .workbench-composer-input {
-    -fx-background-color: #201a33;
-    -fx-control-inner-background: #201a33;
-    -fx-background-radius: 7;
+    -fx-background-color: transparent;
+    -fx-control-inner-background: #1d1b2c;
     -fx-border-color: transparent;
     -fx-text-fill: #e7e0f2;
     -fx-prompt-text-fill: #b6aaca;
@@ -285,137 +319,34 @@
 .workbench-composer-actions {
     -fx-padding: 0 2 2 6;
 }
+.workbench-shortcut {
+    -fx-graphic-text-gap: 8;
+}
 
 .workbench .scroll-bar {
-    -fx-background-color: #171429;
+    -fx-background-color: transparent;
 }
 
 .workbench .scroll-bar .thumb {
-    -fx-background-color: #554569;
+    -fx-background-color: #5d4a79;
     -fx-background-radius: 3;
 }
 
-/* Closure workbench: palette/layering inspired by FSYRG's DSH skin (MIT styles).
-   Icons/SFX remain a verified personal local import; see docs/art/README.md. */
-.workbench {
-    -fx-background-color: #0c0c19;
-    -fx-base: #1b1831;
-    -fx-accent: #35e0d0;
-    -fx-focus-color: #35e0d0;
-    -fx-faint-focus-color: #35e0d024;
-}
-.workbench-navigation {
-    -fx-background-color: linear-gradient(to bottom, #17182c, #0d0e1d);
-    -fx-border-color: transparent #392656 transparent transparent;
-}
-.workbench-identity {
-    -fx-background-color: linear-gradient(to right, #201b36, #141526),
-        linear-gradient(from 0px 0px to 0px 4px, repeat, #c9b7ff09 0%, #c9b7ff09 24%, transparent 24%, transparent 100%);
-    -fx-background-radius: 10;
-    -fx-padding: 10 9;
-}
-.workbench-brand { -fx-text-fill: #f5efff; -fx-effect: dropshadow(gaussian, #b4a2ee44, 3, 0, 0, 0); }
-.workbench-heading { -fx-text-fill: #a79abf; }
-.workbench-toolbar {
-    -fx-background-color: linear-gradient(to bottom, #1a172c, #121224);
-    -fx-border-color: transparent transparent #40235d transparent;
-}
-.workbench-action, .workbench-panel-toggle, .workbench-project-entry, .workbench-send, .workbench-stop {
-    -fx-background-radius: 10;
-    -fx-border-radius: 10;
-    -fx-graphic-text-gap: 7;
-    -fx-padding: 7 10;
-    -fx-text-fill: #e8e0f7;
-}
-.workbench-action {
-    -fx-background-color: #080916, linear-gradient(to bottom, #3b2f7a 0%, #2f2566 40%, #1a1440 100%),
-        linear-gradient(from 0px 0px to 0px 4px, repeat, #ffffff09 0%, #ffffff09 25%, transparent 25%, transparent 100%);
-    -fx-background-insets: 0, 1, 2;
-    -fx-border-color: #79639e;
-    -fx-border-width: 1;
-}
-#workbench-new-session { -fx-padding: 8 12; -fx-font-weight: bold; }
-.workbench-action:hover, .workbench-action:focused,
-.workbench-panel-toggle:hover, .workbench-project-entry:hover, .workbench-stop:hover {
-    -fx-background-color: linear-gradient(to bottom, #453372, #282043);
-    -fx-border-color: #a884db;
-}
-.workbench-panel-toggle:selected, .workbench-panel-toggle:focused {
-    -fx-background-color: linear-gradient(to bottom, #304b87, #202f5c);
-    -fx-border-color: #35e0d099;
-    -fx-text-fill: #e6fdff;
-}
-.workbench-send {
-    -fx-background-color: linear-gradient(to bottom, #af3b85, #733066);
-    -fx-border-color: #d47cb3;
-    -fx-text-fill: #fff1fb;
-}
-.workbench-send:hover, .workbench-send:focused {
-    -fx-background-color: linear-gradient(to bottom, #c14c96, #8c397a);
-    -fx-border-color: #f2b5d9;
-}
-.workbench-glyph { -fx-fill: #eee5ff; }
-.workbench-conversation, .workbench-chat { -fx-background-color: #10101f; }
-.workbench-welcome {
-    -fx-background-color: transparent;
-}
-.workbench-session-list .list-cell:filled:hover, .workbench-file-tree .tree-cell:filled:hover {
-    -fx-background-color: #28223d;
-    -fx-background-radius: 12;
-}
-.workbench-session-list .list-cell:filled:selected, .workbench-file-tree .tree-cell:filled:selected {
-    -fx-background-color: #070914, linear-gradient(to bottom, #3b70d0 0%, #2b56a8 55%, #1d3f82 100%),
-        linear-gradient(from 0px 0px to 0px 3px, repeat, #35e0d019 0%, #35e0d019 28%, transparent 28%, transparent 100%);
-    -fx-background-insets: 0, 2, 3;
-    -fx-background-radius: 14;
-    -fx-border-radius: 14;
-    -fx-border-width: 1.5;
-    -fx-border-color: #35e0d0b3;
-    -fx-text-fill: #e6fdff;
-    -fx-effect: dropshadow(gaussian, #35e0d033, 7, 0.1, 0, 0);
-}
-.workbench-project { -fx-background-color: #141325; }
-.workbench-composer-surface {
-    -fx-background-color: #090a14, linear-gradient(to bottom, #242133, #171725);
-    -fx-background-insets: 0, 2;
-    -fx-border-color: #6d5b87;
-    -fx-border-width: 1.5;
-    -fx-background-radius: 12;
-    -fx-border-radius: 12;
-}
-.workbench-composer-surface:focus-within { -fx-border-color: #35e0d099; }
-.workbench-composer-input { -fx-background-color: transparent; -fx-control-inner-background: #1d1b2c; -fx-caret-color: #35e0d0; }
-.workbench-pet-bubble { -fx-background-color: #262039; -fx-border-color: #74608f; -fx-font-size: 12px; }
 .workbench-account-bubble-scroll, .workbench-account-bubble-scroll > .viewport {
     -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; -fx-border-width: 0;
-}
-.workbench .scroll-bar .thumb { -fx-background-color: #5d4a79; -fx-background-radius: 5; }
-
-.workbench-settings {
-    -fx-background-color: linear-gradient(to bottom, #29223f, #1c192f);
-    -fx-border-color: #594775;
-    -fx-background-radius: 10;
-    -fx-border-radius: 10;
-    -fx-padding: 9 12;
-    -fx-graphic-text-gap: 9;
-    -fx-text-fill: #e8e0f7;
-}
-.workbench-settings:hover, .workbench-settings:focused {
-    -fx-background-color: linear-gradient(to bottom, #3b2e58, #28203e);
-    -fx-border-color: #a884db;
 }
 
 /* Read-only project changes summary. */
 .workbench-change-list {
-    -fx-background-color: #151325;
+    -fx-background-color: #100f20;
     -fx-control-inner-background: #151325;
     -fx-padding: 0;
-    -fx-border-color: #322944;
+    -fx-border-color: #3f3355;
     -fx-border-radius: 6;
 }
 .workbench-change-list .list-cell { -fx-background-color: transparent; -fx-padding: 8; }
 .workbench-change-list .list-cell:filled:hover { -fx-background-color: #28223d; }
-.workbench-change-list .list-cell:filled:selected { -fx-background-color: #253960; }
+.workbench-change-list .list-cell:filled:selected { -fx-background-color: #292345; }
 .workbench-change-name { -fx-text-fill: #ede6fb; -fx-font-size: 12px; }
 .workbench-change-state { -fx-text-fill: #b1a3c5; -fx-font-size: 11px; }
 .workbench-added { -fx-text-fill: #76dba5; -fx-font-size: 12px; }

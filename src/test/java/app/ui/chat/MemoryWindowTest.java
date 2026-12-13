@@ -45,7 +45,7 @@ class MemoryWindowTest {
             final ChatWindow chat=desktop;await(()->text(root(chat)).contains("合成历史回答"));
             fx(()->{TextField field=(TextField)root(chat).lookup(".text-field");field.setText("跨入口合成输入");field.fireEvent(new javafx.event.ActionEvent());return null;});
             client.take().finish();await(()->text(root(first)).contains("同一条会话已接上。"));assertTrue(fx(()->text(root(chat))).contains("跨入口合成输入"));
-            fx(()->{editor(root(first)).setText("退出后保留的草稿");((WorkbenchView)root(first)).openMemory();return null;});
+            fx(()->{editor(root(first)).setText("退出后保留的草稿");((Button)root(first).lookup("#workbench-memory")).fire();return null;});
             await(()->memory()!=null&&memory().getScene().lookup("#memory-sessions")!=null);
             fx(()->{((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().select(1);return null;});
             fx(()->{Parent r=memory().getScene().getRoot();((TextField)r.lookup("#memory-key")).setText("回复偏好");((TextArea)r.lookup("#memory-value")).setText("解释时简洁一点");((Button)r.lookup("#memory-save")).fire();return null;});
