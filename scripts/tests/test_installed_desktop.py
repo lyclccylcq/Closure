@@ -115,6 +115,25 @@ class DesktopReleaseTest(unittest.TestCase):
         self.assertEqual(original, (self.root / "current.json").read_bytes())
         self.assertEqual([p.name for p in (self.root / "releases").iterdir()], [version])
 
+    def test_failed_selection_restores_previous_launcher_and_record(self):
+        version = self.install()
+        launcher_file = self.root / "launch_installed.py"
+        launcher_file.write_bytes(b"previous launcher")
+        with patch.object(installer, "select", side_effect=OSError("activation failed")):
+            with self.assertRaises(OSError):
+                self.install()
+        self.assertEqual(launcher.read_state(self.root)["current"]["id"], version)
+        self.assertEqual(launcher_file.read_bytes(), b"previous launcher")
+        self.assertEqual([p.name for p in (self.root / "releases").iterdir()], [version])
+
+    def test_explicit_runtime_can_recover_a_damaged_record_without_removing_old_files(self):
+        version = self.install()
+        (self.root / "current.json").write_bytes(b"{")
+        replacement = self.install()
+        self.assertEqual(launcher.read_state(self.root)["current"]["id"], replacement)
+        self.assertEqual(launcher.read_state(self.root)["runtime"], str(self.runtime))
+        self.assertTrue((self.root / "releases" / version / "Closure.jar").is_file())
+
     def test_restore_previous_verified_version_after_damage(self):
         first = self.install()
         self.modules["deps.jar"].write_bytes(b"update")

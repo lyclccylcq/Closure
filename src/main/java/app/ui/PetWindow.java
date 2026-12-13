@@ -638,7 +638,11 @@ public class PetWindow extends JFrame {
     }
 
     private void openResetWatchSettings() {
-        if (disposing || resetWatchWindow == null) return;
+        if (disposing) return;
+        if (resetWatchWindow == null) {
+            showSpeechBubble("提醒服务还在准备，请稍后重试。");
+            return;
+        }
         resetWatchWindow.show(workbenchDocked && workbenchWindow != null ? workbenchWindow.getBounds() : getBounds());
     }
 
@@ -1464,7 +1468,6 @@ public class PetWindow extends JFrame {
             workBreakReminder.dispose();
         }
         if (idleChatterTimer != null) idleChatterTimer.stop();
-        if (idleSleepTimer != null) idleSleepTimer.stop();
         if (idleSleepTimer != null) idleSleepTimer.stop();
         if (courseScheduleReminder != null) {
             courseScheduleReminder.dispose();

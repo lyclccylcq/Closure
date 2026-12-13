@@ -23,7 +23,7 @@ class PetStartupTest {
             count.incrementAndGet();
             onEdt.set(SwingUtilities.isEventDispatchThread());
             started.countDown();
-            return gate.join();
+            return gate.orTimeout(10, TimeUnit.SECONDS).join();
         }, result::complete, value -> result.complete("closed " + value), () -> result.complete("error")));
         SwingUtilities.invokeAndWait(() -> {
             assertFalse(startup.firstPaint().isDone());

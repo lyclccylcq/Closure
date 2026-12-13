@@ -122,7 +122,12 @@ def install(root, modules, java, runtime):
     require(not releases.is_symlink(), "版本目录不能是符号链接")
     previous = None
     if (root / "current.json").is_file():
-        old = read_state(root)
+        try:
+            old = read_state(root)
+        except (ValueError, ReleaseError):
+            # The caller supplied a runtime explicitly. Keep existing folders for manual recovery.
+            old = {}
+            print("原安装记录已损坏，旧版本目录已保留。", file=sys.stderr)
         for candidate in (old.get("current"), old.get("previous")):
             try:
                 verify_release(root, candidate)
@@ -142,8 +147,18 @@ def install(root, modules, java, runtime):
             require(name == Path(name).name and name.endswith(".jar"), "无效的程序包名")
             shutil.copyfile(source, directory / name)
         verify_window(release, verify_release(root, release))
-        write_atomic(root / "launch_installed.py", (SOURCE / "scripts/launch_installed.py").read_bytes())
-        select(root, release, previous, runtime)
+        launcher = root / "launch_installed.py"
+        require(not launcher.is_symlink(), "启动器不能是符号链接")
+        saved = launcher.read_bytes() if launcher.exists() else None
+        write_atomic(launcher, (SOURCE / "scripts/launch_installed.py").read_bytes())
+        try:
+            select(root, release, previous, runtime)
+        except Exception:
+            if saved is None:
+                launcher.unlink(missing_ok=True)
+            else:
+                write_atomic(launcher, saved)
+            raise
     except Exception:
         shutil.rmtree(directory)
         raise
@@ -175,7 +190,11 @@ def main():
             else:
                 selected = args.runtime_directory or os.environ.get("CLOSURE_RUNTIME_DIRECTORY")
                 if not selected and (root / "current.json").exists():
-                    selected = read_state(root)["runtime"]
+                    try:
+                        selected = read_state(root)["runtime"]
+                        require(isinstance(selected, str) and Path(selected).is_absolute(), "运行目录无效")
+                    except (KeyError, ValueError, ReleaseError) as error:
+                        raise ReleaseError("请用 --runtime-directory 指定原运行目录以恢复安装记录") from error
                 runtime = Path(selected).expanduser() if selected else Path.home() / ".closure/runtime"
                 if not selected:
                     runtime.mkdir(mode=0o700, parents=True, exist_ok=True)

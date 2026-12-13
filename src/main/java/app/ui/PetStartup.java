@@ -28,14 +28,14 @@ final class PetStartup implements AutoCloseable {
     }
 
     void afterPaint(Runnable start) {
-        painted.thenRunAsync(() -> {
+        painted.thenRun(() -> SwingUtilities.invokeLater(() -> {
             if (!closed) start.run();
-        }, SwingUtilities::invokeLater);
+        }));
     }
 
     <T> void prepare(Supplier<T> load, Consumer<T> attach, Consumer<T> discard, Runnable failed) {
         afterPaint(() -> CompletableFuture.supplyAsync(load, Thread::startVirtualThread)
-                .whenCompleteAsync((result, error) -> {
+                .whenComplete((result, error) -> SwingUtilities.invokeLater(() -> {
                     if (error != null) {
                         if (!closed) failed.run();
                     } else if (closed) {
@@ -43,7 +43,7 @@ final class PetStartup implements AutoCloseable {
                     } else {
                         attach.accept(result);
                     }
-                }, SwingUtilities::invokeLater));
+                })));
     }
 
     @Override public void close() {
