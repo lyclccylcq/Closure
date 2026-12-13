@@ -123,13 +123,13 @@ class AssistantReplyParserTest {
 
     @Test
     void memoryHintsAreOptionalPrivateAndOnlyAcceptedWhenRequested(){
-        String plain="{\"displayText\":\"引号\\\"与换行\\n\",\"speechText\":\"你好\",\"dominantEmotion\":\"NEUTRAL\"}";
+        String plain="{\"displayText\":\"引号\\\"与换行\\n下一行\",\"speechText\":\"你好\",\"dominantEmotion\":\"NEUTRAL\"}";
         String withHints=plain.replace("}",",\"memoryHints\":\"经历|旅行|去年我去旅行了\\n待办|课表|还要改课表\"}");
         assertThrows(IllegalArgumentException.class,()->parser.parseStructured(withHints));
         var result=parser.parseStructured(withHints,true);
         assertTrue(result.hints().contains("旅行"));
         assertEquals(plain,result.json());
-        assertEquals("引号\"与换行\n",result.reply().getDisplayText());
+        assertEquals("引号\"与换行\n下一行",result.reply().getDisplayText());
         assertEquals("你好",result.reply().getSpeechText());
         assertEquals("",parser.parseStructured(plain,true).hints());
         assertEquals("",parser.parseStructured(plain.replace("}",",\"memoryHints\":null}"),true).hints());

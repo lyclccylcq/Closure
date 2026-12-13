@@ -12,7 +12,7 @@ public final class AutomaticMemory {
     public static final String INSTRUCTIONS = """
 
             可选扩展字段 memoryHints 是一个字符串。仅从本轮用户亲口陈述的稳定事实、明确决定、共同经历、进度和待办中选择最多四条。没有就省略字段。
-            每行用“类别|主题|原文”，多行用 JSON 转义换行。类别限个人、项目、经历、进展、待办、完成。主题取原文里连续的简短名词。同一事项沿用相同主题。原文逐字复制完整短句，按逗号、句号或换行分隔，保留否定和时间。例：待办|启动速度|启动速度还需要再优化一下
+            每行用“类别|主题|原文”，多行用 JSON 转义换行。类别限个人、项目、经历、进展、待办、完成。主题取原文里连续的简短名词。同一事项沿用相同主题。原文逐字复制完整短句，按逗号、句号或换行分隔，保留否定和时间。示例格式为 待办|主题词|含主题词的完整用户分句
             跳过疑问、引文、示例、敏感内容、未经确认的推断和助手建议。不要在正文或朗读里提及扩展字段或承诺已存好。
             """;
 
@@ -63,7 +63,8 @@ public final class AutomaticMemory {
             String clause = clauses.group(1).strip();
             if (clauses.group(2).matches("[？?]") || clause.length() < 3 || clause.length() > 160
                     || clause.matches(".*(?:吗|么|呢|吧|可能|或许|要不要|打个比方|不确定|据说|假装|好像|是不是).*")
-                    || clause.matches("^(?:请|帮我|你|能否|能不能|怎么|如何|为什么|听说|建议|假定).*")) continue;
+                    || clause.matches("^(?:请(?!叫我|称呼我)|帮我|你|能否|能不能|怎么|如何|为什么|听说|建议|假定|接着上次|继续昨天).*")
+                    || clause.matches(".*(?:做到哪|停在哪|聊到哪|哪些|多少|哪里|还有谁|进度如何).*")) continue;
             Fact fact = classify(clause, suggestions.get(clause));
             if (fact != null) facts.put(fact.key(),fact);
         }
@@ -89,7 +90,8 @@ public final class AutomaticMemory {
             if (kind.equals("完成") || (kind.equals("个人") && !clause.startsWith("我"))) return null;
         } else return null;
         if (fleeting && !isWork(kind)) return null;
-        String topic = hint == null ? subject(clause) : hint[1].strip();
+        String topic = subject(clause);
+        if (hint != null && (!isWork(kind) || topic.equals(clause))) topic = hint[1].strip();
         if (topic.isEmpty()) topic = ConversationStore.shortText(clause,20);
         String prefix = isWork(kind) ? "工作" : kind;
         return new Fact(kind, prefix + " · " + topic, clause);

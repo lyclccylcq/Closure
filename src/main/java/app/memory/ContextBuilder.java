@@ -104,7 +104,8 @@ public final class ContextBuilder {
         return words;
     }
     private static boolean resumeIntent(String input) {
-        return input.length() <= 160 && input.strip().matches(
+        if (input.length()>160) return false;
+        return input.strip().matches(
                 "(?is).*(?:做到哪|停在哪|聊到哪|说到哪|进度如何|什么进展|还有什么没|还有哪些没|接着|接下来做什么|继续昨天|继续上次|上次.*(?:什么|哪|怎么)|昨天.*(?:什么|哪|怎么)|where did we leave off).*")
                 || input.strip().matches("继续[。！!？?]?");
     }
