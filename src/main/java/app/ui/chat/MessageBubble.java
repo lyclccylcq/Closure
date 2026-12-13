@@ -18,7 +18,7 @@ import java.net.URL;
 final class MessageBubble extends HBox {
     private final Label bubbleLabel;
 
-    MessageBubble(ChatMessage message,boolean workbench){
+    MessageBubble(ChatMessage message){
         super(8);
         boolean isUser=message.getRole().isUser();
 
@@ -28,12 +28,10 @@ final class MessageBubble extends HBox {
         setAlignment(isUser ? Pos.TOP_RIGHT : Pos.TOP_LEFT);
 
         if(isUser) getStylesheets().add(Objects.requireNonNull(getClass().getResource("/ui/message-bubbles.css")).toExternalForm());
-        bubbleLabel=createBubbleLabel(message.getContent(),workbench,isUser);
-        if(workbench){
-            // The row grows with the viewport. The label uses its natural width up to this limit.
-            bubbleLabel.maxWidthProperty().bind(Bindings.max(0, widthProperty()
-                    .subtract(isUser ? 0 : ChatStyles.AVATAR_SIZE+getSpacing()).multiply(isUser ? 0.85 : 1)));
-        }
+        bubbleLabel=createBubbleLabel(message.getContent(),isUser);
+        // The row grows with the viewport. The label uses its natural width up to this limit.
+        bubbleLabel.maxWidthProperty().bind(Bindings.max(0, widthProperty()
+                .subtract(isUser ? 0 : ChatStyles.AVATAR_SIZE+getSpacing()).multiply(isUser ? 0.85 : 1)));
         VBox contentColumn=createContentColumn(message,isUser);
         HBox.setHgrow(contentColumn,Priority.ALWAYS);
 
@@ -64,7 +62,7 @@ final class MessageBubble extends HBox {
         bubbleLabel.setText(content);
     }
 
-    private Label createBubbleLabel(String content,boolean workbench,boolean isUser){
+    private Label createBubbleLabel(String content,boolean isUser){
         Label label=new Label(content);
         if(isUser) {
             label.getStyleClass().add("user-message-bubble");
@@ -73,13 +71,8 @@ final class MessageBubble extends HBox {
         // JavaFX 自己处理文本测量和换行，避免 Swing JTextArea 手算尺寸的问题。
         label.setWrapText(true);
         label.setMinWidth(0);
-        label.setMaxWidth(workbench ? Double.MAX_VALUE : ChatStyles.BUBBLE_MAX_WIDTH);
-        if(workbench){
-            label.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-            label.getStyleClass().add(isUser ? "workbench-user-message" : "workbench-assistant-message");
-        }else if(!isUser){
-            label.setStyle(ChatStyles.BUBBLE_STYLE);
-        }
+        label.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        label.getStyleClass().add(isUser ? "workbench-user-message" : "workbench-assistant-message");
         UiFonts.applyJavaFxFont(label,14);
         return label;
     }

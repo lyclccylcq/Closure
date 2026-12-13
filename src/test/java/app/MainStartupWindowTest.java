@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfSystemProperty(named="closure.nativeMainStartupTest",matches="true")
 class MainStartupWindowTest {
     @Test
-    void startupCreatesOnlyThePetAndTheContextMenuCreatesAndRetainsTheWorkbench() throws Exception {
+    void startupCreatesOnlyThePetAndBothGesturesShareNexus() throws Exception {
         var profiles=new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
                 new VoiceProfile("synthetic",Path.of("unused-reference.wav"),"示例","zh")),message -> {},true);
         var spoken=new AtomicInteger();
@@ -78,8 +78,14 @@ class MainStartupWindowTest {
                 assertEquals(0,created.get(),"Showing the pet menu must not create a workbench");
                 JPopupMenu menu=(JPopupMenu)field(pet,"popupMenu");
                 assertTrue(menu.isShowing());
-                workbenchItem(menu).doClick();
+                assertNotNull(workbenchItem(menu).getIcon());
                 menu.setVisible(false);
+                clickPet(pet, 1);
+                assertNotNull(field(pet, "interactionClickTimer"));
+                assertEquals(0, created.get(), "Single click must only schedule the interaction bubble");
+                clickPet(pet, 2);
+                assertNull(field(pet, "interactionClickTimer"), "Double click cancels the interaction bubble");
+                assertEquals(1, created.get());
                 return null;
             });
             WorkbenchWindow workbench=swing(() -> (WorkbenchWindow)field(pet,"workbenchWindow"));
@@ -89,19 +95,22 @@ class MainStartupWindowTest {
                 assertEquals(1,created.get());
                 assertTrue(workbench.isShowing());
                 assertFalse(pet.isAlwaysOnTop());
+                assertFalse(pet.isShowing());
+                assertEquals("Closure · Nexus", workbench.getTitle());
                 assertSame(speech,workbench.speechController());
                 return null;
             });
             fx(() -> {
                 var root=((JFXPanel)workbench.getContentPane()).getScene().getRoot();
+                assertEquals("Nexus 会话", root.lookup("#workbench-sessions").getAccessibleText());
                 ((Button)root.lookup("#workbench-new-session")).fire();
                 assertEquals(2,((ListView<?>)root.lookup("#workbench-sessions")).getItems().size());
-                ((TextArea)root.lookup("#workbench-editor")).setText("只从模型右键菜单打开，重新打开保留输入。");
+                ((TextArea)root.lookup("#workbench-editor")).setText("双击打开，从菜单回来，草稿还在。");
                 root.applyCss(); root.layout();
                 Path directory=Path.of(System.getProperty("closure.startupEvidence","target/startup"));
                 Files.createDirectories(directory);
                 assertTrue(ImageIO.write(SwingFXUtils.fromFXImage(root.snapshot(null,null),null),
-                        "png",directory.resolve("workbench-from-pet-menu.png").toFile()));
+                        "png",directory.resolve("nexus-from-double-click.png").toFile()));
                 return null;
             });
             swing(() -> {
@@ -116,6 +125,7 @@ class MainStartupWindowTest {
                 workbenchItem(menu).doClick();
                 menu.setVisible(false);
                 assertSame(workbench,field(pet,"workbenchWindow"));
+                assertEquals(1, Arrays.stream(Window.getWindows()).filter(WorkbenchWindow.class::isInstance).count());
                 assertTrue(workbench.isShowing());
                 assertEquals(1,created.get());
                 return null;
@@ -123,13 +133,13 @@ class MainStartupWindowTest {
             fx(() -> {
                 var root=((JFXPanel)workbench.getContentPane()).getScene().getRoot();
                 assertEquals(2,((ListView<?>)root.lookup("#workbench-sessions")).getItems().size());
-                assertEquals("只从模型右键菜单打开，重新打开保留输入。",
+                assertEquals("双击打开，从菜单回来，草稿还在。",
                         ((TextArea)root.lookup("#workbench-editor")).getText());
                 return null;
             });
             assertEquals(0,spoken.get());
             System.out.println("CLOSURE_PET_MENU_STARTUP_NATIVE_PASS petOnly=true noHiddenWorkbench=true"
-                    + " menuCreates=true sameWindow=true sessions=true sharedSpeech=true noGeneration=true");
+                    + " doubleClickCreates=true menuRestores=true sameWindow=true sessions=true sharedSpeech=true noGeneration=true");
         }finally{
             swing(() -> { pet.dispose(); return null; });
             fx(() -> null);
@@ -143,9 +153,20 @@ class MainStartupWindowTest {
                 90,100,pet.getX()+90,pet.getY()+100,1,true,MouseEvent.BUTTON3));
     }
 
+    private static void clickPet(PetWindow pet, int count) throws Exception {
+        Component panel = (Component) field(pet, "petAnimationPanel");
+        for (int event : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
+            panel.dispatchEvent(new MouseEvent(panel, event, System.currentTimeMillis(), 0,
+                    90, 100, pet.getX() + 90, pet.getY() + 100, count, false, MouseEvent.BUTTON1));
+        }
+    }
+
     private static JMenuItem workbenchItem(JPopupMenu menu){
-        return Arrays.stream(menu.getComponents()).filter(JMenuItem.class::isInstance).map(JMenuItem.class::cast)
-                .filter(item -> "工作台".equals(item.getText())).findFirst().orElseThrow();
+        var items = Arrays.stream(menu.getComponents()).filter(JMenuItem.class::isInstance).map(JMenuItem.class::cast).toList();
+        assertTrue(items.stream().noneMatch(item -> "通讯".equals(item.getText()) || "工作台".equals(item.getText())));
+        var matches = items.stream().filter(item -> "Nexus".equals(item.getText())).toList();
+        assertEquals(1, matches.size());
+        return matches.getFirst();
     }
 
     private static Object field(Object object,String name) throws Exception{

@@ -99,7 +99,7 @@ final class WorkbenchView extends BorderPane {
         });
 
         sessions.setId("workbench-sessions");
-        sessions.setAccessibleText("工作台会话");
+        sessions.setAccessibleText(WorkbenchWindow.DISPLAY_NAME + " 会话");
         sessions.getStyleClass().add("workbench-session-list");
         sessions.setCellFactory(list -> new ListCell<>() {
             {

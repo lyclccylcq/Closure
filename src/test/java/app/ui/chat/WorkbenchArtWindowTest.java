@@ -25,14 +25,14 @@ class WorkbenchArtWindowTest {
     @Test void aNewMessageCanBeHitTestedBeforeTheFirstLayout() throws Exception {
         swing(() -> new JFXPanel());
         fx(() -> {
-            for (boolean workbench : List.of(false, true)) {
+            for (int width : List.of(90, 200)) {
                 var message = new app.chat.model.ChatMessage(app.chat.model.MessageRole.USER, "新消息");
-                var row = new MessageBubble(message, workbench);
+                var row = new MessageBubble(message);
                 var bubble = (Label) row.lookup(".user-message-bubble");
                 assertEquals(16, ((javafx.scene.shape.Polygon) bubble.getShape()).getPoints().size());
                 assertDoesNotThrow(() -> { row.getBoundsInLocal(); });
-                bubble.resize(200, 44);
-                assertEquals(200, bubble.getShape().getLayoutBounds().getWidth(), 0.01);
+                bubble.resize(width, 44);
+                assertEquals(width, bubble.getShape().getLayoutBounds().getWidth(), 0.01);
             }
             return null;
         });

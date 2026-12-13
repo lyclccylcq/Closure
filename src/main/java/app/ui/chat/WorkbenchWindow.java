@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class WorkbenchWindow extends JFrame {
+    public static final String DISPLAY_NAME = "Nexus";
+
     private volatile boolean disposed;
     private boolean choosingProject;
     private volatile boolean windowVisible;
@@ -100,7 +102,7 @@ public final class WorkbenchWindow extends JFrame {
     }
     private WorkbenchWindow(Supplier<ChatService> sessions,ChatSpeechController speech,boolean ownsSpeech,
                             CharacterActivityListener activity,app.memory.Conversations conversations){
-        super("Closure 工作台");
+        super("Closure · " + DISPLAY_NAME);
         this.speech = speech;
         this.ownsSpeech = ownsSpeech;
         UiFonts.applySwingDefaults();

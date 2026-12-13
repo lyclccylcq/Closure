@@ -47,7 +47,7 @@ final class HandoffPane extends BorderPane {
         this.exit = exit;
         setId("handoff-page");
         getStyleClass().add("workbench-conversation");
-        var back = action("back", "返回工作台", () -> { if (mayLeave()) exit.accept(null); });
+        var back = action("back", "返回 " + WorkbenchWindow.DISPLAY_NAME, () -> { if (mayLeave()) exit.accept(null); });
         var heading = label("handoff-heading", "工程部  /  交接记录");
         var header = new HBox(12, WorkbenchTheme.logo(), heading, scope, spacer(), back);
         header.getStyleClass().add("workbench-toolbar");

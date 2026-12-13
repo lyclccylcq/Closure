@@ -33,11 +33,8 @@ import java.util.function.Consumer;
 
 final class ChatView extends BorderPane {
     private static final Duration REPLY_STREAM_INTERVAL=Duration.millis(95);
-    private static final String OPENING="我在，想聊点什么？";
 
     private final ChatService chatService;
-    private final SoundPlayer soundPlayer;
-    private final ChatSpeechController chatSpeechController;
     private final ChatSpeechController.SpeechSession speechSession;
     private final VBox messageBox;
     private final ScrollPane scrollPane;
@@ -45,7 +42,6 @@ final class ChatView extends BorderPane {
     private BorderPane chatColumn=this;
     private final ChatActivity characterActivity;
     private final Consumer<String> onUserMessage;
-    private final boolean workbench;
     private boolean speechActive;
     private final Set<ChatService.Request> pendingRequests=new HashSet<>();
     private final Set<StreamingContentRenderer> renderers=new HashSet<>();
@@ -58,37 +54,12 @@ final class ChatView extends BorderPane {
     private boolean restoringDraft;
     private final java.util.Map<String,MessageBubble> storedBubbles=new java.util.HashMap<>();
 
-    ChatView(ChatService chatService,SoundPlayer soundPlayer,ChatSpeechController chatSpeechController){
-        this(chatService,soundPlayer,chatSpeechController,CharacterActivityListener.NONE);
-    }
-
-    ChatView(ChatService chatService,SoundPlayer soundPlayer,ChatSpeechController chatSpeechController,
-             CharacterActivityListener activityListener){
-        this(chatService,soundPlayer,chatSpeechController,activityListener,null);
-    }
-
-    ChatView(ChatService chatService,Consumer<String> onUserMessage){
-        this(chatService,onUserMessage,null);
-    }
-
-    ChatView(ChatService chatService,Consumer<String> onUserMessage,ChatSpeechController speech){
-        this(chatService,null,speech,CharacterActivityListener.NONE,onUserMessage);
-    }
-
     ChatView(ChatService chatService,Consumer<String> onUserMessage,ChatSpeechController speech,
-             CharacterActivityListener activity){
-        this(chatService,null,speech,activity,onUserMessage);
-    }
-
-    private ChatView(ChatService chatService,SoundPlayer soundPlayer,ChatSpeechController chatSpeechController,
-                     CharacterActivityListener activityListener,Consumer<String> onUserMessage){
+             CharacterActivityListener activityListener){
         this.chatService=chatService;
-        this.soundPlayer=soundPlayer;
-        this.chatSpeechController=chatSpeechController;
         this.onUserMessage=onUserMessage;
-        workbench=onUserMessage!=null;
-        if(workbench) getStyleClass().add("workbench-chat-column");
-        speechSession=workbench && chatSpeechController!=null ? chatSpeechController.createSession() : null;
+        getStyleClass().addAll("workbench-chat-column","workbench-chat");
+        speechSession=speech==null ? null : speech.createSession();
         characterActivity=new ChatActivity(activityListener);
         messageBox=new VBox(18);
         messageBox.setPadding(new Insets(14));
@@ -99,25 +70,16 @@ final class ChatView extends BorderPane {
         scrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
         messageBox.heightProperty().addListener((observable,oldHeight,newHeight) -> scrollToLatestMessage());
         chatColumn.setCenter(scrollPane);
-        composer=new ChatInputBar(this::handleUserMessage,this::cancelReplies,
-                workbench ? null : this::startNewConversation);
+        composer=new ChatInputBar(this::handleUserMessage,this::cancelReplies);
         chatColumn.setBottom(composer);
-        if(workbench){
-            getStyleClass().add("workbench-chat");
-            scrollPane.getStyleClass().add("workbench-messages");
-            messageBox.setMinWidth(0);
-            messageBox.getStyleClass().add("workbench-transcript");
-            StackPane transcript=new StackPane(messageBox);
-            transcript.setMinWidth(0);
-            transcript.setAlignment(Pos.TOP_CENTER);
-            scrollPane.setContent(transcript);
-            BorderPane.setAlignment(composer,Pos.CENTER);
-        }else{
-            scrollPane.setContent(messageBox);
-            setStyle(ChatStyles.BACKGROUND_STYLE);
-            messageBox.setStyle(ChatStyles.BACKGROUND_STYLE);
-            scrollPane.setStyle(ChatStyles.BACKGROUND_STYLE+" -fx-background: #080c12; -fx-border-color: transparent;");
-        }
+        scrollPane.getStyleClass().add("workbench-messages");
+        messageBox.setMinWidth(0);
+        messageBox.getStyleClass().add("workbench-transcript");
+        StackPane transcript=new StackPane(messageBox);
+        transcript.setMinWidth(0);
+        transcript.setAlignment(Pos.TOP_CENTER);
+        scrollPane.setContent(transcript);
+        BorderPane.setAlignment(composer,Pos.CENTER);
 
         if(chatService.persistent()){
             composer.draftListener(value->{if(restoringDraft)return;draftStamp=ChatService.draftStamp();chatService.saveDraft(value,draftStamp);});
@@ -128,18 +90,13 @@ final class ChatView extends BorderPane {
             }));
             restoreStored(true);
         }else{
-        List<app.service.ConversationHistory.Turn> turns=chatService.completedTurns();
-        if(turns.isEmpty()){
-            if(workbench) showEmptyWorkbench();
-            else addMessage(new ChatMessage(MessageRole.CLOSURE,OPENING));
-        }else{
+            var turns=chatService.completedTurns();
+            if(turns.isEmpty()) showEmptyWorkbench();
             for(var turn:turns){
                 addMessage(new ChatMessage(MessageRole.USER,turn.userText()));
                 addMessage(new ChatMessage(MessageRole.CLOSURE,turn.reply().getDisplayText()));
             }
         }
-        }
-        // The greeting is UI-only, never a user fact or an assistant history entry.
     }
 
     private void restoreStored(boolean draft){
@@ -153,13 +110,13 @@ final class ChatView extends BorderPane {
             for(var exchange:snapshot.exchanges())showStored(exchange);
             if(draft){restoringDraft=true;composer.text(snapshot.session().draft());restoringDraft=false;}
             if(snapshot.exchanges().isEmpty()){
-                if(workbench)showEmptyWorkbench();else addMessage(new ChatMessage(MessageRole.CLOSURE,OPENING));
+                showEmptyWorkbench();
             }else{chatColumn.setCenter(scrollPane);showComposer();}
         }));
     }
     private void showStored(app.memory.ConversationStore.Exchange exchange){
         if(!shownReferences.add(exchange.id())){var bubble=storedBubbles.get(exchange.id());if(bubble!=null)bubble.setContent(exchange.state().equals("completed")?exchange.display():MemoryWindow.state(exchange.state()));return;}
-        if(workbench && chatColumn.getCenter()!=scrollPane){chatColumn.setCenter(scrollPane);showComposer();}
+        if(chatColumn.getCenter()!=scrollPane){chatColumn.setCenter(scrollPane);showComposer();}
         addMessage(new ChatMessage(MessageRole.USER,exchange.user()));
         storedBubbles.put(exchange.id(),addMessage(new ChatMessage(MessageRole.CLOSURE,exchange.state().equals("completed")?exchange.display():MemoryWindow.state(exchange.state()))));
     }
@@ -182,7 +139,7 @@ final class ChatView extends BorderPane {
         companion = node;
         if (companion != null) {
             if (chatColumn == this) {
-                // Keep the standalone chat structure until a desktop companion is attached.
+                // Reserve the right column only while a desktop companion is attached.
                 Node content = getCenter(), input = getBottom();
                 setCenter(null); setBottom(null);
                 getStyleClass().remove("workbench-chat-column");
@@ -215,19 +172,19 @@ final class ChatView extends BorderPane {
 
     private void handleUserMessage(String userText){
         if(disposed) return;
-        if(workbench && chatColumn.getCenter()!=scrollPane){
+        if(chatColumn.getCenter()!=scrollPane){
             chatColumn.setCenter(scrollPane);
             showComposer();
             composer.focusInput();
         }
-        if(onUserMessage!=null) onUserMessage.accept(userText);
+        onUserMessage.accept(userText);
         addMessage(new ChatMessage(MessageRole.USER,userText));
         MessageBubble bubble=addMessage(new ChatMessage(MessageRole.CLOSURE,"等待回复..."));
         streamReplyInto(bubble,userText);
     }
 
     private MessageBubble addMessage(ChatMessage message){
-        MessageBubble bubble=new MessageBubble(message,workbench);
+        MessageBubble bubble=new MessageBubble(message);
         messageBox.getChildren().add(bubble);
         scrollToLatestMessage();
         return bubble;
@@ -297,22 +254,11 @@ final class ChatView extends BorderPane {
         pendingRequests.clear();
         for(var renderer:List.copyOf(renderers)) renderer.stopTyping();
         if(speechSession!=null) speechSession.stop();
-        else if(chatSpeechController!=null) chatSpeechController.stop();
     }
 
     void setSpeechActive(boolean active){
         speechActive=active;
         if(!active && speechSession!=null) speechSession.stop();
-    }
-
-    private void startNewConversation(){
-        viewEpoch++;
-        cancelReplies();
-        for(var renderer:List.copyOf(renderers)) renderer.dispose();
-        chatService.newConversation();
-        ownReferences.clear();shownReferences.clear();
-        messageBox.getChildren().clear();
-        addMessage(new ChatMessage(MessageRole.CLOSURE,OPENING));
     }
 
     void scrollToLatestMessage(){
@@ -331,7 +277,6 @@ final class ChatView extends BorderPane {
         Platform.runLater(() -> {
             cancelReplies();
             for(var renderer:List.copyOf(renderers)) renderer.dispose();
-            if(soundPlayer!=null) soundPlayer.stopVoice();
         });
     }
 
@@ -369,9 +314,7 @@ final class ChatView extends BorderPane {
             }
             pendingFinalReply=reply;
             setTargetTextOnFx(reply.getDisplayText());
-            if(speechSession!=null){
-                if(speechActive) speechSession.speak(reply);
-            }else if(chatSpeechController!=null) chatSpeechController.speakAssistantReply(reply);
+            if(speechSession!=null && speechActive) speechSession.speak(reply);
             completeIfFinalTextRendered();
         }
 

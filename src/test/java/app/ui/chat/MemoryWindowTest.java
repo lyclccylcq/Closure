@@ -30,21 +30,27 @@ class MemoryWindowTest {
         public void streamChat(AiChatRequest r,AiStreamListener l){calls.add(new Call(r,l));}
         Call take()throws Exception{var c=calls.poll(6,TimeUnit.SECONDS);assertNotNull(c);return c;}
     }
-    @Test void nativeEntriesRestoreSharedHistoryDraftsAndProvideMemoryAndTemporaryControls()throws Exception {
+    @Test void nexusRestoresDailyHistoryDraftsAndProvidesMemoryAndTemporaryControls()throws Exception {
         Client client=new Client();var registry=new Conversations(temp.resolve("data"),()->client);
         var profiles=new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,new VoiceProfile("synthetic",temp.resolve("unused.wav"),"Synthetic","zh")),m->{},true);
         var spoken=new LinkedBlockingQueue<String>();
         var speech=new ChatSpeechController(new AssistantSpeechService(){public CompletableFuture<Void> speak(String text,VoiceProfile profile){spoken.add(text);return CompletableFuture.completedFuture(null);}public void stop(){}public void close(){}},profiles,true,m->{});
-        WorkbenchWindow workbench=null;ChatWindow desktop=null;Conversations reopened=null;
+        WorkbenchWindow workbench=null;Conversations reopened=null;
         try {
             registry.read(s->{s.begin("daily","seed","合成历史问题");s.finish("seed","{}","合成历史回答","合成历史回答","NEUTRAL",s.version(),true,List.of());s.draft("daily","跨入口草稿");return null;}).get();
             workbench=edt(()->{var w=new WorkbenchWindow(registry,speech,false,CharacterActivityListener.NONE);w.setVisible(true);return w;});
             final WorkbenchWindow first=workbench;await(()->text(root(first)).contains("合成历史回答"));
             assertEquals("跨入口草稿",fx(()->editor(root(first)).getText()));assertNull(spoken.poll());
-            desktop=edt(()->{var w=new ChatWindow(speech,CharacterActivityListener.NONE,registry.daily());w.setVisible(true);return w;});
-            final ChatWindow chat=desktop;await(()->text(root(chat)).contains("合成历史回答"));
-            fx(()->{TextField field=(TextField)root(chat).lookup(".text-field");field.setText("跨入口合成输入");field.fireEvent(new javafx.event.ActionEvent());return null;});
-            client.take().finish();await(()->text(root(first)).contains("同一条会话已接上。"));assertTrue(fx(()->text(root(chat))).contains("跨入口合成输入"));
+            edt(()->{first.setVisible(false);return null;});
+            edt(()->{first.setVisible(true);return null;});
+            await(()->text(root(first)).contains("合成历史回答") && !editor(root(first)).isDisabled());
+            assertEquals("跨入口草稿",fx(()->editor(root(first)).getText()));
+            fx(()->{editor(root(first)).setText("跨入口合成输入");((Button)root(first).lookup("#workbench-send")).fire();return null;});
+            var continued=client.take();
+            assertTrue(continued.request().getMessages().stream().anyMatch(m->m.getContent().contains("合成历史问题")));
+            continued.finish();
+            await(()->text(root(first)).contains("同一条会话已接上。"));
+            assertTrue(fx(()->text(root(first))).contains("跨入口合成输入"));
             fx(()->{editor(root(first)).setText("退出后保留的草稿");((Button)root(first).lookup("#workbench-memory")).fire();return null;});
             await(()->memory()!=null&&memory().getScene().lookup("#memory-sessions")!=null);
             fx(()->{((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().select(1);return null;});
@@ -67,7 +73,7 @@ class MemoryWindowTest {
             var temporary=client.take();String payload=temporary.request().getMessages().stream().map(AiChatMessage::getContent).collect(java.util.stream.Collectors.joining());assertFalse(payload.contains("合成历史问题"));temporary.finish();
             await(()->text(root(first)).contains("同一条会话已接上。"));assertTrue(registry.read(s->s.historySearch("","临时聊天内容").isEmpty()).get());
             fx(()->{((ListView<?>)root(first).lookup("#workbench-sessions")).getSelectionModel().selectFirst();return null;});
-            edt(()->{chat.dispose();first.dispose();return null;});registry.close();workbench=null;desktop=null;
+            edt(()->{first.dispose();return null;});registry.close();workbench=null;
             reopened=new Conversations(temp.resolve("data"),()->new Client());final Conversations restored=reopened;
             workbench=edt(()->{var w=new WorkbenchWindow(restored,speech,false,CharacterActivityListener.NONE);w.setVisible(true);return w;});
             final WorkbenchWindow second=workbench;await(()->text(root(second)).contains("跨入口合成输入"));
@@ -77,9 +83,9 @@ class MemoryWindowTest {
             fx(()->{editor(root(second)).setText("立即退出的草稿");return null;});
             edt(()->{second.dispose();return null;});restored.close();workbench=null;reopened=null;
             try(var check=new ConversationStore(temp.resolve("data"))){assertEquals("立即退出的草稿",check.session("daily").draft());}
-            System.out.println("CLOSURE_MEMORY_NATIVE_PASS sharedEntries=true restoredHistory=true noRestoreSpeech=true drafts=true editForget=true temporary=true isolatedDatabase=true");
+            System.out.println("CLOSURE_MEMORY_NATIVE_PASS dailyRestored=true restoredHistory=true noRestoreSpeech=true drafts=true editForget=true temporary=true isolatedDatabase=true");
         } finally {
-            WorkbenchWindow w=workbench;ChatWindow c=desktop;edt(()->{if(w!=null)w.dispose();if(c!=null)c.dispose();return null;});fx(()->{if(memory()!=null)memory().close();return null;});registry.close();if(reopened!=null)reopened.close();speech.close();
+            WorkbenchWindow w=workbench;edt(()->{if(w!=null)w.dispose();return null;});fx(()->{if(memory()!=null)memory().close();return null;});registry.close();if(reopened!=null)reopened.close();speech.close();
         }
     }
 
