@@ -14,7 +14,7 @@
 
 截图来自临时用户目录。对话、草稿和项目文件均为演示编写，Git 差异来自临时仓库。截图保留了原始 PNG，未调用在线对话、语音或账户服务。
 
-截图 SHA-256 为 `79339c5c5f3c0573f7a219b50495a1d8fd09fee017127ff5af42e7948e06bfa9`。
+截图 SHA-256 为 `7ff968e20365db9e294088f305f1dc0bfbe06b47cfc5afc9f6fe106fb9426b2f`。
 
 ## [reset-notice.png](reset-notice.png)
 
