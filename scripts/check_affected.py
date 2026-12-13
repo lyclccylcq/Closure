@@ -58,6 +58,7 @@ GROUPS = {
     "workbench-style": ([], [], ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-changes": (["app/ui/chat/ProjectChangesTest.java"], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-window": ([], [], ["WorkbenchWindowTest"]),
+    "workbench-name": (["app/ui/account/AccountQueriesTest.java"], [], ["MainStartupWindowTest", "MemoryWindowTest"]),
     "settings-restart": ([], [], ["PersistentAdminRestartWindowTest"]),
     "theme-import": ([], ["test_workbench_assets"], []),
     "admin-state": (["app/billing/PersistentAdminServiceTest.java", "app/billing/RuntimeBalanceServiceTest.java", "app/billing/MacOsAdminKeyStoreTest.java"], [],
@@ -325,8 +326,18 @@ def groups_for(path, dependency_delta=None):
 
 def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     groups, python, reasons = set(), set(), {}
+    direct_tests = set()
     for path in sorted(set(paths)):
-        chosen, direct_python = (path_groups[path], []) if path_groups and path in path_groups else groups_for(path, dependency_delta)
+        chosen, direct_python = groups_for(path, dependency_delta)
+        if path_groups and path in path_groups:
+            chosen = path_groups[path]
+        elif (path.startswith("src/test/java/") and path.endswith("Test.java")
+              and Path(path).stem not in RETIRED_MODEL_TESTS and (root / path).is_file()):
+            # A test exercises its owner, but changing it does not change that owner.
+            # Helpers, probes and deleted tests still need the normal path mapping.
+            direct_tests.add(path)
+            reasons[path] = ["test:" + Path(path).stem]
+            continue
         groups.update(chosen)
         python.update(direct_python)
         reasons[path] = sorted(chosen) + direct_python
@@ -345,19 +356,17 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             continue
         if any(fnmatch.fnmatchcase(relative, pattern) for pattern in patterns):
             java.add(relative[:-5].replace("/", "."))
-    # An edited test itself is in scope even when its production file was unchanged.
-    for path in paths:
-        if path.startswith("src/test/java/") and path.endswith("Test.java") and (root / path).is_file():
-            name = Path(path).stem
-            if name in NATIVE:
-                natives.add(name)
-            elif name not in RETIRED_MODEL_TESTS:
-                java.add(path[len("src/test/java/"):-5].replace("/", "."))
+    for path in direct_tests:
+        name = Path(path).stem
+        if name in NATIVE:
+            natives.add(name)
+        else:
+            java.add(path[len("src/test/java/"):-5].replace("/", "."))
     natives = sorted(name for name in natives if any((root / "src/test/java").rglob(name + ".java")))
     return {"groups": sorted(groups), "paths": sorted(set(paths)), "reasons": reasons,
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
-            "build": bool(groups & {"model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
+            "build": bool(direct_tests or groups & {"workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
                                     "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
@@ -409,23 +418,130 @@ def reset_bridge_only_edit(before, after):
     return pet_notification_regions(before, after) == {"reset-watch-window"}
 
 
+WORKBENCH = "src/main/java/app/ui/chat/WorkbenchWindow.java"
+ACCOUNT = "src/main/java/app/ui/account/AccountQueries.java"
+PET = "src/main/java/app/ui/PetWindow.java"
+# The startup fixture already checks the menu label. These other windows use
+# that same label to navigate, for diagnostics or as example project content.
+NAME_EXAMPLES = {
+    "src/test/java/app/ui/pet/NewModelWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/ChatWindowLifecycleTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+}
+NAME_METHODS = {
+    "app.ui.account.AccountQueriesTest": "missingCredentialDirectsTheUserToManagementInsteadOfTreatingItAsZeroBalance",
+    "app.ui.chat.MemoryWindowTest": "handoffsPersistInTheirProjectAndResumeWithoutReplacingDrafts",
+}
+DISPLAY_FIELD = re.compile(r'(?m)^    public static final String DISPLAY_NAME = "([\w.-]+)";$')
+# Keep string and character literals intact, including embedded comment markers.
+JAVA_TOKEN = re.compile(r'''"""[\s\S]*?"""|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|//[^\r\n]*|/\*[\s\S]*?\*/''')
+
+
+def comments_only(before, after):
+    # Unicode escapes are interpreted before Java tokenization. Do not guess
+    # whether a comment is code or text inside a multi-line literal.
+    if any(marker in source for source in (before, after) for marker in ('"""', r"\u", "\r")):
+        return False
+
+    def code(source):
+        value = JAVA_TOKEN.sub(lambda m: " " if m[0].startswith("/") else m[0], source)
+        return [line.rstrip() for line in value.split("\n") if line.strip()]
+    return before != after and code(before) == code(after)
+
+
+def display_rename(before, after):
+    old, new = DISPLAY_FIELD.findall(before), DISPLAY_FIELD.findall(after)
+    if len(old) == len(new) == 1 and old != new and DISPLAY_FIELD.sub("", before) == DISPLAY_FIELD.sub("", after):
+        return old[0], new[0]
+    return None
+
+
+def shared_account_hint(before, after, old, new):
+    """Allow replacing only the inline label in the existing credential hint."""
+    literal = '请打开 ' + old + ' 的“设置／管理”'
+    if before.count(literal) != 1:
+        return False
+    if before.replace(literal, '请打开 ' + new + ' 的“设置／管理”') == after:
+        return True
+    normalized = after.replace("import app.ui.chat.WorkbenchWindow;\n", "", 1)
+    normalized = re.sub(r'请打开 " \+ WorkbenchWindow\.DISPLAY_NAME\s*\+ " 的“设置／管理”',
+                        lambda _: literal, normalized, count=1)
+    return before == normalized
+
+
+def only_name_method(before, after, method, old, new):
+    """Limit a suite only when all code outside its named test stays intact."""
+    body = re.compile(r"(?m)^    @Test void " + re.escape(method)
+                      + r"\(\) throws Exception \{\n(?:        .*\n|\n)*    \}$")
+    if len(body.findall(before)) != 1 or len(body.findall(after)) != 1:
+        return False
+    # A fixture may also carry the display name in its JUnit method name.
+    other, current = body.sub("", before), body.sub("", after)
+    return other == current or other.replace("@Test void " + old.lower(), "@Test void " + new.lower()) == current
+
+
+def java_scopes(root, paths, base, head):
+    changes, overrides, reasons = {}, {}, {}
+    for path in paths:
+        if not path.startswith("src/") or not path.endswith(".java"):
+            continue
+        try:
+            before, after = (git(root, "show", ref + ":" + path).decode() for ref in (base, head))
+        except (subprocess.CalledProcessError, UnicodeDecodeError):
+            continue  # Added, deleted or unreadable. Retain the ordinary mapping.
+        changes[path] = before, after
+        if comments_only(before, after):
+            overrides[path] = set()
+            reasons[path] = "Only comments or blank lines changed."
+        elif path == PET:
+            owned = pet_notification_regions(before, after)
+            if owned:
+                overrides[path] = owned
+                reasons[path] = "Only notification regions " + ", ".join(sorted(owned)) + " changed; all surrounding source is identical."
+
+    names = display_rename(*changes[WORKBENCH]) if WORKBENCH in changes else None
+    if not names:
+        return overrides, reasons, {}
+    old, new = names
+    overrides[WORKBENCH] = {"workbench-name"}
+    reasons[WORKBENCH] = "Only DISPLAY_NAME changed. Check the title, menu, session label, return action and account hint."
+    if ACCOUNT in changes and shared_account_hint(*changes[ACCOUNT], old, new):
+        overrides[ACCOUNT] = {"workbench-name"}
+        reasons[ACCOUNT] = "Only the credential hint now uses the shared display name."
+    label = re.compile(r"(?<!\w)" + re.escape(old) + r"(?!\w)")
+    for path in sorted(NAME_EXAMPLES.intersection(changes)):
+        before, after = changes[path]
+        if r"\u" in before or r'\"""' in before:
+            continue
+        updated = JAVA_TOKEN.sub(lambda m: label.sub(new, m[0]) if m[0].startswith('"') else m[0], before)
+        if updated != before and updated == after:
+            overrides[path] = {"workbench-name"}
+            reasons[path] = "Only fixture text follows DISPLAY_NAME. MainStartupWindowTest covers the menu."
+    methods = {}
+    for suite, method in NAME_METHODS.items():
+        path = "src/test/java/" + suite.replace(".", "/") + ".java"
+        if path not in paths:
+            try:
+                source = git(root, "show", head + ":" + path).decode()
+            except (subprocess.CalledProcessError, UnicodeDecodeError):
+                continue
+            changes[path] = source, source
+        if path in changes and only_name_method(*changes[path], method, old, new):
+            methods[suite] = method
+    return overrides, reasons, methods
+
+
 def plan(root, environ):
     base, head = resolve_scope(root, environ)
     paths = paths_between(root, base, head)
-    overrides, method_scopes = {}, {}
-    pet = "src/main/java/app/ui/PetWindow.java"
-    if pet in paths:
-        try:
-            before, after = (git(root, "show", ref + ":" + pet).decode() for ref in [base, head])
-            owned = pet_notification_regions(before, after)
-            if owned:
-                overrides[pet] = owned
-                method_scopes[pet] = "Only notification regions " + ", ".join(sorted(owned)) + " changed; all surrounding source is identical."
-        except subprocess.CalledProcessError:
-            pass  # A new/deleted owner has no narrow proof; keep the normal owner scope.
+    overrides, method_scopes, methods = java_scopes(root, paths, base, head)
     result = select(paths, root, dependency_changes(root, base, head) if "pom.xml" in paths else None, overrides)
     if method_scopes:
         result["method_scopes"] = method_scopes
+    # Never apply a label filter to checks requested by another production change.
+    if methods and result["groups"] == ["workbench-name"]:
+        result["test_methods"] = methods
     result.update(base=base, head=head, tree=git(root, "rev-parse", head + "^{tree}").decode().strip())
     return result
 
@@ -444,6 +560,11 @@ def execute(argv, root, environ):
 def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
     env = clean_env(os.environ if environ is None else environ)
     executed = []
+
+    def target(suite):
+        method = scope.get("test_methods", {}).get(suite)
+        return suite + "#" + method if method else suite
+
     def call(argv, child_env=None):
         executed.append(argv)
         run(argv, root, env if child_env is None else child_env)
@@ -456,7 +577,7 @@ def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
     if phase in {"unit", "delivery"}:
         cleaned = False
         if phase == "unit" and scope["java"]:
-            argv = ["./mvnw", "-B", "-Djava.awt.headless=true", "-Dtest=" + ",".join(scope["java"])]
+            argv = ["./mvnw", "-B", "-Djava.awt.headless=true", "-Dtest=" + ",".join(map(target, scope["java"]))]
             if scope["clean_build"]:
                 argv.append("clean")
                 cleaned = True
@@ -479,7 +600,7 @@ def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
                 case = next((root / "src/test/java").rglob(name + ".java"))
                 qualified = case.relative_to(root / "src/test/java").as_posix()[:-5].replace("/", ".")
                 argv = ["./mvnw", "-B", "-o", "-Djava.awt.headless=false",
-                        "-Dclosure." + NATIVE[name] + "=true", "-Dclosure.uiSounds.silent=true", "-Dtest=" + qualified]
+                        "-Dclosure." + NATIVE[name] + "=true", "-Dclosure.uiSounds.silent=true", "-Dtest=" + target(qualified)]
                 if name in {"NewModelWindowTest", "PetWorkbenchDockTest"} and (assets / "model.properties").is_file():
                     argv.append("-Dclosure.realPetAssets=" + str(assets))
                 call(argv + ["test"], native_env)
