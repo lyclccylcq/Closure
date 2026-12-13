@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0075",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Rename the conversation window to Closure · Lambda",
+  "objective": "Use the chosen name Closure · Lambda in the window title and Lambda in the pet menu, navigation, accessibility, account guidance and product documentation.",
+  "architecture": [
+    "Codex direct implementation. Use the existing WorkbenchWindow.DISPLAY_NAME constant for interface labels, including the account configuration hint. Keep the current window, gestures and stored identifiers."
+  ],
+  "non_goals": [
+    "No behavior, layout, artwork, resource, data format or launcher changes. Retain historical task records. No live AI or voice calls."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/art/README.md",
+    "docs/character-behavior.md",
+    "docs/character/dialogue-local-validation.md",
+    "docs/character/memory-design.md",
+    "docs/character/motion-local-validation.md",
+    "docs/character/new-model.md",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/AccountQueries.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "src/test/java/app/ui/chat/ChatWindowLifecycleTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/ui/pet/NewModelWindowTest.java",
+    "src/test/java/app/ui/account/AccountQueriesTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Double-click and the Lambda menu item share one lazily opened Closure · Lambda window. The session list, return action and missing account configuration hint use Lambda.",
+      "verification": "Verify title, menu, accessible label, return button and account guidance with the affected desktop and unit tests. Check that startup remains pet-only and reopening preserves the draft."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Update current guides, links and examples to Lambda and preserve Closure branding, assets, session storage and the previous window behavior.",
+      "verification": "Check current source and docs for stale display names, resolve local links and compare packaged resources with the previous release. Verify the merged build and offline startup."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Running processes keep their previous title until relaunched. Existing sessions and projects retain their stored names."
+  ],
+  "rollback": "Select the previous verified desktop release or revert this change. No data migration is needed.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
