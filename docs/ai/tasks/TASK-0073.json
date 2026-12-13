@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0073",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Soften the workbench background without changing its original artwork",
+  "objective": "Keep the existing dark Closure workbench and shift only the large purple background fills slightly toward cool graphite. Preserve every icon, illustration, texture, accent and interaction.",
+  "architecture": [
+    "Codex direct implementation. Edit only background color stops and matching inner fills in workbench.css. Preserve all selectors, gradient geometry and layers."
+  ],
+  "non_goals": [
+    "No new theme, light mode, navigation, behavior, integrations, artwork, foreground, spacing or typography changes."
+  ],
+  "allowed_paths": [
+    "src/main/resources/ui/workbench.css"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Neutralize the dark conversation, navigation, toolbar, composer and project preview backgrounds with small color changes. Keep text legible in regular and compact windows.",
+      "verification": "Inspect real JavaFX workbench snapshots and compare background and foreground contrast with the original."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Keep icons, mascot, portrait, purple brand and button art, blue selected session, send button, original scanlines, outlines, clipping, geometry and behavior intact.",
+      "verification": "Check the complete diff and unchanged artwork tree. Compare native workbench, docking, project preview and typography results with the reviewed baseline."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "A subtle shift in dark tones may appear different on other displays."
+  ],
+  "rollback": "Restore the previous workbench.css or switch to the previous local build. No change to user data or resources.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
