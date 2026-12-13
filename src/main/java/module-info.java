@@ -5,7 +5,7 @@ module com.example.closure {
     requires javafx.fxml;
     // JFXPanel 用来把 JavaFX 聊天界面嵌进现有 Swing JFrame。
     requires javafx.swing;
-    // SoundPlayer 使用 JavaFX Media/AudioClip 播放提示音和配音。
+    // AudioPlayerService 使用 JavaFX MediaPlayer 播放语音。
     requires javafx.media;
     // AI 模型客户端使用 JDK 自带 HttpClient 调用 OpenAI-compatible 接口。
     requires java.net.http;

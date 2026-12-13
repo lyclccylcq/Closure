@@ -16,9 +16,7 @@ import app.reminder.EventReminderTextGenerator;
 import app.reminder.TodayReminderTime;
 import app.reminder.WorkBreakReminder;
 import app.service.ChatSpeechController;
-import app.service.ChatService;
 import app.service.SpeechLifecycleListener;
-import app.ui.chat.ChatWindow;
 import app.ui.chat.WorkbenchWindow;
 import app.ui.pet.PetAnimationPanel;
 import app.ui.pet.PetMenuTheme;
@@ -60,10 +58,7 @@ import java.util.function.Supplier;
  * 2. 让桌宠窗口保持无边框、透明背景
  * 3. 让桌宠可以被鼠标拖动
  * 4. 右键显示菜单
- * 5. 双击模型打开通讯窗口
- * 注意：
- * PetWindow 是整个程序的主窗口。
- * ChatWindow 只是它打开的聊天窗口。
+ * 5. 双击模型或右键打开 Nexus，窗口隐藏后回到桌面。
  */
 public class PetWindow extends JFrame {
 
@@ -71,7 +66,7 @@ public class PetWindow extends JFrame {
     private final PetStartup startup = new PetStartup();
     private final boolean startupSmoke;
     private boolean waitingForSpeech;
-    private Runnable pendingOpen;
+    private boolean pendingWorkbenchOpen;
     private long bufferedPaintCount;
 
     public CompletableFuture<Void> firstPaint() {
@@ -147,23 +142,16 @@ public class PetWindow extends JFrame {
      */
     private static final String PET_IMAGE_PATH = "/images/closure-logo.png";
 
-    /**
-     * 聊天窗口对象。
-     * 这里不直接 new ChatWindow。
-     * 而是在用户第一次双击或点击菜单时再创建。
-     * 这样可以避免程序一启动就创建聊天窗口。
-     */
-    private ChatWindow chatWindow;
+    // 双击和菜单共用同一个延迟创建的 Nexus 窗口。
     private WorkbenchWindow workbenchWindow;
     private final Supplier<WorkbenchWindow> workbenchFactory;
     private boolean workbenchDocked;
     private boolean disposing;
     private Runnable releaseWorkbenchFrames = () -> { };
     private JMenuItem returnToDesktopItem;
-    private ChatService chatService;
 
     /**
-     * 桌宠和聊天窗口共用的自动朗读控制器。
+     * 桌宠和 Nexus 共用的自动朗读控制器。
      * 这样戳一戳气泡和 AI 回复不会叠在一起播放。
      */
     private ChatSpeechController speechController;
@@ -223,13 +211,13 @@ public class PetWindow extends JFrame {
 
     /**
      * 桌宠组件共用的鼠标监听器。
-     * 模型组件使用它处理拖拽、右键菜单和双击通讯。
+     * 模型组件使用它处理拖拽、右键菜单和双击进入 Nexus。
      */
     private MouseAdapter petMouseAdapter;
 
     /**
      * 单击互动延迟计时器。
-     * 用于区分单击气泡和双击通讯。
+     * 用于区分单击气泡和双击进入 Nexus。
      */
     private Timer interactionClickTimer;
 
@@ -260,15 +248,7 @@ public class PetWindow extends JFrame {
      */
     private Point mousePressedScreenPoint;
 
-    /**
-     * 右键菜单。
-     * 包含：
-     * 1. 通讯
-     * 2. 定时提醒
-     * 3. 下线
-     */
     private JPopupMenu popupMenu;
-    private JMenuItem walkAction;
     private JCheckBoxMenuItem autonomousWalkAction;
 
     /**
@@ -508,7 +488,7 @@ public class PetWindow extends JFrame {
 
                 if (event.getClickCount() == 2) {
                     cancelInteractionBubble();
-                    openChatWindow();
+                    openWorkbenchWindow();
                 }
             }
         };
@@ -679,7 +659,6 @@ public class PetWindow extends JFrame {
         CharacterState state = characterController.state();
         boolean available = isShowing() && !petMousePressed && getMousePosition(true) == null
                 && (popupMenu == null || !popupMenu.isVisible())
-                && (chatWindow == null || !chatWindow.isVisible())
                 && (state == CharacterState.IDLE || state == CharacterState.WALKING);
         var step = roamingController.tick(getBounds(), usableScreenBounds(), available);
         if (!characterController.setAutonomousWalking(step.walking())) {
@@ -726,9 +705,10 @@ public class PetWindow extends JFrame {
         else System.err.println("语音不可用，将仅显示文字。");
         showStartupWeatherGreetingAfterSpeechReady();
         initResetWatch();
-        Runnable open = pendingOpen;
-        pendingOpen = null;
-        if (open != null) open.run();
+        if (pendingWorkbenchOpen) {
+            pendingWorkbenchOpen = false;
+            openWorkbenchWindow();
+        }
     }
 
     private void installSpeechListener() {
@@ -811,9 +791,6 @@ public class PetWindow extends JFrame {
 
     private boolean isDesktopIdleForChatter() {
         if (!isShowing()) {
-            return false;
-        }
-        if (chatWindow != null && chatWindow.isVisible()) {
             return false;
         }
         if (characterController != null && characterController.state() == CharacterState.SLEEPING) {
@@ -1119,10 +1096,7 @@ public class PetWindow extends JFrame {
         Font menuFont = UiFonts.preferredSwingFont(Font.PLAIN, 13);
         popupMenu.setFont(menuFont);
 
-        // 创建“通讯”菜单项
-        JMenuItem chatItem = new JMenuItem("通讯");
-        chatItem.setFont(menuFont);
-        JMenuItem workbenchItem = new JMenuItem("工作台");
+        JMenuItem workbenchItem = new JMenuItem(WorkbenchWindow.DISPLAY_NAME);
         workbenchItem.setFont(menuFont);
         workbenchItem.setIcon(PetMenuTheme.workbenchIcon());
         workbenchItem.addActionListener(e -> openWorkbenchWindow());
@@ -1139,9 +1113,6 @@ public class PetWindow extends JFrame {
         JMenuItem exitItem = new JMenuItem("下线");
         exitItem.setFont(menuFont);
 
-        // 点击“通讯”时打开聊天窗口
-        chatItem.addActionListener(e -> openChatWindow());
-
         // 打开定时提醒窗口
         timedReminderItem.addActionListener(e -> openTimedReminderWindow());
 
@@ -1151,9 +1122,7 @@ public class PetWindow extends JFrame {
         // 点击“下线”时退出程序
         exitItem.addActionListener(e -> exitApplication());
 
-        // 把“通讯”加入菜单
         popupMenu.add(workbenchItem);
-        popupMenu.add(chatItem);
         returnToDesktopItem = new JMenuItem("回到桌面");
         returnToDesktopItem.setFont(menuFont);
         returnToDesktopItem.setVisible(false);
@@ -1175,7 +1144,7 @@ public class PetWindow extends JFrame {
         JMenu characterActions = new JMenu("动作");
         characterActions.setFont(menuFont);
         JMenuItem idleAction = new JMenuItem("待机");
-        walkAction = new JMenuItem("行走");
+        JMenuItem walkAction = new JMenuItem("行走");
         JMenuItem sleepAction = new JMenuItem("休息");
         idleAction.setFont(menuFont);
         walkAction.setFont(menuFont);
@@ -1231,7 +1200,6 @@ public class PetWindow extends JFrame {
     private void showPopupMenu(MouseEvent event) {
         registerUserActivity();
         if (returnToDesktopItem != null) returnToDesktopItem.setVisible(false);
-        if (walkAction != null) walkAction.setEnabled(chatWindow == null || !chatWindow.isVisible());
         /*
          * 在鼠标点击的位置显示菜单。
          *
@@ -1251,7 +1219,7 @@ public class PetWindow extends JFrame {
     public void openWorkbenchWindow() {
         if (disposing) return;
         if (waitingForSpeech) {
-            pendingOpen = this::openWorkbenchWindow;
+            pendingWorkbenchOpen = true;
             return;
         }
         pauseRoaming();
@@ -1304,7 +1272,7 @@ public class PetWindow extends JFrame {
             if (failure != null) SwingUtilities.invokeLater(() -> {
                 if (!disposing && workbenchWindow == window && window.isVisible()) {
                     window.setVisible(false); restoreDesktopPet();
-                    System.err.println("工作台未能显示，已恢复桌面模型：" + failure.getMessage());
+                    System.err.println(WorkbenchWindow.DISPLAY_NAME + " 未能显示，已恢复桌面模型：" + failure.getMessage());
                 }
             });
         });
@@ -1349,88 +1317,7 @@ public class PetWindow extends JFrame {
         workbenchDocked = false;
         if (disposing || !isDisplayable()) return;
         setVisible(true);
-        restorePetAlwaysOnTop();
-    }
-
-    /**
-     * 打开聊天窗口。
-     * 触发方式：
-     * 1. 双击桌宠模型
-     * 2. 右键菜单点击“通讯”
-     */
-    private void openChatWindow() {
-        if (disposing) return;
-        if (waitingForSpeech) {
-            pendingOpen = this::openChatWindow;
-            return;
-        }
-        pauseRoaming();
-        hideSpeechBubble();
-
-        /*
-         * 如果聊天窗口还没有创建，就创建一个。
-         *
-         * 这样可以避免程序一启动就 new ChatWindow。
-         */
-        if (chatWindow == null || !chatWindow.isDisplayable()) {
-            if (chatService == null) chatService = app.memory.Conversations.application().daily();
-            chatWindow = new ChatWindow(speechController, characterController, chatService);
-
-            /*
-             * 当聊天窗口被关闭/隐藏时，
-             * 恢复桌宠置顶状态。
-             *
-             * 因为打开聊天窗口时，
-             * 我们会让桌宠取消置顶，
-             * 避免桌宠图标挡在聊天窗口上。
-             */
-            chatWindow.addWindowListener(new WindowAdapter() {
-                @Override
-                public void windowClosing(WindowEvent event) {
-                    restorePetAlwaysOnTop();
-                }
-
-                @Override
-                public void windowClosed(WindowEvent event) {
-                    restorePetAlwaysOnTop();
-                }
-            });
-        }
-
-        /*
-         * 打开聊天窗口时：
-         * 1. 桌宠取消置顶
-         * 2. 聊天窗口置顶
-         *
-         * 这样可以解决：
-         * 双击打开聊天后，桌宠模型挡在聊天窗口上方的问题。
-         */
-        setAlwaysOnTop(false);
-        chatWindow.setAlwaysOnTop(true);
-
-        // 显示聊天窗口，并放在桌宠旁边，优先避免和模型重叠。
-        chatWindow.showNear(getBounds());
-
-        // 把聊天窗口移动到最前面
-        chatWindow.toFront();
-
-        // 让聊天窗口获得焦点
-        chatWindow.requestFocus();
-    }
-
-    /**
-     * 恢复桌宠置顶状态。
-     * 当聊天窗口关闭或隐藏时调用。
-     */
-    private void restorePetAlwaysOnTop() {
-        if (disposing || workbenchDocked) return;
-        // 让桌宠重新保持在最前面
         setAlwaysOnTop(true);
-
-        // 如果聊天窗口存在，就取消聊天窗口置顶
-        if (chatWindow != null) {
-            chatWindow.setAlwaysOnTop(false);
-        }
     }
 
     private void moveSpeechBubbleNextToPet() {
@@ -1456,7 +1343,7 @@ public class PetWindow extends JFrame {
         if (disposing) return;
         disposing = true;
         startup.close();
-        pendingOpen = null;
+        pendingWorkbenchOpen = false;
         if (resetWatchWindow != null) resetWatchWindow.dispose();
         if (resetWatch != null) resetWatch.close();
         if (accountMenus != null) accountMenus.close();
@@ -1487,11 +1374,7 @@ public class PetWindow extends JFrame {
         if (speechBubbleWindow != null) {
             speechBubbleWindow.dispose();
         }
-        if (chatWindow != null) {
-            chatWindow.dispose();
-        }
         if (workbenchWindow != null) workbenchWindow.dispose();
-        if (chatService != null) chatService.close();
         if (!startupSmoke && speechController != null) speechController.close();
         if (eventReminderTextGenerator != null) {
             eventReminderTextGenerator.close();

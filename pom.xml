@@ -41,7 +41,7 @@
             <artifactId>javafx-swing</artifactId>
             <version>${javafx.version}</version>
         </dependency>
-        <!-- SoundPlayer 使用 javafx-media 播放提示音和配音。 -->
+        <!-- AudioPlayerService 使用 javafx-media 播放语音。 -->
         <dependency>
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-media</artifactId>
