@@ -1,6 +1,6 @@
 /* Closure workbench · DSH palette and scanlines inspired by FSYRG. See docs/art/README.md. */
 .workbench {
-    -fx-background-color: #0c0c19;
+    -fx-background-color: #101319;
     -fx-base: #1b1831;
     -fx-accent: #35e0d0;
     -fx-focus-color: #35e0d0;
@@ -10,7 +10,7 @@
 }
 
 .workbench-navigation {
-    -fx-background-color: linear-gradient(to bottom, #111124, #0b0c1a), -closure-lines;
+    -fx-background-color: linear-gradient(to bottom, #15181f, #0e1117), -closure-lines;
     -fx-border-color: transparent #352051 transparent transparent;
     -fx-padding: 10 10 12 10;
 }
@@ -25,7 +25,7 @@
 .workbench-navigation > .workbench-heading { -fx-padding: 13 10 0 10; }
 
 .workbench-toolbar {
-    -fx-background-color: linear-gradient(to right, #111021, #1b1231), -closure-lines;
+    -fx-background-color: linear-gradient(to right, #15181f, #1c1f29), -closure-lines;
     -fx-padding: 10 16;
     -fx-border-color: transparent transparent #41205e transparent;
 }
@@ -127,7 +127,7 @@
 }
 
 .workbench-conversation {
-    -fx-background-color: linear-gradient(to bottom right, #0b0b17, #100e21 65%, #18112c), -closure-lines;
+    -fx-background-color: linear-gradient(to bottom right, #101319, #14171e 65%, #1a1d26), -closure-lines;
 }
 .workbench-chat, .workbench-welcome { -fx-background-color: transparent; }
 
@@ -192,7 +192,7 @@
 }
 
 .workbench-panels, .workbench-browser {
-    -fx-background-color: #100e20;
+    -fx-background-color: #13161d;
     -fx-padding: 0;
 }
 
@@ -207,12 +207,12 @@
 }
 
 .workbench-project {
-    -fx-background-color: #131124;
+    -fx-background-color: #161921;
     -fx-padding: 11 12 13 12;
 }
 
 .workbench-project-card {
-    -fx-background-color: #1c1830;
+    -fx-background-color: #20232c;
     -fx-border-color: #43365b;
     -fx-border-radius: 10;
     -fx-background-radius: 10;
@@ -257,7 +257,7 @@
 }
 
 .workbench-preview-pane {
-    -fx-background-color: #131124;
+    -fx-background-color: #161921;
     -fx-padding: 12 0 0 0;
 }
 
@@ -269,8 +269,8 @@
 }
 
 .workbench-preview {
-    -fx-background-color: #131224;
-    -fx-control-inner-background: #131224;
+    -fx-background-color: #14171e;
+    -fx-control-inner-background: #14171e;
     -fx-background-radius: 4;
     -fx-border-color: #4d416b;
     -fx-border-radius: 4;
@@ -281,7 +281,7 @@
 }
 
 .workbench-preview .content {
-    -fx-background-color: #131224;
+    -fx-background-color: #14171e;
 }
 
 
@@ -295,7 +295,7 @@
 }
 
 .workbench-composer-surface {
-    -fx-background-color: linear-gradient(to bottom, #232134, #151520), -closure-stripes;
+    -fx-background-color: linear-gradient(to bottom, #252932, #191c23), -closure-stripes;
     -fx-border-color: #68567e;
     -fx-border-width: 2;
     -fx-padding: 6 8;
@@ -304,7 +304,7 @@
 .workbench-composer-surface:focus-within { -fx-border-color: #a88ad7; }
 .workbench-composer-input {
     -fx-background-color: transparent;
-    -fx-control-inner-background: #1d1b2c;
+    -fx-control-inner-background: #1e212a;
     -fx-border-color: transparent;
     -fx-text-fill: #e7e0f2;
     -fx-prompt-text-fill: #b6aaca;
@@ -340,8 +340,8 @@
 
 /* Read-only project changes summary. */
 .workbench-change-list {
-    -fx-background-color: #100f20;
-    -fx-control-inner-background: #151325;
+    -fx-background-color: #11141b;
+    -fx-control-inner-background: #171a22;
     -fx-padding: 0;
     -fx-border-color: #3f3355;
     -fx-border-radius: 6;
