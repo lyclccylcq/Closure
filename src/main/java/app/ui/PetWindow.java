@@ -58,7 +58,7 @@ import java.util.function.Supplier;
  * 2. 让桌宠窗口保持无边框、透明背景
  * 3. 让桌宠可以被鼠标拖动
  * 4. 右键显示菜单
- * 5. 双击模型或右键打开 Nexus，窗口隐藏后回到桌面。
+ * 5. 双击模型或右键打开 Lambda，窗口隐藏后回到桌面。
  */
 public class PetWindow extends JFrame {
 
@@ -142,7 +142,7 @@ public class PetWindow extends JFrame {
      */
     private static final String PET_IMAGE_PATH = "/images/closure-logo.png";
 
-    // 双击和菜单共用同一个延迟创建的 Nexus 窗口。
+    // 双击和菜单共用同一个延迟创建的 Lambda 窗口。
     private WorkbenchWindow workbenchWindow;
     private final Supplier<WorkbenchWindow> workbenchFactory;
     private boolean workbenchDocked;
@@ -151,7 +151,7 @@ public class PetWindow extends JFrame {
     private JMenuItem returnToDesktopItem;
 
     /**
-     * 桌宠和 Nexus 共用的自动朗读控制器。
+     * 桌宠和 Lambda 共用的自动朗读控制器。
      * 这样戳一戳气泡和 AI 回复不会叠在一起播放。
      */
     private ChatSpeechController speechController;
@@ -211,13 +211,13 @@ public class PetWindow extends JFrame {
 
     /**
      * 桌宠组件共用的鼠标监听器。
-     * 模型组件使用它处理拖拽、右键菜单和双击进入 Nexus。
+     * 模型组件使用它处理拖拽、右键菜单和双击进入 Lambda。
      */
     private MouseAdapter petMouseAdapter;
 
     /**
      * 单击互动延迟计时器。
-     * 用于区分单击气泡和双击进入 Nexus。
+     * 用于区分单击气泡和双击进入 Lambda。
      */
     private Timer interactionClickTimer;
 

@@ -95,7 +95,7 @@ class WorkbenchWindowTest {
                 import java.nio.file.Path;
 
                 record WorkspaceTask(String title, Path source) {
-                    // Nexus 从这里预览项目文件。
+                    // Lambda 从这里预览项目文件。
                 }
                 """;
         Files.writeString(sources.resolve("WorkspaceTask.java"), source);
@@ -104,7 +104,7 @@ class WorkbenchWindowTest {
         Path unrelated = Files.writeString(temporary.resolve("outside.txt"), "outside the selected project");
         Files.createSymbolicLink(project.resolve("z-outside.txt"), unrelated);
 
-        Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("Nexus 从这里预览项目文件。","初始内容。"));
+        Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("Lambda 从这里预览项目文件。","初始内容。"));
         git(project,"init","-q");git(project,"config","user.name","Fixture");git(project,"config","user.email","fixture@example.invalid");git(project,"config","commit.gpgSign","false");
         git(project,"add","src","README.md","sample.bin");git(project,"commit","-qm","initial");
         Files.writeString(sources.resolve("WorkspaceTask.java"),source);Files.write(project.resolve("sample.bin"),new byte[]{0,3,4});
@@ -173,13 +173,13 @@ class WorkbenchWindowTest {
             return null;
         });
 
-        String firstPrompt = "Nexus 启动检查\n帮我核对桌宠入口和项目文件预览。";
+        String firstPrompt = "Lambda 启动检查\n帮我核对桌宠入口和项目文件预览。";
         fx(() -> {
             TextArea input = editor();
-            input.setText("Nexus 启动检查");
+            input.setText("Lambda 启动检查");
             input.end();
             pressEnter(input, true);
-            assertEquals("Nexus 启动检查\n", input.getText());
+            assertEquals("Lambda 启动检查\n", input.getText());
             input.appendText("帮我核对桌宠入口和项目文件预览。");
             pressEnter(input, false);
             assertSame(input, editor());
@@ -209,7 +209,7 @@ class WorkbenchWindowTest {
         await(() -> activeRequests.get() == 1);
         assertFalse(first.cancelled().isDone());
 
-        String answer = "先从桌宠右键菜单打开 Nexus，再选择示例项目。打开 src/WorkspaceTask.java，确认能看到中文注释。";
+        String answer = "先从桌宠右键菜单打开 Lambda，再选择示例项目。打开 src/WorkspaceTask.java，确认能看到中文注释。";
         first.finish(answer);
         await(() -> services.getFirst().completedTurns().size() == 1);
         await(() -> activeRequests.get() == 0);
@@ -247,9 +247,9 @@ class WorkbenchWindowTest {
         await(() -> preview().getText().contains("符号链接"));assertFalse(fx(()->preview().getText()).contains("outside the selected project"));
         fx(() -> {selectChange("sample.bin");return null;});await(()->preview().getText().contains("Binary files"));
         fx(() -> {selectChange("src/WorkspaceTask.java");return null;});
-        await(() -> preview().getText().contains("+                    // Nexus 从这里预览项目文件。") || preview().getText().contains("Nexus 从这里预览项目文件。"));
+        await(() -> preview().getText().contains("+                    // Lambda 从这里预览项目文件。") || preview().getText().contains("Lambda 从这里预览项目文件。"));
         assertTrue(fx(()->preview().getText()).contains("-"));assertFalse(fx(()->preview().isEditable()));
-        Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("Nexus 从这里预览项目文件。","刷新后的注释。"));
+        Files.writeString(sources.resolve("WorkspaceTask.java"),source.replace("Lambda 从这里预览项目文件。","刷新后的注释。"));
         fx(()->{button("workbench-refresh-summary").fire();return null;});await(()->preview().getText().contains("刷新后的注释。"));
         Path plain=Files.createDirectory(temporary.resolve("无 Git 项目"));
         fx(()->{view().openProject(plain);return null;});await(()->shows("此目录未使用 Git，暂无改动摘要。"));
@@ -293,9 +293,9 @@ class WorkbenchWindowTest {
         var next = fx(clients::getFirst).take();
         assertEquals(4, next.request().getMessages().size());
         assertEquals(answer, next.request().getMessages().get(2).getContent());
-        next.finish("先确认 Nexus 能正常打开。");
+        next.finish("先确认 Lambda 能正常打开。");
         await(() -> services.getFirst().completedTurns().size() == 2);
-        assertEquals("先确认 Nexus 能正常打开。", spoken.poll(5, TimeUnit.SECONDS));
+        assertEquals("先确认 Lambda 能正常打开。", spoken.poll(5, TimeUnit.SECONDS));
         int previousStops = speechStops.get();
         swing(() -> { window.setVisible(false); return null; });
         await(() -> speechStops.get() > previousStops);
