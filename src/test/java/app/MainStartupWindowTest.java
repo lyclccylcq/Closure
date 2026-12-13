@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfSystemProperty(named="closure.nativeMainStartupTest",matches="true")
 class MainStartupWindowTest {
     @Test
-    void startupCreatesOnlyThePetAndBothGesturesShareNexus() throws Exception {
+    void startupCreatesOnlyThePetAndBothGesturesShareLambda() throws Exception {
         var profiles=new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
                 new VoiceProfile("synthetic",Path.of("unused-reference.wav"),"示例","zh")),message -> {},true);
         var spoken=new AtomicInteger();
@@ -96,13 +96,13 @@ class MainStartupWindowTest {
                 assertTrue(workbench.isShowing());
                 assertFalse(pet.isAlwaysOnTop());
                 assertFalse(pet.isShowing());
-                assertEquals("Closure · Nexus", workbench.getTitle());
+                assertEquals("Closure · Lambda", workbench.getTitle());
                 assertSame(speech,workbench.speechController());
                 return null;
             });
             fx(() -> {
                 var root=((JFXPanel)workbench.getContentPane()).getScene().getRoot();
-                assertEquals("Nexus 会话", root.lookup("#workbench-sessions").getAccessibleText());
+                assertEquals("Lambda 会话", root.lookup("#workbench-sessions").getAccessibleText());
                 ((Button)root.lookup("#workbench-new-session")).fire();
                 assertEquals(2,((ListView<?>)root.lookup("#workbench-sessions")).getItems().size());
                 ((TextArea)root.lookup("#workbench-editor")).setText("双击打开，从菜单回来，草稿还在。");
@@ -110,7 +110,7 @@ class MainStartupWindowTest {
                 Path directory=Path.of(System.getProperty("closure.startupEvidence","target/startup"));
                 Files.createDirectories(directory);
                 assertTrue(ImageIO.write(SwingFXUtils.fromFXImage(root.snapshot(null,null),null),
-                        "png",directory.resolve("nexus-from-double-click.png").toFile()));
+                        "png",directory.resolve("lambda-from-double-click.png").toFile()));
                 return null;
             });
             swing(() -> {
@@ -164,7 +164,7 @@ class MainStartupWindowTest {
     private static JMenuItem workbenchItem(JPopupMenu menu){
         var items = Arrays.stream(menu.getComponents()).filter(JMenuItem.class::isInstance).map(JMenuItem.class::cast).toList();
         assertTrue(items.stream().noneMatch(item -> "通讯".equals(item.getText()) || "工作台".equals(item.getText())));
-        var matches = items.stream().filter(item -> "Nexus".equals(item.getText())).toList();
+        var matches = items.stream().filter(item -> "Lambda".equals(item.getText())).toList();
         assertEquals(1, matches.size());
         return matches.getFirst();
     }

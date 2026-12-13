@@ -89,7 +89,12 @@ class AccountQueriesTest {
     @Test void missingCredentialDirectsTheUserToManagementInsteadOfTreatingItAsZeroBalance() throws Exception {
         var service = new AccountFixtures(); service.responses.add(CompletableFuture.failedFuture(new BalanceException("请配置 Admin key",BalanceException.Action.CONFIGURE_OPENAI_ADMIN)));
         var bubbles = new ArrayList<String>();var queries = edt(() -> new AccountQueries(service,()->null,CharacterActivityListener.NONE,bubbles::add,value -> {}));
-        try { assertThrows(ExecutionException.class,()->edt(queries::balance).get(3,TimeUnit.SECONDS)); assertTrue(bubbles.getLast().contains("账户管理")); assertFalse(bubbles.getLast().contains("0.0")); }
+        try {
+            assertThrows(ExecutionException.class,()->edt(queries::balance).get(3,TimeUnit.SECONDS));
+            assertTrue(bubbles.getLast().contains("Lambda 的“设置／管理”"));
+            assertTrue(bubbles.getLast().contains("账户管理"));
+            assertFalse(bubbles.getLast().contains("0.0"));
+        }
         finally { edt(() -> { queries.close();return null; }); }
     }
     @Test void lowFundsUseTeasingAndEmptyFundsKeepTheExistingNeutralAnchor() throws Exception {

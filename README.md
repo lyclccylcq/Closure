@@ -1,8 +1,8 @@
-![Closure · 可露希尔 AI 桌宠与 Nexus](docs/images/closure.png)
+![Closure · 可露希尔 AI 桌宠与 Lambda](docs/images/closure.png)
 
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a> ·
-  <a href="#nexus">Nexus</a> ·
+  <a href="#lambda">Lambda</a> ·
   <a href="docs/user-guide.md">使用指南</a> ·
   <a href="https://github.com/lyclccylcq/Closure/issues">问题反馈</a>
 </p>
@@ -33,17 +33,17 @@
 
 毕竟是可露，账还是要算的。
 
-## Nexus
+## Lambda
 
-双击桌面上的可露，或者右键选 **Nexus**。她会从屏幕角落搬到窗口右下角。关掉窗口或把它最小化，她就回到原来的位置。
+双击桌面上的可露，或者右键选 **Lambda**。她会从屏幕角落搬到窗口右下角。关掉窗口或把它最小化，她就回到原来的位置。
 
-[![Nexus 中的示例对话，可露给自己写更新日志，右侧展开了 CHANGELOG.md 的 Git 差异](docs/images/workbench.png)](docs/images/workbench.png)
+[![Lambda 中的示例对话，可露给自己写更新日志，右侧展开了 CHANGELOG.md 的 Git 差异](docs/images/workbench.png)](docs/images/workbench.png)
 
 <sub>桌面上的可露小了一圈，更新日志也交给她写了。图为默认主题下的<a href="docs/images/README.md">示例对话</a>。</sub>
 
-**聊到一半就关了窗口？** 下次打开 Nexus，还是刚才那段对话，连打了一半的草稿也在。以前跟可露聊过的内容，去左侧的「日常通讯」里找，或者点「会话与记忆」直接搜。
+**聊到一半就关了窗口？** 下次打开 Lambda，还是刚才那段对话，连打了一半的草稿也在。以前跟可露聊过的内容，去左侧的「日常通讯」里找，或者点「会话与记忆」直接搜。
 
-**昨天做到哪了？** 聊到「Nexus 的风格定下来了，启动速度还得再优化一下」，合上电脑就好。下次在同一个项目里问可露，她会翻出你定下的方案和还没做完的事。想看她记住了什么，可以去[会话与记忆](docs/user-guide.md#自动记忆)查原话、改正或忘掉。临时聊天不读写长期记忆。
+**昨天做到哪了？** 聊到「Lambda 的风格定下来了，启动速度还得再优化一下」，合上电脑就好。下次在同一个项目里问可露，她会翻出你定下的方案和还没做完的事。想看她记住了什么，可以去[会话与记忆](docs/user-guide.md#自动记忆)查原话、改正或忘掉。临时聊天不读写长期记忆。
 
 **边写代码边聊。** 左侧打开本地项目，右侧「摘要」会列出 Git 改动。点文件名就能看具体改了哪几行。差异只在本机预览，想和可露讨论哪一段，贴到对话里就行。
 
@@ -52,11 +52,11 @@
 | 操作 | 可露会做什么 |
 | --- | --- |
 | 点一下 | 从六句自带语音里挑一句回你。比如「我正在假装很忙，配合一下。」 |
-| 双击 | 打开 Nexus，接着上次的会话聊。接好语音后，长回复可以看全文，听她讲重点。 |
+| 双击 | 打开 Lambda，接着上次的会话聊。接好语音后，长回复可以看全文，听她讲重点。 |
 | 右键 → 课程表提醒 | 导入课表，默认上课前 15 分钟、Deadline 前 24 小时提醒。 |
 | 右键 → 定时提醒 | 设个休息间隔，或者记一件今天要办的事。 |
 
-启动时她还会按时段打招呼，顺带报一下天气。Nexus 左侧的「额度重置提醒」可以跟进 Tibo 发布的 Codex 重置公告。
+启动时她还会按时段打招呼，顺带报一下天气。Lambda 左侧的「额度重置提醒」可以跟进 Tibo 发布的 Codex 重置公告。
 
 [人物与动作](docs/character/new-model.md) · [天气与课表](docs/user-guide.md#天气与日常提醒) · [额度重置提醒](docs/user-guide.md#tibo-额度重置提醒)
 
@@ -133,7 +133,7 @@ Linux 入口在 `~/.local/share/closure/desktop/launch_installed.py`。已有其
 <details>
 <summary><strong>让可露帮忙查账</strong></summary>
 
-点 Nexus 左下角的小蝙蝠，打开「设置／管理 → API 账户管理」。配好账户之后，点右下角的可露听她报账。
+点 Lambda 左下角的小蝙蝠，打开「设置／管理 → API 账户管理」。配好账户之后，点右下角的可露听她报账。
 
 OpenAI 账户用单独的 Admin key 查询组织消耗。手动同步一次余额后，可露会根据后续消耗估算剩余金额，充值后再同步一次。其他平台的查询方式见[账户与余额](docs/user-guide.md#api-账户与余额估算)。
 
@@ -156,7 +156,7 @@ Closure 使用 Java 21、Swing、JavaFX 和 SQLite。开发时运行 `./mvnw jav
 
 ## 致谢
 
-感谢 [dsh-closure-pet](https://github.com/fengshiyangrouguan/dsh-closure-pet) 和 [dsh-closure-skin](https://github.com/fengshiyangrouguan/dsh-closure-skin) 的作者。可露的动作、Nexus 里的小蝙蝠和文件夹图标都来自这两个项目。
+感谢 [dsh-closure-pet](https://github.com/fengshiyangrouguan/dsh-closure-pet) 和 [dsh-closure-skin](https://github.com/fengshiyangrouguan/dsh-closure-skin) 的作者。可露的动作、Lambda 里的小蝙蝠和文件夹图标都来自这两个项目。
 
 Closure 是《明日方舟》的非官方、非商业同人项目。角色、美术和语音的相关权利归各自权利人所有。
 

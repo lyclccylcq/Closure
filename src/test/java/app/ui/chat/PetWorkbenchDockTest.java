@@ -333,7 +333,7 @@ class PetWorkbenchDockTest {
             panel.dispatchEvent(new MouseEvent(panel, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
                     90, 100, owner.getX() + 90, owner.getY() + 100, 1, true, MouseEvent.BUTTON3));
             JPopupMenu menu = (JPopupMenu) field(owner, "popupMenu"); assertTrue(menu.isShowing());
-            item(menu, "Nexus").doClick(); menu.setVisible(false); return null;
+            item(menu, "Lambda").doClick(); menu.setVisible(false); return null;
         });
     }
     private static JMenuItem item(JPopupMenu menu, String text) {

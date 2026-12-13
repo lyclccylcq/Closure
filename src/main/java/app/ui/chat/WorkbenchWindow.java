@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class WorkbenchWindow extends JFrame {
-    public static final String DISPLAY_NAME = "Nexus";
+    public static final String DISPLAY_NAME = "Lambda";
 
     private volatile boolean disposed;
     private boolean choosingProject;

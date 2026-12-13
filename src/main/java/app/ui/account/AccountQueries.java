@@ -7,6 +7,7 @@ import app.character.CharacterActivityListener;
 import app.character.ChatActivity;
 import app.chat.model.AssistantReply;
 import app.service.ChatSpeechController;
+import app.ui.chat.WorkbenchWindow;
 import app.voice.model.SpeechEmotion;
 import javax.swing.SwingUtilities;
 import java.math.BigDecimal;
@@ -134,7 +135,8 @@ public final class AccountQueries implements AutoCloseable {
     static String message(Throwable error) {
         if (error instanceof BalanceException failure) {
             if (failure.action() == BalanceException.Action.CONFIGURE_OPENAI_ADMIN)
-                return "博士，还没配置管理密钥。请打开 Nexus 的“设置／管理”，或桌面右键的“账户管理…”保存。";
+                return "博士，还没配置管理密钥。请打开 " + WorkbenchWindow.DISPLAY_NAME
+                        + " 的“设置／管理”，或桌面右键的“账户管理…”保存。";
             return failure.getMessage();
         }
         return "博士，账本暂时没查到，稍后再试一下吧。";

@@ -30,7 +30,7 @@ class MemoryWindowTest {
         public void streamChat(AiChatRequest r,AiStreamListener l){calls.add(new Call(r,l));}
         Call take()throws Exception{var c=calls.poll(6,TimeUnit.SECONDS);assertNotNull(c);return c;}
     }
-    @Test void nexusRestoresDailyHistoryDraftsAndProvidesMemoryAndTemporaryControls()throws Exception {
+    @Test void lambdaRestoresDailyHistoryDraftsAndProvidesMemoryAndTemporaryControls()throws Exception {
         Client client=new Client();var registry=new Conversations(temp.resolve("data"),()->client);
         var profiles=new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,new VoiceProfile("synthetic",temp.resolve("unused.wav"),"Synthetic","zh")),m->{},true);
         var spoken=new LinkedBlockingQueue<String>();
@@ -144,6 +144,7 @@ class MemoryWindowTest {
                     var view = root(window);
                     assertEquals("核对 900 像素窗口的按钮位置", ((TextArea)view.lookup("#handoff-next")).getText());
                     assertEquals(1, ((ListView<?>)view.lookup("#handoff-history")).getItems().size());
+                    assertEquals("返回 Lambda", ((Button)view.lookup("#handoff-back")).getText());
                     capture(view, "handoff-compact");
                     for (String button : List.of("handoff-save","handoff-resume","handoff-generate","handoff-delete","handoff-back")) {
                         var node = view.lookup("#" + button);

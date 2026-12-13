@@ -106,7 +106,7 @@ class NewModelWindowTest {
                 dispatch(panel, MouseEvent.MOUSE_PRESSED, pet.getX() + 100, pet.getY() + 100, true);
                 JPopupMenu menu = (JPopupMenu) field(pet, "popupMenu"); assertTrue(menu.isShowing());
                 assertTrue(Arrays.stream(menu.getComponents()).filter(JMenuItem.class::isInstance).map(JMenuItem.class::cast)
-                        .anyMatch(item -> "Nexus".equals(item.getText())));
+                        .anyMatch(item -> "Lambda".equals(item.getText())));
                 JMenu actions = Arrays.stream(menu.getComponents()).filter(JMenu.class::isInstance).map(JMenu.class::cast)
                         .filter(item -> "动作".equals(item.getText())).findFirst().orElseThrow();
                 List<String> labels = Arrays.stream(actions.getMenuComponents()).filter(JMenuItem.class::isInstance)

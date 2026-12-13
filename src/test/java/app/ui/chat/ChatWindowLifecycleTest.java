@@ -120,7 +120,7 @@ class ChatWindowLifecycleTest {
             })) return;
             Thread.sleep(10);
         } while(System.nanoTime()<deadline);
-        fail("The selected Nexus conversation did not finish loading");
+        fail("The selected Lambda conversation did not finish loading");
     }
 
     private void send(String text) throws Exception {
