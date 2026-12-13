@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "task_id": "TASK-0074",
-  "spec_version": 1,
+  "spec_version": 2,
   "status": "READY",
   "title": "Make Nexus the single conversation window for Closure",
   "objective": "Open the same Nexus window from a double-click on the desktop pet or the Nexus menu item. Retire the separate compact chat, preserving sessions, drafts, memory, voice and the existing workbench artwork.",
@@ -82,6 +82,6 @@
   ],
   "rollback": "Restore the previous verified desktop release or revert this task. The conversation database and user assets require no migration.",
   "review_budget": {
-    "max_diff_bytes": 100000
+    "max_diff_bytes": 160000
   }
 }
