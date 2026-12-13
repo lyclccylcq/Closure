@@ -101,8 +101,18 @@ class WorkbenchArtWindowTest {
                     ((ToggleButton) view.lookup("#workbench-toggle-summary")).fire();
                     view.applyCss();
                     view.layout();
+                    return null;
+                });
+                fx(() -> {
+                    view.applyCss();
+                    view.layout();
                     var editor = (TextArea) view.lookup("#workbench-editor");
                     assertTrue(editor.getWidth() > 100, "Keep a usable editor with both panels and pet");
+                    for (String style : List.of(".workbench-user-message", ".workbench-assistant-message")) {
+                        Label message = (Label) view.lookup(style);
+                        var rendered = (javafx.scene.text.Text) message.lookup(".text");
+                        assertEquals(message.getText(), rendered.getText(), "The transcript should wrap without truncation");
+                    }
                     var hint = (Label) view.lookup(".workbench-shortcut");
                     assertFalse(hint.getText().contains("Shift"));
                     var send = view.lookup("#workbench-send");

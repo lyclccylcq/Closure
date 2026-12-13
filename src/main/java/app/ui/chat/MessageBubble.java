@@ -75,6 +75,7 @@ final class MessageBubble extends HBox {
         label.setMinWidth(0);
         label.setMaxWidth(workbench ? Double.MAX_VALUE : ChatStyles.BUBBLE_MAX_WIDTH);
         if(workbench){
+            label.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             label.getStyleClass().add(isUser ? "workbench-user-message" : "workbench-assistant-message");
         }else if(!isUser){
             label.setStyle(ChatStyles.BUBBLE_STYLE);

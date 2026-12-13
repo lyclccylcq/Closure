@@ -4,6 +4,7 @@ import app.service.ChatService;
 import app.character.CharacterActivityListener;
 import app.service.ChatSpeechController;
 import app.ui.UiFonts;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.geometry.Pos;
@@ -83,7 +84,7 @@ final class WorkbenchView extends BorderPane {
         ChatStyles.chamfer(add, 11);
 
         var directoryIcon = WorkbenchTheme.icon(WorkbenchTheme.DIRECTORY);
-        directoryIcon.imageProperty().bind(javafx.beans.binding.Bindings.when(project.directory().isNull())
+        directoryIcon.imageProperty().bind(Bindings.when(project.directory().isNull())
                 .then(WorkbenchTheme.DIRECTORY).otherwise(WorkbenchTheme.OPEN_DIRECTORY));
         Button folder = new Button("", directoryIcon);
         folder.setId("workbench-project-entry");
@@ -169,7 +170,8 @@ final class WorkbenchView extends BorderPane {
         navigation.getChildren().addAll(WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settingsRow);
         navigation.setId("workbench-navigation");
-        navigation.setPrefWidth(238);
+        // At 900 px leave room for the changes pane, the companion and a usable draft.
+        navigation.prefWidthProperty().bind(Bindings.min(246, Bindings.max(200, widthProperty().subtract(700))));
         navigation.setMinWidth(0);
         navigation.getStyleClass().add("workbench-navigation");
         VBox.setVgrow(sessions, Priority.ALWAYS);
@@ -297,7 +299,7 @@ final class WorkbenchView extends BorderPane {
     void showPetFrame(BufferedImage image, Runnable interact) {
         if (petDock == null) {
             // Leave room for the editor beside the fixed-width companion at minimum window size.
-            conversation.setMinWidth(404);
+            conversation.setMinWidth(440);
             petDock = new WorkbenchPetDock(interact);
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setCompanion(petDock);
