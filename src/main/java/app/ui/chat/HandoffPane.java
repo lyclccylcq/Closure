@@ -37,7 +37,7 @@ final class HandoffPane extends BorderPane {
     private final Button resume = action("resume", "回到会话", this::resume);
     private final Button generate = action("generate", "生成交接", this::generate);
     private final ScrollPane scroll = new ScrollPane();
-    private final Label empty = label("handoff-empty", "这个会话还没有可以交接的对话。\n完成一轮对话后，再来生成交接。");
+    private final Label empty = label("handoff-empty", "");
     private Handoff entry;
     private boolean rendering, busy, closed;
 
@@ -62,11 +62,13 @@ final class HandoffPane extends BorderPane {
         history.getStyleClass().add("workbench-session-list");
         history.setPlaceholder(WorkbenchTheme.heading("还没有保存的交接"));
         history.setCellFactory(list -> new ListCell<>() {
-            final Label name = new Label(), date = new Label();
-            final VBox item = new VBox(4, name, date);
+            final Label name = new Label(), hint = new Label(), date = new Label();
+            final VBox item = new VBox(4, name, hint, date);
             {
                 name.getStyleClass().add("handoff-name");
                 date.getStyleClass().add("handoff-date");
+                hint.getStyleClass().add("handoff-hint");
+                hint.setMinWidth(0);
                 name.setMinWidth(0);
                 setMinWidth(0);
                 prefWidthProperty().bind(list.widthProperty().subtract(15));
@@ -77,8 +79,10 @@ final class HandoffPane extends BorderPane {
                 setGraphic(blank || row == null ? null : item);
                 if (blank || row == null) { setAccessibleText(null); return; }
                 name.setText(row.title());
+                String preview = row.notes().next().isEmpty() ? row.question() : row.notes().next();
+                hint.setText(preview.lines().findFirst().orElse(""));
                 date.setText(time(row.updated()));
-                setAccessibleText(row.title() + " " + date.getText());
+                setAccessibleText(row.title() + " " + hint.getText() + " " + date.getText());
             }
         });
         history.getSelectionModel().selectedItemProperty().addListener((p, old, selected) -> {
@@ -97,10 +101,8 @@ final class HandoffPane extends BorderPane {
         HBox.setHgrow(title, Priority.ALWAYS);
         var caption = new HBox(12, title, spacer(), stamp);
         caption.setAlignment(Pos.CENTER_LEFT);
-        var source = new VBox(6, question, answer);
+        var source = new VBox(6, excerpt("博士", question), excerpt("可露", answer));
         source.getStyleClass().add("handoff-source");
-        question.setWrapText(true);
-        answer.setWrapText(true);
         facts.setWrapText(true);
         var form = new VBox(12, caption, source,
                 section("本次进展", progress), section("尚未处理", pending), section("下一步", next), facts);
@@ -120,6 +122,16 @@ final class HandoffPane extends BorderPane {
         footer.getStyleClass().add("handoff-footer");
         setBottom(footer);
         load(false);
+    }
+
+    private static HBox excerpt(String speaker, Label text) {
+        var name = new Label(speaker);
+        name.getStyleClass().add("handoff-speaker");
+        name.setMinWidth(Region.USE_PREF_SIZE);
+        text.setWrapText(true);
+        text.setMinWidth(0);
+        HBox.setHgrow(text, Priority.ALWAYS);
+        return new HBox(12, name, text);
     }
 
     private static Region spacer() {
@@ -211,6 +223,9 @@ final class HandoffPane extends BorderPane {
         for (var memory : board.memories())
             text.append("\n").append(ConversationStore.shortText(memory.toString(), 100));
         facts.setText(text.toString());
+        empty.setText(board.latest() == null
+                ? "这个会话还没有可以交接的对话。\n完成一轮对话后，再来生成交接。"
+                : "还没有保存的交接记录。\n点「生成交接」整理最近一轮对话。");
         rendering = true;
         history.getItems().setAll(board.history());
         select(item != null && item.saved() ? item : null);
@@ -239,8 +254,8 @@ final class HandoffPane extends BorderPane {
         title.setText(item.title());
         title.setTooltip(new Tooltip(item.title()));
         stamp.setText(item.saved() ? time(item.updated()) : "待确认 · 交接草稿");
-        question.setText("博士　" + item.question());
-        answer.setText("可露　" + item.answer());
+        question.setText(item.question());
+        answer.setText(item.answer());
         progress.setText(item.notes().progress());
         pending.setText(item.notes().pending());
         next.setText(item.notes().next());

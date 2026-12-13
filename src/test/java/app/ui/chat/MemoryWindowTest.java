@@ -101,7 +101,7 @@ class MemoryWindowTest {
                 press(window, "workbench-handoffs");
                 await(() -> available(window, "handoff-generate") && root(window).lookup("#handoff-progress") != null);
                 press(window, "handoff-generate");
-                await(() -> available(window, "handoff-save"));
+                await(() -> available(window, "handoff-save") && root(window).lookup("#handoff-next") instanceof TextArea);
                 assertTrue(registry.read(s -> s.handoffs("source").history().isEmpty()).get());
                 fx(() -> {
                     var view = root(window);
@@ -114,7 +114,7 @@ class MemoryWindowTest {
                     return null;
                 });
                 press(window, "handoff-save");
-                await(() -> available(window, "handoff-resume"));
+                await(() -> available(window, "handoff-resume") && root(window).lookup("#handoff-next") instanceof TextArea);
                 fx(() -> { capture(root(window), "handoff-saved"); return null; });
                 press(window, "handoff-back");
                 await(() -> editor(root(window)) != null);
@@ -127,7 +127,7 @@ class MemoryWindowTest {
             try {
                 await(() -> "另一个会话的草稿".equals(editor(root(window)).getText()));
                 press(window, "workbench-handoffs");
-                await(() -> available(window, "handoff-resume"));
+                await(() -> available(window, "handoff-resume") && root(window).lookup("#handoff-next") instanceof TextArea);
                 fx(() -> {
                     var view = root(window);
                     assertEquals("核对 900 像素窗口的按钮位置", ((TextArea)view.lookup("#handoff-next")).getText());
