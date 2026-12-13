@@ -24,6 +24,26 @@ CLOSURE_VOICE_BACKEND=fish python3 scripts/launch_desktop.py --runtime-directory
 
 模型、美术、字体和六条默认固定语音已随项目提供。角色首次在后台准备版本化资源缓存，不需要 FFmpeg 或手动导入；自定义资源覆盖见[新版模型说明](character/new-model.md)。
 
+### 本机安装与回退
+
+在干净的 Git 副本中运行以下命令。安装过程用 JDK 21 和 Maven 准备当前平台的依赖，校验内置美术和固定语音，在临时目录中试开一次真实桌宠窗口并自动退出。窗口验证通过后才切换版本。已缓存全部依赖时可加 `--offline`。
+
+```bash
+python3 scripts/install_desktop.py --runtime-directory "/已有运行目录"
+```
+
+首次安装时省略运行目录会使用 `~/.closure/runtime`。已有配置的用户请指向原来含 `config/` 的目录。升级会记住上次选择，命令行 `--runtime-directory` 优先于环境变量 `CLOSURE_RUNTIME_DIRECTORY`，再使用安装记录。安装器不会复制密钥、移动日程或删除原工程。
+
+在 macOS 上用下列命令启动。Linux 的同名脚本位于 `~/.local/share/closure/desktop/`。自定义安装位置可用 `--install-root`。日常启动只需要 Python 3、安装时的 JDK 21、已安装的模块和运行目录。
+
+```bash
+python3 -I "$HOME/Library/Application Support/Closure/Desktop/launch_installed.py"
+```
+
+- **启动耗时**　`CLOSURE_DESKTOP_READY` 记录启动器准备时间。`CLOSURE_MODEL_PREPARED` 和 `CLOSURE_FIRST_PAINT` 分别从 Java 主函数开始计时。首帧之后才启动可选服务。若需离线自检，在启动命令末尾加 `--smoke`。
+- **程序与数据**　安装目录下的 `current.json` 记录当前版本、上一版本和默认运行目录，`releases/` 存放程序。运行目录的 `config/` 和 `.runtime/` 分别保存配置及服务缓存。会话与日程仍使用 `~/.closure/`，内置美术缓存位于 `~/.closure/assets/bundled/`。旧版散装美术可能仍被自定义路径引用。
+- **故障恢复**　模块丢失或损坏时，重新运行安装命令。已有上个完整版本时也可在源码目录执行 `python3 scripts/install_desktop.py --rollback`，自定义位置需传同一安装路径。回退也会先验证窗口。旧版本保留在本机，请勿清理当前、上一版本或仍被引用的私有运行目录。
+
 ## 人物与桌面交互
 
 - **默认新版**：待机、思考、说话、开心、庆祝、难过和两种点击互动。右键「动作」可手动触发；思考包含进出场，说话随实际 TTS 开始与停止恢复。

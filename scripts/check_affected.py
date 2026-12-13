@@ -9,6 +9,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +79,8 @@ GROUPS = {
     "model": (["app/character/**/*Test.java", "app/character/*Test.java", "app/ui/pet/*Test.java"],
               [], ["NewModelWindowTest", "PetWorkbenchDockTest", "MainStartupWindowTest"]),
     "startup": ([], [], ["MainStartupWindowTest"]),
+    "desktop-release": ([], ["test_installed_desktop"], []),
+    "pet-startup": (["app/ui/PetStartupTest.java"], [], ["StartupGreetingWindowTest", "ResetWatchWindowTest"]),
     "launcher": ([], ["test_launch_desktop", "test_startup"], ["MainStartupWindowTest"]),
     "import": ([], ["test_pet_model_import"], []),
     "billing": (["app/billing/*Test.java"], [],
@@ -198,6 +201,10 @@ def groups_for(path, dependency_delta=None):
         return ({"conversation-memory", "build"} if path.endswith("module-info.java") else {"build"}), []
     if path.startswith(".mvn/") or path in {"mvnw", "mvnw.cmd"}:
         return {"build", "launcher"}, []
+    if path in {"scripts/install_desktop.py", "scripts/launch_installed.py"}:
+        return {"desktop-release", "launcher"}, []
+    if path in {"src/main/java/app/ui/PetStartup.java", "src/test/java/app/ui/PetStartupTest.java"}:
+        return {"pet-startup", "startup"}, []
     if path in {"scripts/launch_desktop.py", "scripts/launch-desktop.command", "scripts/verify_startup.py"}:
         return {"launcher"}, []
     if path in {"scripts/import_pet_model.py", "scripts/pet_smoke_assets.py"}:
@@ -459,6 +466,10 @@ def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
     if phase in {"runtime", "delivery"}:
         if scope["startup"]:
             call(["python3", "scripts/verify_startup.py"])
+        if "desktop-release" in scope["groups"]:
+            with tempfile.TemporaryDirectory(prefix="closure-install-test-") as folder:
+                call(["python3", "scripts/install_desktop.py", "--install-root", str(Path(folder) / "app"),
+                      "--runtime-directory", folder])
         if scope["native"] and platform.system() == "Darwin":
             native_env = dict(env)
             assets = Path.home() / ".closure/assets/pet"

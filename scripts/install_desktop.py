@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Build, verify and atomically select a local desktop release on macOS or Linux."""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+import zipfile
+
+from launch_desktop import DEPENDENCY_GOAL
+from launch_installed import (ReleaseError, command, digest, read_state, require,
+                              verify_release, write_atomic)
+from verify_startup import StartupError, execute, java_home
+
+SOURCE = Path(__file__).resolve().parents[1]
+
+
+def installation_root():
+    if platform.system() == "Darwin":
+        return Path.home() / "Library/Application Support/Closure/Desktop"
+    return Path.home() / ".local/share/closure/desktop"
+
+
+def check_assets(archive):
+    def properties(name):
+        return dict(line.split("=", 1) for line in archive.read(name).decode("utf-8").splitlines()
+                    if "=" in line and not line.startswith("#"))
+
+    def check(name, size, checksum):
+        data = archive.read(name)
+        require(len(data) == int(size) and hashlib.sha256(data).hexdigest() == checksum,
+                "内置资源校验失败 " + name)
+
+    art = properties("bundled/art/index.properties")
+    voice = properties("bundled/voice/manifest.properties")
+    expected = set()
+    for i in range(int(art["file.count"])):
+        prefix = f"file.{i}."
+        name = "bundled/art/" + art[prefix + "path"]
+        check(name, art[prefix + "size"], art[prefix + "sha256"])
+        expected.add(name)
+    require({"bundled/art/pet/model.properties", "bundled/art/mascot/idle.properties"} <= expected
+            and any(name.startswith("bundled/art/theme/") for name in expected), "美术清单不完整")
+    for i in range(int(voice["clip.count"])):
+        prefix = f"clip.{i}."
+        name = "bundled/voice/" + voice[prefix + "key"] + ".wav"
+        check(name, voice[prefix + "bytes"], voice[prefix + "sha256"])
+        expected.add(name)
+    require(int(voice["clip.count"]) == 6 and len(expected) == int(art["file.count"]) + 6,
+            "语音或美术清单缺失、重复")
+    require({name for name in archive.namelist() if name.startswith("bundled/")
+             and name.endswith((".png", ".wav"))} <= expected, "发现未登记的内置媒体")
+
+
+@contextmanager
+def build(jdk, offline):
+    with tempfile.TemporaryDirectory() as tmp:
+        # Stage tracked program inputs only. Keep local files and development target/ out of the release.
+        checkout = Path(tmp).resolve()
+        names = subprocess.check_output(["git", "ls-files", "-z", "--", ".mvn", "mvnw", "pom.xml", "src/main"],
+                                        cwd=SOURCE)
+        for name in names.decode().rstrip("\0").split("\0"):
+            source = SOURCE / name
+            require(source.is_file() and not source.is_symlink(), "缺少构建输入 " + name)
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, checkout / name)
+        classpath = checkout / "classpath.txt"
+        args = [str(checkout / "mvnw"), "-B"] + (["-o"] if offline else [])
+        args += ["-DskipTests", "package", DEPENDENCY_GOAL, "-DincludeScope=runtime",
+                 "-Dmdep.outputFile=" + str(classpath)]
+        subprocess.run(args, cwd=checkout, env=dict(os.environ, JAVA_HOME=str(jdk)), check=True)
+        jars = list((checkout / "target").glob("Closure-*.jar"))
+        require(len(jars) == 1, "未能定位唯一的可露程序包")
+        modules = {"Closure.jar": jars[0]}
+        for entry in classpath.read_text().strip().split(os.pathsep):
+            path = Path(entry)
+            require(path.is_absolute() and path.suffix == ".jar", "运行依赖路径无效")
+            with zipfile.ZipFile(path) as archive:
+                if not any(n.endswith(".class") for n in archive.namelist()):
+                    continue  # Unclassified OpenJFX placeholders.
+            require(path.name not in modules, "运行依赖文件名冲突")
+            modules[path.name] = path
+        yield modules
+
+
+def verify_window(release, modules):
+    # Always use a clean home and an empty CWD. Never prime or open private settings here.
+    with tempfile.TemporaryDirectory(prefix="closure-release-") as tmp:
+        root = Path(tmp).resolve()
+        home, runtime = root / "home", root / "runtime"
+        home.mkdir()
+        runtime.mkdir()
+        env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "DISPLAY", "XAUTHORITY",
+                                          "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR") if k in os.environ}
+        env["HOME"] = str(home)
+        args = command(release, modules, runtime, smoke=True)
+        args.insert(1, "-Duser.home=" + str(home))
+        if platform.system() == "Linux" and not env.get("DISPLAY"):
+            args = ["xvfb-run", "--auto-servernum", *args]
+        output = execute(args, runtime, env, 90)
+        for marker in ("CLOSURE_RUNTIME_DIRECTORY_PASS", "CLOSURE_BUNDLED_ART_READY",
+                       "CLOSURE_NEW_MODEL_READY", "synthetic=false", "CLOSURE_FIRST_PAINT"):
+            require(marker in output, "缺少启动验证结果 " + marker)
+
+
+def select(root, current, previous, runtime):
+    state = {"format": 1, "current": current, "previous": previous, "runtime": str(runtime)}
+    write_atomic(root / "current.json", json.dumps(state, indent=2).encode())
+
+
+def install(root, modules, java, runtime):
+    releases = root / "releases"
+    releases.mkdir(mode=0o700, exist_ok=True)
+    require(not releases.is_symlink(), "版本目录不能是符号链接")
+    previous = None
+    if (root / "current.json").is_file():
+        old = read_state(root)
+        for candidate in (old.get("current"), old.get("previous")):
+            try:
+                verify_release(root, candidate)
+            except (ReleaseError, OSError, TypeError, ValueError, KeyError):
+                continue
+            previous = candidate
+            break
+
+    with zipfile.ZipFile(modules["Closure.jar"]) as archive:
+        check_assets(archive)
+    release = {"id": uuid.uuid4().hex, "java": str(java),
+               "modules": {name: digest(path) for name, path in modules.items()}}
+    directory = releases / release["id"]
+    directory.mkdir(mode=0o700)
+    try:
+        for name, source in modules.items():
+            require(name == Path(name).name and name.endswith(".jar"), "无效的程序包名")
+            shutil.copyfile(source, directory / name)
+        verify_window(release, verify_release(root, release))
+        write_atomic(root / "launch_installed.py", (SOURCE / "scripts/launch_installed.py").read_bytes())
+        select(root, release, previous, runtime)
+    except Exception:
+        shutil.rmtree(directory)
+        raise
+    return release["id"]
+
+
+def rollback(root):
+    state = read_state(root)
+    previous = state["previous"]
+    verify_window(previous, verify_release(root, previous))
+    select(root, previous, state["current"], state["runtime"])
+    return previous["id"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--install-root", type=Path, default=installation_root())
+    parser.add_argument("--runtime-directory", type=Path)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--rollback", action="store_true")
+    args = parser.parse_args()
+    root = args.install_root.expanduser().resolve()
+    try:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (root / ".install.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if args.rollback:
+                version = rollback(root)
+            else:
+                selected = args.runtime_directory or os.environ.get("CLOSURE_RUNTIME_DIRECTORY")
+                if not selected and (root / "current.json").exists():
+                    selected = read_state(root)["runtime"]
+                runtime = Path(selected).expanduser() if selected else Path.home() / ".closure/runtime"
+                if not selected:
+                    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+                require(runtime.is_dir(), "原运行目录不可用")
+                jdk = java_home()
+                with build(jdk, args.offline) as modules:
+                    version = install(root, modules, jdk / "bin/java", runtime.resolve())
+        print(f"CLOSURE_INSTALLED version={version}")
+        print(root / "launch_installed.py")
+        return 0
+    except (OSError, TypeError, KeyError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError,
+            StartupError, ReleaseError) as error:
+        print(f"安装未完成，{error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

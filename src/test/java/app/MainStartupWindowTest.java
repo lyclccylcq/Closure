@@ -57,10 +57,12 @@ class MainStartupWindowTest {
             var field=PetWindow.class.getDeclaredField("speechController");
             field.setAccessible(true);
             field.set(window,speech);
+            assertFalse(window.firstPaint().isDone());
             window.setVisible(true);
             return window;
         });
         try{
+            pet.firstPaint().get(10, TimeUnit.SECONDS);
             swing(() -> {
                 assertTrue(pet.isShowing());
                 assertEquals(0,created.get());

@@ -13,6 +13,16 @@ import check_affected as checks
 
 
 class SelectionTests(unittest.TestCase):
+    def test_release_and_deferred_services_have_explicit_scopes(self):
+        release = checks.select(["scripts/install_desktop.py", "scripts/launch_installed.py"])
+        self.assertIn("scripts.tests.test_installed_desktop", release["python"])
+        with patch.object(checks.platform, "system", return_value="Linux"):
+            commands = checks.run_phase(release, "runtime", run=lambda *args: None)
+        self.assertTrue(any("scripts/install_desktop.py" in argv and "--install-root" in argv for argv in commands))
+        startup = checks.select(["src/main/java/app/ui/PetStartup.java"])
+        self.assertEqual(startup["java"], ["app.ui.PetStartupTest"])
+        self.assertEqual(startup["native"], ["MainStartupWindowTest", "ResetWatchWindowTest", "StartupGreetingWindowTest"])
+
     def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
         scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
         self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest"])
