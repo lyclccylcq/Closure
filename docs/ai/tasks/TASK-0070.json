@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0070",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Open the README with a night shift in Rhodes Island Engineering",
+  "objective": "Rewrite the quoted introduction as an original, understated scene in Chinese. Preserve the reader's chosen closing line and the rest of the published page.",
+  "architecture": [
+    "Codex direct implementation in a clean worktree from verified main. Use a brief maintenance record and dialogue to introduce Closure as a desktop companion.",
+    "Let the scene lead into the existing workbench section. Keep the cover, navigation, opening quotation, guide and credits intact."
+  ],
+  "non_goals": [
+    "No application, asset, launcher or configuration changes. No borrowed game dialogue."
+  ],
+  "allowed_paths": [
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "An original night-shift scene gives Closure an engineer's voice and a reason to stay on the desktop. Keep the closing sentence verbatim.",
+      "verification": "Read the scene in context. Verify the exact closing line, its position and the Markdown rendered by GitHub."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Only the requested introduction changes on the public page.",
+      "verification": "Compare text outside the replaced passage byte for byte. Verify the documentation-only scope, affected checks and merged README."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    }
+  ],
+  "risks": [
+    "The vignette is original fan writing. The surrounding guide still describes the actual controls."
+  ],
+  "rollback": "Restore the prior introduction from the parent revision.",
+  "review_budget": {
+    "max_diff_bytes": 15000
+  }
+}
