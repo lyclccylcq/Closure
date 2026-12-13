@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0071",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Plan the six product milestones and add local workbench handoffs",
+  "objective": "Document the agreed development roadmap and deliver its first usable step. Save an editable handoff, see relevant project memory and resume the original conversation across restarts.",
+  "architecture": [
+    "Codex direct implementation from verified main. Keep the roadmap in the existing docs directory with links from the product documentation.",
+    "Use an additive SQLite table linked to an eligible completed exchange. Derive scope and the live source from stored sessions and resolve current memories when viewed. Never promote a draft or model claim to a verified task.",
+    "Use the existing Conversations storage executor and a themed workbench page. Preserve the chat views and drafts. Do not start services when viewing records."
+  ],
+  "non_goals": [
+    "Leave the other roadmap stages for their own implementations. No remote analysis, automatic browser or file reading, model requests, audio, credential changes, new runtime dependencies or edits to personal workspaces."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "docs/character/memory-design.md",
+    "src/main/java/app/memory/ConversationStore.java",
+    "src/main/java/app/memory/Handoff.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/HandoffPane.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/java/app/ui/chat/MemoryWindow.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/memory/HandoffTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Publish the six stages, priorities, status, validation goals and first milestone instructions in the existing docs tree.",
+      "verification": "Review linked plan and user guide against current UI, confirm staged and deferred work."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Generate an editable handoff locally for a completed turn. Show current same-scope memory and support save, update, source lookup and delete. Preserve scope, restart, archive, expiry, redaction, forgetting and deletion semantics.",
+      "verification": "Isolated SQLite and lifecycle checks for recovery, isolation, invalid and stale sources, secrets, and rollback-compatible schema."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "The workbench supports generation, review, returning to a source session and empty states. Temporary chat stays separate. Preserve drafts and original chat controls.",
+      "verification": "Native window tests with synthetic conversations, isolated restart, screenshots, no real services, affected regression checks, then merged delivery and desktop entry verification."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Handoffs are local notes, with excerpts and explicit fields that need user review. Earlier builds cannot display the added records."
+  ],
+  "rollback": "Select the previous verified release. Keep the database and user data intact. The additive table is compatible with the prior v1 reader.",
+  "review_budget": {
+    "max_diff_bytes": 120000
+  }
+}
