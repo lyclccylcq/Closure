@@ -32,7 +32,7 @@ final class WorkbenchProjectPane extends VBox {
     private final Label previewTitle = new Label("差异预览");
     private final ListView<ProjectChanges.Change> files = new ListView<>();
     private final TextArea preview = new TextArea();
-    private final Button refresh = new Button("刷新", WorkbenchTheme.accountIcon(true));
+    private final Button refresh = new Button("刷新", WorkbenchTheme.refreshIcon());
     private final ReadOnlyObjectWrapper<Path> root = new ReadOnlyObjectWrapper<>();
     private final Consumer<Consumer<Path>> chooseProject;
     private ProjectChanges.Snapshot snapshot;
@@ -47,9 +47,12 @@ final class WorkbenchProjectPane extends VBox {
         refresh.setOnAction(event -> refresh());
         HBox heading = new HBox(8, caption, refresh); heading.setAlignment(Pos.CENTER_LEFT);
         location.setId("workbench-summary-project"); location.getStyleClass().add("workbench-path"); location.setMinWidth(0); location.setMaxWidth(Double.MAX_VALUE); HBox.setHgrow(location, Priority.ALWAYS);
-        Button choose = new Button("选择项目", WorkbenchTheme.icon(WorkbenchTheme.OPEN_DIRECTORY));
+        Button choose = new Button("选择项目", WorkbenchTheme.icon(WorkbenchTheme.ADD_PROJECT));
         choose.setId("workbench-open-project"); choose.getStyleClass().add("workbench-project-entry"); choose.setOnAction(event -> chooseDirectory());
-        HBox project = new HBox(6, location, choose); project.setAlignment(Pos.CENTER_LEFT);
+        HBox project = new HBox(6, location, choose);
+        project.setAlignment(Pos.CENTER_LEFT);
+        project.getStyleClass().add("workbench-project-card");
+        choose.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
         totals.setId("workbench-summary-totals"); totals.getStyleClass().add("workbench-path"); totals.setWrapText(true);
         status.setId("workbench-summary-status"); status.getStyleClass().add("workbench-path"); status.setWrapText(true);
         files.setId("workbench-changes-list"); files.setAccessibleText("项目改动文件"); files.getStyleClass().add("workbench-change-list");
@@ -61,7 +64,7 @@ final class WorkbenchProjectPane extends VBox {
                 Label path = new Label(displayName(change.path())); path.setMinWidth(0); path.setMaxWidth(Double.MAX_VALUE); path.getStyleClass().add("workbench-change-name");
                 Label state = new Label(change.state()); state.getStyleClass().add("workbench-change-state");
                 VBox name = new VBox(3, path, state); name.setMinWidth(0); HBox.setHgrow(name, Priority.ALWAYS);
-                HBox row = new HBox(6, name); row.setAlignment(Pos.CENTER_LEFT);
+                HBox row = new HBox(7, WorkbenchTheme.glyph("file"), name); row.setAlignment(Pos.CENTER_LEFT);
                 if (change.knownLines()) {
                     Label plus = new Label("+" + change.count().added()), minus = new Label("−" + change.count().removed());
                     plus.getStyleClass().add("workbench-added"); minus.getStyleClass().add("workbench-removed"); row.getChildren().addAll(plus, minus);
@@ -74,7 +77,15 @@ final class WorkbenchProjectPane extends VBox {
         preview.setId("workbench-change-preview"); preview.setAccessibleText("只读 Git 差异预览"); preview.setEditable(false); preview.setWrapText(false);
         preview.setPromptText("选择改动文件查看差异"); preview.getStyleClass().add("workbench-preview"); preview.setStyle(UiFonts.fxStyle(""));
         VBox.setVgrow(preview, Priority.ALWAYS);
-        VBox detail = new VBox(8, previewTitle, preview); detail.getStyleClass().add("workbench-preview-pane");
+        Label readOnly = new Label("只读", WorkbenchTheme.accent("read-only"));
+        readOnly.setId("workbench-read-only");
+        readOnly.getStyleClass().add("workbench-path");
+        readOnly.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        HBox.setHgrow(previewTitle, Priority.ALWAYS);
+        HBox previewHeading = new HBox(6, previewTitle, readOnly);
+        previewHeading.setAlignment(Pos.CENTER_LEFT);
+        VBox detail = new VBox(8, previewHeading, preview);
+        detail.getStyleClass().add("workbench-preview-pane");
         SplitPane browser = new SplitPane(files, detail); browser.setOrientation(Orientation.VERTICAL); browser.setDividerPositions(.38); browser.getStyleClass().add("workbench-browser"); VBox.setVgrow(browser, Priority.ALWAYS);
         getChildren().addAll(heading, project, totals, status, browser);
     }

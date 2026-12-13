@@ -4,10 +4,14 @@ import app.service.ChatService;
 import app.character.CharacterActivityListener;
 import app.service.ChatSpeechController;
 import app.ui.UiFonts;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.geometry.Pos;
+import javafx.geometry.Insets;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
+import javafx.scene.layout.StackPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -76,9 +80,13 @@ final class WorkbenchView extends BorderPane {
         add.setId("workbench-new-session");
         add.getStyleClass().add("workbench-action");
         add.setMaxWidth(Double.MAX_VALUE);
-        add.setOnAction(event -> { newSession(); });
+        add.setOnAction(event -> newSession());
+        ChatStyles.chamfer(add, 11);
 
-        Button folder = new Button("", WorkbenchTheme.icon(WorkbenchTheme.OPEN_DIRECTORY));
+        var directoryIcon = WorkbenchTheme.icon(WorkbenchTheme.DIRECTORY);
+        directoryIcon.imageProperty().bind(Bindings.when(project.directory().isNull())
+                .then(WorkbenchTheme.DIRECTORY).otherwise(WorkbenchTheme.OPEN_DIRECTORY));
+        Button folder = new Button("", directoryIcon);
         folder.setId("workbench-project-entry");
         folder.getStyleClass().add("workbench-project-entry");
         folder.setMinWidth(0);
@@ -97,12 +105,14 @@ final class WorkbenchView extends BorderPane {
                 setMinWidth(0);
                 prefWidthProperty().bind(list.widthProperty().subtract(12));
                 setTextOverrun(OverrunStyle.ELLIPSIS);
+                setGraphic(WorkbenchTheme.glyph("chat"));
             }
 
             @Override
             protected void updateItem(Session item, boolean empty) {
                 textProperty().unbind();
                 super.updateItem(item, empty);
+                getGraphic().setVisible(!empty && item != null);
                 if (empty || item == null) {
                     setText(null);
                 } else {
@@ -139,15 +149,29 @@ final class WorkbenchView extends BorderPane {
         Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
         settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
-        settings.setTooltip(new Tooltip("API 管理与余额同步"));
+        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话与额度提醒"));
         settings.setOnAction(event -> {
             if(conversations==null){openSettings.run();return;}
             settingsMenu.toggle(settings);
         });
-        VBox navigation = new VBox(10, identity, add, WorkbenchTheme.heading("项目"), folder,
-                WorkbenchTheme.heading("会话"), sessions, settings);
+        VBox navigation = new VBox(6, identity, add);
+        StackPane settingsRow = new StackPane(settings);
+        if (conversations != null) {
+            navigation.getChildren().addAll(
+                    shortcut("workbench-memory", "会话与记忆", "memory", this::openMemory),
+                    shortcut("workbench-reset-watch", "额度重置提醒", "reset-watch", () -> openResetWatch.run()));
+            var more = WorkbenchTheme.more();
+            more.setId("workbench-more");
+            more.setMouseTransparent(true);
+            StackPane.setAlignment(more, Pos.CENTER_RIGHT);
+            StackPane.setMargin(more, new Insets(0, 12, 0, 0));
+            settingsRow.getChildren().add(more);
+        }
+        navigation.getChildren().addAll(WorkbenchTheme.heading("项目"), folder,
+                WorkbenchTheme.heading("会话"), sessions, settingsRow);
         navigation.setId("workbench-navigation");
-        navigation.setPrefWidth(222);
+        // At 900 px leave room for the changes pane, the companion and a usable draft.
+        navigation.prefWidthProperty().bind(Bindings.min(246, Bindings.max(200, widthProperty().subtract(700))));
         navigation.setMinWidth(0);
         navigation.getStyleClass().add("workbench-navigation");
         VBox.setVgrow(sessions, Priority.ALWAYS);
@@ -165,6 +189,8 @@ final class WorkbenchView extends BorderPane {
         showNavigation.getStyleClass().add("workbench-panel-toggle");
         showNavigation.setTooltip(new Tooltip("显示或隐藏会话侧栏"));
         showNavigation.setGraphic(WorkbenchTheme.glyph("sidebar"));
+        showNavigation.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        showNavigation.setAccessibleText("显示或隐藏会话侧栏");
         showNavigation.setSelected(true);
         showNavigation.selectedProperty().addListener((property, oldValue, visible) -> {
             settingsMenu.hide();
@@ -175,7 +201,15 @@ final class WorkbenchView extends BorderPane {
         showSummary.getStyleClass().add("workbench-panel-toggle");
         showSummary.setTooltip(new Tooltip("显示或隐藏项目改动摘要"));
         showSummary.selectedProperty().addListener((property, oldValue, visible) -> { setSummaryVisible(visible); });
-        HBox toolbar = new HBox(11, showNavigation, conversationTitle, showSummary);
+        Button quickAdd = new Button("新会话", WorkbenchTheme.icon(WorkbenchTheme.NEW_SESSION));
+        quickAdd.setId("workbench-quick-add");
+        quickAdd.setAccessibleText("新会话");
+        quickAdd.setTooltip(new Tooltip("新会话"));
+        quickAdd.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        quickAdd.setOnAction(event -> newSession());
+        quickAdd.visibleProperty().bind(showNavigation.selectedProperty().not());
+        quickAdd.managedProperty().bind(quickAdd.visibleProperty());
+        HBox toolbar = new HBox(11, showNavigation, conversationTitle, quickAdd, showSummary);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("workbench-toolbar");
         conversation.setTop(toolbar);
@@ -187,6 +221,16 @@ final class WorkbenchView extends BorderPane {
         content.getItems().add(conversation);
         setCenter(content);
         if(conversations==null)newSession();else refreshSessions();
+    }
+
+    private static Button shortcut(String id, String title, String icon, Runnable action) {
+        Button button = new Button(title, WorkbenchTheme.accent(icon));
+        button.setId(id);
+        button.getStyleClass().add("workbench-shortcut-entry");
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setAlignment(Pos.CENTER_LEFT);
+        button.setOnAction(event -> action.run());
+        return button;
     }
 
     private void setSummaryVisible(boolean visible) {
@@ -254,6 +298,8 @@ final class WorkbenchView extends BorderPane {
 
     void showPetFrame(BufferedImage image, Runnable interact) {
         if (petDock == null) {
+            // Leave room for the editor beside the fixed-width companion at minimum window size.
+            conversation.setMinWidth(440);
             petDock = new WorkbenchPetDock(interact);
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setCompanion(petDock);

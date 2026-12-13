@@ -36,6 +36,26 @@
         "path": "src/icons/perm-full.png",
         "sha": "fe9a2ec4de6db450a95e35f905dc31d0d6672272",
         "size": 1518
+      },
+      {
+        "path": "src/icons/plugin-cat.png",
+        "sha": "1f16ed8f06b6aa294cf4ac02f830b36bc6e84b8f",
+        "size": 1299
+      },
+      {
+        "path": "src/icons/bot-trim.png",
+        "sha": "e37ce435dbb7927d83f65e830c71cb0a4463e61a",
+        "size": 490
+      },
+      {
+        "path": "src/icons/add-workspace-dark-trim.png",
+        "sha": "92209a5971114a78350907e32ce4b66937949739",
+        "size": 1679
+      },
+      {
+        "path": "src/icons/perm-lock.png",
+        "sha": "461fea276dfaec94ad837b3a0a052af88eb2a23b",
+        "size": 1169
       }
     ]
   }

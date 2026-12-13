@@ -35,6 +35,27 @@ class WorkbenchAssetsTests(unittest.TestCase):
             with self.assertRaises(ValueError):assets.import_assets(skin,output,pins)
             self.assertEqual(before,(output/'theme.properties').read_bytes())
 
+    def test_optional_icons_are_pinned_and_separate_from_the_seven_icon_theme(self):
+        self.assertEqual(set(assets.ACCENTS), {'memory', 'reset-watch', 'add-project', 'read-only'})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pins = json.loads((assets.ROOT / 'docs/art/workbench-assets.json').read_text())
+            for name, (repo, relative) in assets.ACCENTS.items():
+                pin = next(row for row in pins[repo]['files'] if row['path'] == relative)
+                self.assertRegex(pin['sha'], '^[0-9a-f]{40}$')
+                data = b'\x89PNG\r\n\x1a\n' + name.encode()
+                file = root / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(data)
+                pin['sha'] = assets.git_blob(data)
+            theme = root / 'theme'
+            theme.mkdir()
+            (theme / 'custom').write_text('keep')
+            output = assets.import_assets(root, root / 'accents', pins, accents=True)
+            self.assertEqual({path.stem for path in output.glob('*.png')}, set(assets.ACCENTS))
+            self.assertEqual((theme / 'custom').read_text(), 'keep')
+            self.assertIn('asset.memory.sha256=', (output / 'theme.properties').read_text())
+
     def test_source_escape_is_rejected_before_reading_unapproved_files(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);source=root/'source';source.mkdir();(root/'outside.png').write_bytes(b'synthetic')

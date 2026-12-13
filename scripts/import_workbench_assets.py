@@ -19,6 +19,13 @@ ROLES = {
     'settings-bat': ('dsh-closure-skin', 'src/icons/perm-full.png'),
 }
 
+ACCENTS = {
+    'memory': ('dsh-closure-skin', 'src/icons/plugin-cat.png'),
+    'reset-watch': ('dsh-closure-skin', 'src/icons/bot-trim.png'),
+    'add-project': ('dsh-closure-skin', 'src/icons/add-workspace-dark-trim.png'),
+    'read-only': ('dsh-closure-skin', 'src/icons/perm-lock.png'),
+}
+
 def git_blob(data):
     return sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
 
@@ -34,7 +41,7 @@ def verified_file(root, relative, expected):
         raise ValueError('Expected a PNG icon')
     return path, data
 
-def import_assets(skin, output, pins=None):
+def import_assets(skin, output, pins=None, *, accents=False):
     pins = pins or json.loads((ROOT / 'docs/art/workbench-assets.json').read_text())
     roots = {'dsh-closure-skin': skin}
     output = Path(output).resolve()
@@ -42,7 +49,7 @@ def import_assets(skin, output, pins=None):
     with tempfile.TemporaryDirectory(prefix='.theme-import-', dir=output.parent) as temporary:
         bundle = Path(temporary) / 'theme'; bundle.mkdir()
         records = ['version=2', 'skin.commit=' + pins['dsh-closure-skin']['commit']]
-        for role, (repo, relative) in ROLES.items():
+        for role, (repo, relative) in (ACCENTS if accents else ROLES).items():
             entry = next(value for value in pins[repo]['files'] if value['path'] == relative)
             source, data = verified_file(roots[repo], relative, entry['sha'])
             target = bundle / (role + '.png')
@@ -70,9 +77,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--skin', required=True, type=Path)
     parser.add_argument('--pet', type=Path, help='Legacy argument; ignored by the icons-only importer')
-    parser.add_argument('--output', type=Path, default=Path.home() / '.closure/assets/workbench/theme')
+    parser.add_argument('--accents', action='store_true', help='Import only the four optional workbench icons')
+    parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
-    print('Imported curated local UI icons to', import_assets(args.skin, args.output))
+    output = args.output or Path.home() / '.closure/assets/workbench' / ('accents' if args.accents else 'theme')
+    print('Imported curated local UI icons to', import_assets(args.skin, output, accents=args.accents))
     return 0
 
 if __name__ == '__main__':

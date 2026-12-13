@@ -19,9 +19,113 @@ import java.util.concurrent.TimeUnit;
 import static app.ui.chat.ChatWindowLifecycleTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real native theme and silent local SFX decode, with a synthetic account/chat backend. */
+/** Real workbench scenes with isolated synthetic conversations and no external services. */
 @EnabledIfSystemProperty(named="closure.nativeWorkbenchArtTest",matches="true")
 class WorkbenchArtWindowTest {
+    @Test void aNewMessageCanBeHitTestedBeforeTheFirstLayout() throws Exception {
+        swing(() -> new JFXPanel());
+        fx(() -> {
+            for (boolean workbench : List.of(false, true)) {
+                var message = new app.chat.model.ChatMessage(app.chat.model.MessageRole.USER, "新消息");
+                var row = new MessageBubble(message, workbench);
+                var bubble = (Label) row.lookup(".user-message-bubble");
+                assertEquals(16, ((javafx.scene.shape.Polygon) bubble.getShape()).getPoints().size());
+                assertDoesNotThrow(() -> { row.getBoundsInLocal(); });
+                bubble.resize(200, 44);
+                assertEquals(200, bubble.getShape().getLayoutBounds().getWidth(), 0.01);
+            }
+            return null;
+        });
+    }
+
+    @Test void persistentWorkbenchShowsQuickActionsAndKeepsTheCurrentDraft(
+            @org.junit.jupiter.api.io.TempDir Path temp) throws Exception {
+        try (var registry = new app.memory.Conversations(temp, () -> null)) {
+            registry.read(store -> {
+                store.ensure("planner", "下周的日程安排", "");
+                store.ensure("review", "项目改动清单", "");
+                store.ensure("active", "采购计划", "");
+                store.putSetting("active-session", "active");
+                store.begin("active", "turn", "这周工作室还缺哪些东西？");
+                String reply = "博士，清单已经整理好了。\n\n先补两盒打印纸和一卷标签纸，备用电池还够用。";
+                store.finish("turn", "{}", reply, reply, "NEUTRAL", store.version(), true, List.of());
+                store.draft("active", "把标签纸也加到采购单里吧。");
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+            var window = swing(() -> {
+                var owner = new WorkbenchWindow(registry, null, false, app.character.CharacterActivityListener.NONE);
+                owner.setVisible(true);
+                return owner;
+            });
+            try {
+                window.whenReady().get(12, TimeUnit.SECONDS);
+                var frame = app.character.animation.sprite.SpriteModel.local().frame("idle", 0);
+                swing(() -> { window.showPetFrame(frame); return null; });
+                var view = fx(() -> (WorkbenchView) ((JFXPanel) window.getContentPane()).getScene().getRoot());
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+                while (!fx(() -> view.lookup(".workbench-assistant-message") != null
+                        && view.lookup("#workbench-mascot") != null)) {
+                    assertTrue(System.nanoTime() < deadline, "Local conversation and companion reached the view");
+                    Thread.sleep(20);
+                }
+                fx(() -> {
+                    view.applyCss();
+                    view.layout();
+                    assertNotNull(view.lookup("#workbench-more"));
+                    for (String id : List.of("workbench-memory", "workbench-reset-watch")) {
+                        Button button = (Button) view.lookup("#" + id);
+                        assertNotNull(button.getGraphic());
+                        assertFalse(button.getText().isBlank());
+                    }
+                    var editor = (TextArea) view.lookup("#workbench-editor");
+                    assertEquals("把标签纸也加到采购单里吧。", editor.getText());
+                    Path output = Files.createDirectories(Path.of("target/workbench-art"));
+                    ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),
+                            "png", output.resolve("workbench-conversation.png").toFile());
+                    var sidebar = (ToggleButton) view.lookup("#workbench-toggle-navigation");
+                    sidebar.fire();
+                    var quick = (Button) view.lookup("#workbench-quick-add");
+                    assertTrue(quick.isVisible() && quick.isManaged());
+                    assertEquals("新会话", quick.getAccessibleText());
+                    sidebar.fire();
+                    assertFalse(quick.isManaged());
+                    assertEquals("把标签纸也加到采购单里吧。", editor.getText());
+                    return null;
+                });
+                swing(() -> { window.setSize(900, 600); return null; });
+                while (fx(() -> view.getWidth() > 900)) {
+                    assertTrue(System.nanoTime() < deadline, "Window reached its minimum width");
+                    Thread.sleep(20);
+                }
+                fx(() -> {
+                    ((ToggleButton) view.lookup("#workbench-toggle-summary")).fire();
+                    view.applyCss();
+                    view.layout();
+                    return null;
+                });
+                fx(() -> {
+                    view.applyCss();
+                    view.layout();
+                    var editor = (TextArea) view.lookup("#workbench-editor");
+                    assertTrue(editor.getWidth() > 100, "Keep a usable editor with both panels and pet");
+                    for (String style : List.of(".workbench-user-message", ".workbench-assistant-message")) {
+                        Label message = (Label) view.lookup(style);
+                        var rendered = (javafx.scene.text.Text) message.lookup(".text");
+                        assertEquals(message.getText(), rendered.getText(), "The transcript should wrap without truncation");
+                    }
+                    var hint = (Label) view.lookup(".workbench-shortcut");
+                    assertFalse(hint.getText().contains("Shift"));
+                    var send = view.lookup("#workbench-send");
+                    var dock = view.lookup("#workbench-pet-dock");
+                    assertFalse(send.localToScene(send.getBoundsInLocal()).intersects(dock.localToScene(dock.getBoundsInLocal())));
+                    ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null), "png",
+                            Path.of("target/workbench-art/workbench-compact.png").toFile());
+                    return null;
+                });
+            } finally { swing(() -> { window.dispose(); return null; }); }
+        }
+    }
+
     @Test void themeHasGraphicButtonsBlueCyanSelectionAndSeparateOptionalEffects() throws Exception {
         var client=new Client();
         WorkbenchWindow window=swing(()->{var value=new WorkbenchWindow(()->new ChatService(client));value.setVisible(true);return value;});
@@ -44,14 +148,27 @@ class WorkbenchArtWindowTest {
                 assertEquals(local.path("settings-bat").orElseThrow(),Path.of(java.net.URI.create(((ImageView)settings.getGraphic()).getImage().getUrl())));
                 var absent=new WorkbenchAssets(Path.of(System.getProperty("java.io.tmpdir"),"closure-missing-theme-"+java.util.UUID.randomUUID()));
                 assertTrue(WorkbenchTheme.settingsIcon(absent) instanceof javafx.scene.layout.StackPane);
+                for (String role : List.of("memory", "reset-watch", "read-only")) {
+                    assertInstanceOf(javafx.scene.layout.StackPane.class, WorkbenchTheme.accent(absent, role));
+                }
+                var send = (Button) view.lookup("#workbench-send");
+                assertEquals("发送", send.getAccessibleText());
+                assertTrue(send.isDisabled());
+                assertInstanceOf(javafx.scene.shape.Polygon.class, send.getShape());
+                assertInstanceOf(javafx.scene.shape.Polygon.class, ((Button)view.lookup("#workbench-new-session")).getShape());
+                assertInstanceOf(javafx.scene.shape.Polygon.class,
+                        ((javafx.scene.layout.Region)view.lookup(".workbench-composer-surface")).getShape());
                 var sessions=(ListView<?>)view.lookup("#workbench-sessions");
                 view.applyCss();view.layout();
                 var cell=(ListCell<?>)sessions.lookup(".list-cell:filled:selected");assertNotNull(cell);
+                assertNotNull(cell.getGraphic());
+                assertTrue(cell.getGraphic().isVisible());
                 assertTrue(cell.getBackground().getFills().stream().anyMatch(fill->fill.getFill() instanceof LinearGradient gradient
                         && gradient.getStops().stream().anyMatch(stop->stop.getColor().equals(Color.web("#3b70d0")))));
                 assertTrue(cell.getBorder().getStrokes().stream().anyMatch(stroke->stroke.getTopStroke().equals(Color.web("#35e0d0b3"))));
                 var editor=(TextArea)view.lookup("#workbench-editor");
                 editor.setText("博士，今天的采购费还够吗？");
+                assertFalse(send.isDisabled());
                 editor.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED,"","",KeyCode.ENTER,false,false,false,false));
                 return null;
             });

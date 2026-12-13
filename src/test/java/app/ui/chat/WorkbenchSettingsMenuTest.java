@@ -43,15 +43,23 @@ class WorkbenchSettingsMenuTest {
     void nativeSettingsPopupPreservesActionsKeyboardDismissalAndOwnerLifetime() throws Exception {
         try (var registry = new Conversations(temp.resolve("data"), () -> null)) {
             AtomicInteger accounts = new AtomicInteger();
+            AtomicInteger reminders = new AtomicInteger();
             WorkbenchWindow workbench = edt(() -> {
                 var window = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);
                 window.setSettingsAction(accounts::incrementAndGet);
+                window.setResetWatchAction(reminders::incrementAndGet);
                 window.setVisible(true);
                 return window;
             });
             try {
                 workbench.whenReady().get(12, TimeUnit.SECONDS);
                 await(() -> ((ListView<?>) root(workbench).lookup("#workbench-sessions")).getItems().size() == 1);
+                fx(() -> {
+                    assertTrue(root(workbench).lookup("#workbench-more").isMouseTransparent());
+                    ((Button) root(workbench).lookup("#workbench-reset-watch")).fire();
+                    return null;
+                });
+                await(() -> reminders.get() == 1);
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(() -> popup() != null);
                 ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
