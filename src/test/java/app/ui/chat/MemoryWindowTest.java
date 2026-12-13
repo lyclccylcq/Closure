@@ -56,6 +56,7 @@ class MemoryWindowTest {
             await(()->((TextField)memory().getScene().lookup("#memory-key")).getText().isEmpty());
             fx(()->{((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().selectFirst();((Button)memory().getScene().lookup("#memory-temporary")).fire();return null;});
             await(()->((ListView<?>)root(first).lookup("#workbench-sessions")).getItems().size()==2);
+            assertTrue(fx(() -> root(first).lookup("#workbench-handoffs").isDisabled()));
             fx(()->{editor(root(first)).setText("临时聊天内容");((Button)root(first).lookup("#workbench-send")).fire();return null;});
             var temporary=client.take();String payload=temporary.request().getMessages().stream().map(AiChatMessage::getContent).collect(java.util.stream.Collectors.joining());assertFalse(payload.contains("合成历史问题"));temporary.finish();
             await(()->text(root(first)).contains("同一条会话已接上。"));assertTrue(registry.read(s->s.historySearch("","临时聊天内容").isEmpty()).get());
@@ -75,6 +76,113 @@ class MemoryWindowTest {
             WorkbenchWindow w=workbench;ChatWindow c=desktop;edt(()->{if(w!=null)w.dispose();if(c!=null)c.dispose();return null;});fx(()->{if(memory()!=null)memory().close();return null;});registry.close();if(reopened!=null)reopened.close();speech.close();
         }
     }
+
+    @Test void handoffsPersistInTheirProjectAndResumeWithoutReplacingDrafts() throws Exception {
+        Client client = new Client();
+        Path data = temp.resolve("handoff-db");
+        String project = temp.resolve("Closure").toString();
+        try (var registry = new Conversations(data, () -> client)) {
+            registry.read(store -> {
+                store.ensure("source", "工作台启动与资源检查", project);
+                store.ensure("peer", "工作台布局", project);
+                store.ensure("other", "其他项目", temp.resolve("other/Closure").toString());
+                store.begin("source", "one", "进展：已复核启动入口\n待办：确认资源缓存\n下一步：检查工作台布局");
+                store.finish("one", "{}", "博士，明天从这里继续。", "", "NEUTRAL", store.version(), true, List.of());
+                store.draft("source", "来源会话未发出的草稿");
+                store.draft("peer", "另一个会话的草稿");
+                store.remember(project, "测试范围", "只验证受影响的窗口", "manual:fixture", 0);
+                store.remember("", "全局偏好", "个人内容", "manual:personal", 0);
+                store.putSetting("active-session", "source");
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+            var window = openWorkbench(registry, 1160, 760);
+            try {
+                await(() -> "来源会话未发出的草稿".equals(editor(root(window)).getText()));
+                press(window, "workbench-handoffs");
+                await(() -> available(window, "handoff-generate") && root(window).lookup("#handoff-progress") != null);
+                press(window, "handoff-generate");
+                await(() -> available(window, "handoff-save"));
+                assertTrue(registry.read(s -> s.handoffs("source").history().isEmpty()).get());
+                fx(() -> {
+                    var view = root(window);
+                    assertEquals("已复核启动入口", ((TextArea)view.lookup("#handoff-progress")).getText());
+                    assertEquals("确认资源缓存", ((TextArea)view.lookup("#handoff-pending")).getText());
+                    String facts = ((Label)view.lookup("#handoff-facts")).getText();
+                    assertTrue(facts.contains("只验证受影响的窗口"));
+                    assertFalse(facts.contains("个人内容"));
+                    ((TextArea)view.lookup("#handoff-next")).setText("核对 900 像素窗口的按钮位置");
+                    return null;
+                });
+                press(window, "handoff-save");
+                await(() -> available(window, "handoff-resume"));
+                fx(() -> { capture(root(window), "handoff-saved"); return null; });
+                press(window, "handoff-back");
+                await(() -> editor(root(window)) != null);
+                assertEquals("来源会话未发出的草稿", fx(() -> editor(root(window)).getText()));
+            } finally { edt(() -> { window.dispose(); return null; }); }
+            registry.read(store -> { store.putSetting("active-session","peer"); return null; }).get();
+        }
+        try (var registry = new Conversations(data, () -> client)) {
+            var window = openWorkbench(registry, 900, 560);
+            try {
+                await(() -> "另一个会话的草稿".equals(editor(root(window)).getText()));
+                press(window, "workbench-handoffs");
+                await(() -> available(window, "handoff-resume"));
+                fx(() -> {
+                    var view = root(window);
+                    assertEquals("核对 900 像素窗口的按钮位置", ((TextArea)view.lookup("#handoff-next")).getText());
+                    assertEquals(1, ((ListView<?>)view.lookup("#handoff-history")).getItems().size());
+                    capture(view, "handoff-compact");
+                    for (String button : List.of("handoff-save","handoff-resume","handoff-generate","handoff-delete","handoff-back")) {
+                        var node = view.lookup("#" + button);
+                        var bounds = node.localToScene(node.getBoundsInLocal());
+                        assertTrue(bounds.getMinX() >= 0 && bounds.getMaxX() <= view.getScene().getWidth()
+                                && bounds.getMaxY() <= view.getScene().getHeight(), button);
+                    }
+                    return null;
+                });
+                press(window, "handoff-resume");
+                await(() -> editor(root(window)) != null && "来源会话未发出的草稿".equals(editor(root(window)).getText()));
+                assertEquals("source", registry.active().get());
+                assertEquals("另一个会话的草稿", registry.read(s -> s.session("peer").draft()).get());
+                assertTrue(registry.read(s -> s.handoffs("other").history().isEmpty()).get());
+                press(window, "workbench-new-session");
+                await(() -> editor(root(window)) != null && editor(root(window)).getText().isEmpty());
+                press(window, "workbench-handoffs");
+                await(() -> available(window, "handoff-generate"));
+                assertTrue(fx(() -> root(window).lookup("#handoff-empty") != null &&
+                        !available(window, "handoff-save") && !available(window, "handoff-resume")));
+                assertTrue(client.calls.isEmpty());
+                System.out.println("CLOSURE_HANDOFF_NATIVE_PASS generated=true persisted=true project=true resume=true drafts=true empty=true");
+            } finally { edt(() -> { window.dispose(); return null; }); }
+        }
+    }
+
+    private WorkbenchWindow openWorkbench(Conversations registry, int width, int height) throws Exception {
+        var window = edt(() -> {
+            var w = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);
+            w.setSize(width, height);
+            w.setVisible(true);
+            return w;
+        });
+        window.whenReady().get(12, TimeUnit.SECONDS);
+        await(() -> editor(root(window)) != null);
+        return window;
+    }
+
+    private static boolean available(WorkbenchWindow window, String id) {
+        var node = root(window).lookup("#" + id);
+        return node != null && !node.isDisabled();
+    }
+
+    private static void press(WorkbenchWindow window, String id) throws Exception {
+        fx(() -> {
+            assertTrue(available(window, id), id);
+            ((Button)root(window).lookup("#" + id)).fire();
+            return null;
+        });
+    }
+
     private static Parent root(javax.swing.JFrame window){JFXPanel panel=findPanel(window.getContentPane());return panel==null||panel.getScene()==null?null:panel.getScene().getRoot();}
     private static JFXPanel findPanel(java.awt.Container parent){if(parent instanceof JFXPanel panel)return panel;for(var child:parent.getComponents())if(child instanceof java.awt.Container nested){var panel=findPanel(nested);if(panel!=null)return panel;}return null;}
     private static TextArea editor(Parent root){return (TextArea)root.lookup("#workbench-editor");}

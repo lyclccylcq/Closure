@@ -152,7 +152,7 @@ OpenAI 账户用单独的 Admin key 查询组织消耗。手动同步一次余�
 
 Closure 使用 Java 21、Swing、JavaFX 和 SQLite。开发时运行 `./mvnw javafx:run`。遇到问题，欢迎带上系统版本、启动方式和复现步骤来 [Issues](https://github.com/lyclccylcq/Closure/issues) 找我。
 
-[开发约定](CLAUDE.md) · [测试范围](docs/ai/test-scope.md) · [工程流程](docs/ai/automation.md) · [构建状态](https://github.com/lyclccylcq/Closure/actions/workflows/ai-workflow.yml)
+[产品与开发计划](docs/roadmap.md) · [开发约定](CLAUDE.md) · [测试范围](docs/ai/test-scope.md) · [工程流程](docs/ai/automation.md) · [构建状态](https://github.com/lyclccylcq/Closure/actions/workflows/ai-workflow.yml)
 
 ## 致谢
 
