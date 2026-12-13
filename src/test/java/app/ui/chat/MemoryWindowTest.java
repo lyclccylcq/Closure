@@ -200,6 +200,7 @@ class MemoryWindowTest {
                     assertTrue(automatic.isSelected());
                     ((ListView<?>)r.lookup("#memory-list")).getSelectionModel().selectFirst();
                     assertTrue(((TextArea)r.lookup("#memory-value")).getText().contains("启动速度"));
+                    assertEquals("普通会话",((ComboBox<?>)r.lookup("#memory-scope")).getValue());
                     capture(r,"automatic-memory");
                     automatic.fire();
                     return null;

@@ -132,7 +132,13 @@ class AssistantReplyParserTest {
         assertEquals("引号\"与换行\n下一行",result.reply().getDisplayText());
         assertEquals("你好",result.reply().getSpeechText());
         assertEquals("",parser.parseStructured(plain,true).hints());
-        assertEquals("",parser.parseStructured(plain.replace("}",",\"memoryHints\":null}"),true).hints());
+        for(String badType:new String[]{"null","true","[]","[{\"note\":\"private\"}]","42"}){
+            var ignored=parser.parseStructured(plain.replace("}",",\"memoryHints\":"+badType+"}"),true);
+            assertEquals("",ignored.hints());
+            assertEquals(plain,ignored.json());
+        }
+        assertThrows(IllegalArgumentException.class,()->parser.parseStructured(
+                plain.replace("}",",\"memoryHints\":[{}"),true));
         assertThrows(IllegalArgumentException.class,()->parser.parseStructured(withHints.replace("}",",\"memoryHints\":\"\"}"),true));
         assertThrows(IllegalArgumentException.class,()->parser.parseStructured(withHints.replace("}",",\"other\":\"\"}"),true));
     }

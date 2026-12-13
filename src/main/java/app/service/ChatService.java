@@ -263,10 +263,14 @@ public class ChatService implements AutoCloseable {
         ConversationStore.Exchange committed=null;
         try {
             if(store!=null){
-                committed=store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),request.memoryVersion,!request.local,request.usedMemories);
-                if(request.learn && committed.eligible()){
-                    try { store.learn(committed,parsed.hints()); }
-                    catch(RuntimeException ignored){ System.out.println("CLOSURE_MEMORY_AUTOMATIC_SKIPPED"); }
+                synchronized(store){
+                    committed=store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),
+                            parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),
+                            request.memoryVersion,!request.local,request.usedMemories);
+                    if(request.learn && committed.eligible()){
+                        try { store.learn(committed,parsed.hints()); }
+                        catch(RuntimeException ignored){ System.out.println("CLOSURE_MEMORY_AUTOMATIC_SKIPPED"); }
+                    }
                 }
             }
             history.commit(new ConversationHistory.Turn(request.id,request.input,parsed.json(),parsed.reply()));

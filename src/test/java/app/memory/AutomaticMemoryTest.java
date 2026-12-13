@@ -180,6 +180,37 @@ class AutomaticMemoryTest {
         }
     }
 
+    @Test void pendingInOneSessionCannotOverwriteLaterWorkAndDeletingTheSourceRemovesIt(){
+        try (var s=new ConversationStore(temp,DAY)) {
+            String first=s.create(PROJECT).id(), next=s.create(PROJECT).id();
+            s.begin(first,"a","启动速度还需要优化");
+            s.begin(next,"b","启动速度已经优化好了");
+            var fresh=s.finish("b","{}","收到","","NEUTRAL",s.version(),true,List.of());
+            s.learn(fresh,"完成|启动|启动速度已经优化好了");
+            var late=s.finish("a","{}","收到","","NEUTRAL",s.version(),true,List.of());
+            s.learn(late,"待办|启动速度|启动速度还需要优化");
+            assertEquals("完成",s.memories(PROJECT).getFirst().kind());
+            assertEquals(1,s.memories(PROJECT).size());
+            s.delete(next);
+            assertTrue(s.memories(PROJECT).isEmpty());
+        }
+    }
+
+    @Test void informedCorrectionHasPriorityAndOffDisablesAutomaticRecall(){
+        try (var s=new ConversationStore(temp,DAY)) {
+            say(s,"daily","以后叫我小林","");
+            String peer=s.create("").id();
+            var original=s.memories("").getFirst();
+            s.putSetting("auto-memory","false");
+            assertFalse(context(s,peer,"早安").contains("小林"));
+            s.putSetting("auto-memory","true");
+            s.remember(original.scope(),original.key(),"博士",original.source(),0);
+            say(s,"daily","请叫我助理","");
+            assertEquals("博士",s.memories("").getFirst().value());
+            assertTrue(context(s,peer,"早安").contains("博士"));
+        }
+    }
+
     @Test void skippedInputAndMalformedOrUnrelatedHintsDoNotBecomeFacts(){
         try(var s=new ConversationStore(temp,DAY)){
             for(String input:List.of("他说“以后叫我博士”","假如我喜欢喝茶","我希望回复今天简短一些",

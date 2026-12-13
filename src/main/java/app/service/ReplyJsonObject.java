@@ -34,8 +34,8 @@ final class ReplyJsonObject {
                 if(allowHints && key.equals("memoryHints")){
                     if(hints!=null) throw invalid();
                     skipWhitespace();
-                    if(source.startsWith("null",position)){ position+=4; hints=""; }
-                    else hints=readString();
+                    if(source.startsWith("\"",position)) hints=readString();
+                    else { skipHintValue(0); hints=""; }
                 } else {
                     String value=readString();
                     if(fields.putIfAbsent(key,value)!=null) throw invalid();
@@ -49,6 +49,30 @@ final class ReplyJsonObject {
         skipWhitespace();
         if(position!=source.length()) throw invalid();
         return new Envelope(fields,hints==null?source:retained.toString(),hints==null?"":hints);
+    }
+
+    // Discard a well-formed but wrongly typed optional field without losing a valid answer.
+    private void skipHintValue(int depth){
+        if(depth>8)throw invalid();
+        skipWhitespace();
+        if(source.startsWith("\"",position)){readString();return;}
+        boolean object=take('{');
+        if(object || take('[')){
+            char end=object?'}':']';
+            skipWhitespace();
+            if(take(end))return;
+            do{
+                if(object){readString();expect(':');}
+                skipHintValue(depth+1);
+                skipWhitespace();
+                if(take(end))return;
+                expect(',');
+            }while(true);
+        }
+        int start=position;
+        while(position<source.length() && ",]} \t\r\n".indexOf(source.charAt(position))<0)position++;
+        if(!source.substring(start,position).matches("null|true|false|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"))
+            throw invalid();
     }
 
     private String readString(){

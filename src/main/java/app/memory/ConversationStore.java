@@ -196,6 +196,7 @@ public final class ConversationStore implements AutoCloseable {
     }
     // A namespace that cannot collide with an absolute project directory. Only personal facts are global.
     private static final String UNBOUND = "@unbound";
+    public static String localScope(String project) { return project.isEmpty() ? UNBOUND : project; }
     private static final String MEMORY_QUERY = """
             SELECT m.*, coalesce(l.kind,'') AS kind FROM memories m
             LEFT JOIN learned l ON l.memory=m.id
@@ -215,7 +216,7 @@ public final class ConversationStore implements AutoCloseable {
 
     public synchronized List<Memory> memories(String project) {
         return read(() -> queryMemories(" WHERE (m.scope='' OR m.scope=?) AND (m.expires=0 OR m.expires>?)",
-                project.isEmpty() ? UNBOUND : project, now()));
+                localScope(project), now()));
     }
 
     public synchronized Exchange memorySource(Memory memory) {
@@ -245,7 +246,7 @@ public final class ConversationStore implements AutoCloseable {
                 }
             }
             for (var fact : facts) {
-                String scope = project.isEmpty() && !fact.kind().equals("个人") ? UNBOUND : project;
+                String scope = fact.kind().equals("个人") ? project : localScope(project);
                 learnFact(scope,turn,fact);
             }
             return null;

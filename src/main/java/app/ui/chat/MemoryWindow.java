@@ -39,15 +39,16 @@ final class MemoryWindow extends Stage {
         sessions.setId("memory-sessions");memories.setId("memory-list");results.setId("memory-search-results");
         preview.setEditable(false);preview.setWrapText(true);preview.setId("memory-history-preview");value.setWrapText(true);value.setPrefRowCount(3);
         key.setId("memory-key");value.setId("memory-value");key.setPromptText("记忆名称");value.setPromptText("想让可露记住的内容");
-        scope.getItems().add("用户 · 全局");if(!project.isEmpty())scope.getItems().add("当前项目");scope.getSelectionModel().selectFirst();scope.setId("memory-scope");
-        memories.getStyleClass().add("workbench-session-list");
+        scope.getItems().addAll("用户 · 全局",project.isEmpty()?"普通会话":"当前项目");scope.getSelectionModel().selectFirst();scope.setId("memory-scope");
+        for(var list:List.of(memories,sessions,results))list.getStyleClass().add("workbench-session-list");
+        preview.getStyleClass().add("handoff-field");
         memories.setPlaceholder(new Label("还没有记忆。正常聊天就好。"));
         value.getStyleClass().add("handoff-field");
         Button original=button("查看原话","memory-original",this::showOriginal);
         original.setDisable(true);
         Button save=button("保存记忆","memory-save",()->{
             var selected=memories.getSelectionModel().getSelectedItem();String k=key.getText().strip(),v=value.getText().strip();
-            String selectedScope=selected!=null?selected.scope():scope.getSelectionModel().getSelectedIndex()==1?project:"";
+            String selectedScope=selected!=null?selected.scope():scope.getSelectionModel().getSelectedIndex()==1?ConversationStore.localScope(project):"";
             changed(conversations.change(s->s.remember(selectedScope,k,v,selected==null?"manual:"+UUID.randomUUID():selected.source(),selected==null?0:selected.expires())),"记忆已保存。");
         });
         Button fresh=button("新增","memory-new",()->{memories.getSelectionModel().clearSelection();key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");});
@@ -58,7 +59,7 @@ final class MemoryWindow extends Stage {
             if(m==null)return;
             key.setText(m.key());
             key.setDisable(true);
-            scope.getSelectionModel().select(m.scope().isEmpty() || m.unbound() ? 0 : 1);
+            scope.getSelectionModel().select(m.scope().isEmpty() ? 0 : 1);
             scope.setDisable(true);
             value.setText(m.value());
             String label=m.unbound()?"普通会话":m.scope().isEmpty()?"个人":"当前项目";
@@ -88,7 +89,7 @@ final class MemoryWindow extends Stage {
         Button temp=button("临时聊天","memory-temporary",()->{temporary.run();close();});
         sessions.setPrefHeight(110);results.setPrefHeight(140);
         sessions.getSelectionModel().selectedItemProperty().addListener((p,a,b)->{if(b!=null){search.clear();search();}});
-        results.getSelectionModel().selectedItemProperty().addListener((p,a,e)->{if(e!=null)preview.setText("用户："+e.user()+"\n\n可露："+(e.state().equals("completed")?e.display():state(e.state()))+"\n\n"+(e.state().equals("completed")?"已完成":state(e.state())));});
+        results.getSelectionModel().selectedItemProperty().addListener((p,a,e)->{if(e!=null)preview.setText("用户："+e.user()+"\n\n可露："+(e.state().equals("completed")?e.display():state(e.state()))+"\n\n"+(e.state().equals("completed")?"本轮已回复":state(e.state())));});
         Button notes=button("交接记录","memory-handoffs",()->{if(handoffs!=null)handoffs.run();});
         notes.setGraphic(WorkbenchTheme.glyph("handoff"));
         notes.setDisable(handoffs==null);
@@ -137,6 +138,7 @@ final class MemoryWindow extends Stage {
     private void search(){
         var selected=sessions.getSelectionModel().getSelectedItem();if(selected==null)return;
         long ticket=++searchRevision;String query=search.getText().strip();
+        if(status.getText().startsWith("当前仅显示"))status.setText("正在查看会话历史。");
         conversations.read(s->query.isEmpty()?s.transcript(selected.id(),false):s.historySearch(selected.project(),query)).whenComplete((rows,error)->Platform.runLater(()->{if(closed||ticket!=searchRevision)return;if(error!=null){status.setText(explain(error));return;}results.getItems().setAll(rows);preview.clear();if(!rows.isEmpty())results.getSelectionModel().selectLast();}));
     }
     static String state(String state){return switch(state){case "cancelled"->"已停止回复";case "pending"->"等待回复…";case "interrupted"->"上次回复未完成";default->"回复失败，可重新发送";};}
