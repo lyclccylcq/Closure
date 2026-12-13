@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0068",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Bring DSH pixel details and stateful controls to the Closure workbench",
+  "objective": "Adapt the supplied dark workbench reference to the existing Chinese desktop UI. Give the shortcuts, project and session states, toolbar, composer and read-only changes distinct small icons from the pinned skin or local fallbacks.",
+  "architecture": [
+    "Codex direct implementation in an independent checkout of verified main. The user requested a workbench visual update with particular attention to the small icons from the previously identified GitHub skin.",
+    "Reuse the seven bundled icons. Keep additional DSH artwork in a separate optional, hash-checked local import. Retain source attribution, custom themes, default icons and an offline fallback for each new role. No plugin or runtime downloads.",
+    "Keep the Closure name and SC typography. Use existing commands and visibility rules for shortcuts. Preserve menu actions, keyboard input, project selection, real read-only diff previews, pet space and session identity.",
+    "Run the affected base/head checks and inspect native scenes at desktop and constrained widths. Check the local accent pack separately from the independent clean build."
+  ],
+  "non_goals": [
+    "No new permissions, backend changes, service calls, chat data, copied screenshot content, sounds, animation replacement, bundled art changes or edits to the legacy workspace."
+  ],
+  "allowed_paths": [
+    "docs/art/README.md",
+    "docs/art/workbench-assets.json",
+    "scripts/import_workbench_assets.py",
+    "scripts/tests/test_workbench_assets.py",
+    "src/main/java/app/ui/chat/ChatInputBar.java",
+    "src/main/java/app/ui/chat/WorkbenchAssets.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchProjectPane.java",
+    "src/main/resources/ui/settings-menu.css",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchAssetsTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Use the original pinned skin and allow the four extra personal icons to fail independently without changing shared assets or executing upstream code.",
+      "verification": "Check source blob IDs, PNG hashes, isolated importer and asset fallback tests, local icon selection and native default rendering."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "The sidebar and toolbar use meaningful stateful graphics, the composer and menu echo the reference, and the project pane clearly identifies read-only previews. Labelled actions remain accessible.",
+      "verification": "Native scene assertions and snapshots for selected sessions, project states, quick entries, navigation, menu, composer and changes pane."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "The visual changes preserve drafts, message shortcuts, project changes, shared pet, fonts and usable layouts in narrow and wide windows.",
+      "verification": "Affected unit, native layout, lifecycle, settings and project tests with synthetic data. Verify the merged application and offline desktop entry."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Clean installations use built-in fallback glyphs for the four optional personal icons. Pixel scaling may vary with display density. Offline checks do not cover external services."
+  ],
+  "rollback": "Select the previous verified desktop release or revert this integration. Optional accents are separate from the theme, model and personal data.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
