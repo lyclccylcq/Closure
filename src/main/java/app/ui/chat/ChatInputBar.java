@@ -70,14 +70,19 @@ final class ChatInputBar extends HBox {
             sendButton.setAccessibleText("发送");
             sendButton.setTooltip(new Tooltip("发送消息 (Enter)"));
             sendButton.disableProperty().bind(inputField.textProperty().map(String::isBlank));
-            WorkbenchTheme.chamfer(sendButton, 5);
+            ChatStyles.chamfer(sendButton, 5);
             sendButton.setId("workbench-send");
             sendButton.getStyleClass().add("workbench-send");
             sendButton.setMinWidth(Region.USE_PREF_SIZE);
             stopButton.setId("workbench-stop");
             stopButton.getStyleClass().add("workbench-stop");
             stopButton.setMinWidth(Region.USE_PREF_SIZE);
-            Label shortcut=new Label("Enter 发送 · Shift+Enter 换行");
+            String keys = "Enter 发送 · Shift+Enter 换行";
+            Label shortcut = new Label();
+            shortcut.setTooltip(new Tooltip(keys));
+            shortcut.setAccessibleText(keys);
+            shortcut.textProperty().bind(shortcut.widthProperty().map(width ->
+                    width.doubleValue() >= 205 ? keys : width.doubleValue() >= 95 ? "Enter 发送" : ""));
             shortcut.setGraphic(WorkbenchTheme.glyph("keyboard"));
             shortcut.getStyleClass().add("workbench-shortcut");
             shortcut.setMinWidth(0);
@@ -87,7 +92,7 @@ final class ChatInputBar extends HBox {
             actions.setAlignment(Pos.CENTER_LEFT);
             actions.getStyleClass().add("workbench-composer-actions");
             VBox surface=new VBox(inputField,actions);
-            WorkbenchTheme.chamfer(surface, 10);
+            ChatStyles.chamfer(surface, 10);
             surface.getStyleClass().add("workbench-composer-surface");
             HBox.setHgrow(surface,Priority.ALWAYS);
             getChildren().add(surface);

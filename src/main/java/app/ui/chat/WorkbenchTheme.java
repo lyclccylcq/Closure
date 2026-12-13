@@ -9,10 +9,8 @@ import javafx.scene.effect.DropShadow;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.shape.Polygon;
 import javafx.scene.text.Font;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.paint.Color;
@@ -35,8 +33,8 @@ final class WorkbenchTheme {
     static ImageView logo() {
         ImageView view = icon(localImage("brand", "plus-pixel.png"));
         view.setId("workbench-logo");
-        view.setFitWidth(36);
-        view.setFitHeight(28);
+        view.setFitWidth(42);
+        view.setFitHeight(30);
         view.setEffect(new DropShadow(9, Color.web("#9040ff80")));
         view.setAccessibleText("Closure 标识");
         return view;
@@ -50,7 +48,11 @@ final class WorkbenchTheme {
         Image image = imageOr(assets, key, null);
         if (image == null) return glyph(key);
         ImageView view = icon(image);
-        if (!key.equals("read-only")) illuminate(view);
+        if (!key.equals("read-only")) {
+            view.setFitWidth(20);
+            view.setFitHeight(20);
+            illuminate(view);
+        }
         return view;
     }
 
@@ -85,7 +87,7 @@ final class WorkbenchTheme {
         SVGPath bat = new SVGPath();
         bat.setContent("M1 4 L4 5 L6 3 L7 6 H9 L10 3 L12 5 L15 4 L14 10 L11 9 L8 14 L5 9 L2 10 Z");
         bat.setFill(Color.web("#ccbaff"));
-        javafx.scene.layout.StackPane fallback = new javafx.scene.layout.StackPane(bat);
+        StackPane fallback = new StackPane(bat);
         fallback.setMinSize(18,18); fallback.setPrefSize(18,18); fallback.setMaxSize(18,18);
         return fallback;
     }
@@ -112,21 +114,6 @@ final class WorkbenchTheme {
         box.setMinSize(16,16); box.setPrefSize(16,16); box.setMaxSize(16,16);
         box.setMouseTransparent(true);
         return box;
-    }
-
-    /** Keep the chamfer constant in logical pixels even on a wide composer. */
-    static void chamfer(Region surface, double size) {
-        Polygon outline = new Polygon();
-        surface.setShape(outline);
-        surface.setScaleShape(false);
-        surface.setCenterShape(false);
-        Runnable resize = () -> {
-            double w = surface.getWidth(), h = surface.getHeight(), c = Math.min(size, Math.min(w, h) / 2);
-            outline.getPoints().setAll(c, 0d, w-c, 0d, w, c, w, h-c, w-c, h, c, h, 0d, h-c, 0d, c);
-        };
-        surface.widthProperty().addListener(observable -> resize.run());
-        surface.heightProperty().addListener(observable -> resize.run());
-        resize.run();
     }
 
     private static Image imageOr(WorkbenchAssets assets, String key, Image fallback) {

@@ -22,6 +22,22 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Real workbench scenes with isolated synthetic conversations and no external services. */
 @EnabledIfSystemProperty(named="closure.nativeWorkbenchArtTest",matches="true")
 class WorkbenchArtWindowTest {
+    @Test void aNewMessageCanBeHitTestedBeforeTheFirstLayout() throws Exception {
+        swing(() -> new JFXPanel());
+        fx(() -> {
+            for (boolean workbench : List.of(false, true)) {
+                var message = new app.chat.model.ChatMessage(app.chat.model.MessageRole.USER, "新消息");
+                var row = new MessageBubble(message, workbench);
+                var bubble = (Label) row.lookup(".user-message-bubble");
+                assertEquals(16, ((javafx.scene.shape.Polygon) bubble.getShape()).getPoints().size());
+                assertDoesNotThrow(() -> { row.getBoundsInLocal(); });
+                bubble.resize(200, 44);
+                assertEquals(200, bubble.getShape().getLayoutBounds().getWidth(), 0.01);
+            }
+            return null;
+        });
+    }
+
     @Test void persistentWorkbenchShowsQuickActionsAndKeepsTheCurrentDraft(
             @org.junit.jupiter.api.io.TempDir Path temp) throws Exception {
         try (var registry = new app.memory.Conversations(temp, () -> null)) {
@@ -74,6 +90,26 @@ class WorkbenchArtWindowTest {
                     sidebar.fire();
                     assertFalse(quick.isManaged());
                     assertEquals("把标签纸也加到采购单里吧。", editor.getText());
+                    return null;
+                });
+                swing(() -> { window.setSize(900, 600); return null; });
+                while (fx(() -> view.getWidth() > 900)) {
+                    assertTrue(System.nanoTime() < deadline, "Window reached its minimum width");
+                    Thread.sleep(20);
+                }
+                fx(() -> {
+                    ((ToggleButton) view.lookup("#workbench-toggle-summary")).fire();
+                    view.applyCss();
+                    view.layout();
+                    var editor = (TextArea) view.lookup("#workbench-editor");
+                    assertTrue(editor.getWidth() > 100, "Keep a usable editor with both panels and pet");
+                    var hint = (Label) view.lookup(".workbench-shortcut");
+                    assertFalse(hint.getText().contains("Shift"));
+                    var send = view.lookup("#workbench-send");
+                    var dock = view.lookup("#workbench-pet-dock");
+                    assertFalse(send.localToScene(send.getBoundsInLocal()).intersects(dock.localToScene(dock.getBoundsInLocal())));
+                    ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null), "png",
+                            Path.of("target/workbench-art/workbench-compact.png").toFile());
                     return null;
                 });
             } finally { swing(() -> { window.dispose(); return null; }); }

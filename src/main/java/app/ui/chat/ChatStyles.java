@@ -1,6 +1,8 @@
 package app.ui.chat;
 
 import app.ui.UiFonts;
+import javafx.scene.layout.Region;
+import javafx.scene.shape.Polygon;
 
 final class ChatStyles {
     static final String BACKGROUND_STYLE=UiFonts.fxStyle("-fx-background-color: #080c12;");
@@ -38,6 +40,19 @@ final class ChatStyles {
     static final int AVATAR_SIZE=40;
     // JavaFX Label 会在超过这个宽度时自然换行，短消息则保持按内容自适应。
     static final double BUBBLE_MAX_WIDTH=280;
+
+    /** JavaFX can hit-test a new message before layout. Never expose an empty polygon. */
+    static void chamfer(Region surface, double size) {
+        surface.setScaleShape(false);
+        surface.setCenterShape(false);
+        Runnable resize = () -> {
+            double w = surface.getWidth(), h = surface.getHeight(), c = Math.min(size, Math.min(w, h) / 2);
+            surface.setShape(new Polygon(c, 0, w-c, 0, w, c, w, h-c, w-c, h, c, h, 0, h-c, 0, c));
+        };
+        resize.run();
+        surface.widthProperty().addListener(observable -> resize.run());
+        surface.heightProperty().addListener(observable -> resize.run());
+    }
 
     private ChatStyles(){}
 }

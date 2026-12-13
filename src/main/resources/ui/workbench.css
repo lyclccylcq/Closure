@@ -5,8 +5,8 @@
     -fx-accent: #35e0d0;
     -fx-focus-color: #35e0d0;
     -fx-faint-focus-color: #35e0d024;
-    -closure-lines: linear-gradient(from 0px 0px to 0px 3px, repeat, #cdbfff08 0%, #cdbfff08 30%, transparent 30%, transparent 100%);
-    -closure-stripes: linear-gradient(from 0px 0px to 0px 4px, repeat, #dcd7ff10 0%, #dcd7ff10 25%, transparent 25%, transparent 100%);
+    -closure-lines: linear-gradient(from 0px 0px to 0px 3px, repeat, #cdbfff05 0%, #cdbfff05 30%, transparent 30%, transparent 100%);
+    -closure-stripes: linear-gradient(from 0px 0px to 0px 4px, repeat, #dcd7ff0c 0%, #dcd7ff0c 25%, transparent 25%, transparent 100%);
 }
 
 .workbench-navigation {
@@ -116,7 +116,9 @@
     -fx-background-color: linear-gradient(to bottom, #cb5084, #932558), -closure-stripes;
     -fx-border-color: #f084ad;
     -fx-border-width: 1.5;
-    -fx-padding: 8;
+    -fx-pref-width: 36;
+    -fx-pref-height: 36;
+    -fx-padding: 7;
 }
 .workbench-send:disabled { -fx-opacity: 0.45; -fx-cursor: default; }
 .workbench-send:hover, .workbench-send:focused {
@@ -174,7 +176,7 @@
     -fx-border-radius: 12;
     -fx-background-radius: 12;
     -fx-text-fill: #eee7fa;
-    -fx-font-size: 13px;
+    -fx-font-size: 12px;
     -fx-padding: 7 10;
 }
 

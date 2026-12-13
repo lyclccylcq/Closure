@@ -11,7 +11,6 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.scene.shape.Polygon;
 import java.util.Objects;
 
 import java.net.URL;
@@ -66,8 +65,11 @@ final class MessageBubble extends HBox {
     }
 
     private Label createBubbleLabel(String content,boolean workbench,boolean isUser){
-        Label label=isUser ? new UserBubbleLabel(content) : new Label(content);
-        if(isUser) label.getStyleClass().add("user-message-bubble");
+        Label label=new Label(content);
+        if(isUser) {
+            label.getStyleClass().add("user-message-bubble");
+            ChatStyles.chamfer(label, 8);
+        }
         // JavaFX 自己处理文本测量和换行，避免 Swing JTextArea 手算尺寸的问题。
         label.setWrapText(true);
         label.setMinWidth(0);
@@ -79,20 +81,6 @@ final class MessageBubble extends HBox {
         }
         UiFonts.applyJavaFxFont(label,14);
         return label;
-    }
-
-    /** Fixed-size corner cuts follow the label's measured text bounds, including streamed edits. */
-    private static final class UserBubbleLabel extends Label {
-        private final Polygon outline=new Polygon();
-        UserBubbleLabel(String text) {
-            super(text); setShape(outline); setScaleShape(false); setCenterShape(false);
-            widthProperty().addListener((property,before,after)->updateOutline());
-            heightProperty().addListener((property,before,after)->updateOutline());
-        }
-        private void updateOutline() {
-            double w=getWidth(),h=getHeight(),c=Math.min(8,Math.min(w,h)/2);
-            outline.getPoints().setAll(c,0.0,w-c,0.0,w,c,w,h-c,w-c,h,c,h,0.0,h-c,0.0,c);
-        }
     }
 
     private ImageView createAvatarView(MessageRole role){

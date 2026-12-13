@@ -7,6 +7,7 @@ import app.ui.UiFonts;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.geometry.Pos;
+import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.layout.StackPane;
@@ -79,7 +80,7 @@ final class WorkbenchView extends BorderPane {
         add.getStyleClass().add("workbench-action");
         add.setMaxWidth(Double.MAX_VALUE);
         add.setOnAction(event -> newSession());
-        WorkbenchTheme.chamfer(add, 11);
+        ChatStyles.chamfer(add, 11);
 
         var directoryIcon = WorkbenchTheme.icon(WorkbenchTheme.DIRECTORY);
         directoryIcon.imageProperty().bind(javafx.beans.binding.Bindings.when(project.directory().isNull())
@@ -162,7 +163,7 @@ final class WorkbenchView extends BorderPane {
             more.setId("workbench-more");
             more.setMouseTransparent(true);
             StackPane.setAlignment(more, Pos.CENTER_RIGHT);
-            StackPane.setMargin(more, new javafx.geometry.Insets(0, 12, 0, 0));
+            StackPane.setMargin(more, new Insets(0, 12, 0, 0));
             settingsRow.getChildren().add(more);
         }
         navigation.getChildren().addAll(WorkbenchTheme.heading("项目"), folder,
@@ -295,6 +296,8 @@ final class WorkbenchView extends BorderPane {
 
     void showPetFrame(BufferedImage image, Runnable interact) {
         if (petDock == null) {
+            // Leave room for the editor beside the fixed-width companion at minimum window size.
+            conversation.setMinWidth(404);
             petDock = new WorkbenchPetDock(interact);
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setCompanion(petDock);
