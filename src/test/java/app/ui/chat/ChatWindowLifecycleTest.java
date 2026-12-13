@@ -202,7 +202,7 @@ class ChatWindowLifecycleTest {
             swing(() -> { window.dispose(); return null; });
             fx(() -> null);
             assertFalse(client.closed.get());
-            assertEquals(AnimationType.IDLE,motion.current);
+            assertEquals(AnimationType.SLEEP,motion.current, "Window disposal must not simulate a pet interaction");
 
             open(conversations,speech);
             List<String> text=fx(() -> {
@@ -212,6 +212,7 @@ class ChatWindowLifecycleTest {
             assertTrue(text.contains("测试已接收。"));
             send("刚才选了哪个文件？");
             var followup=client.take();
+            assertEquals(CharacterState.THINKING, character.state(), "A real request wakes the character");
             var history=followup.request().getMessages().stream().filter(m->m.getRole()!=AiChatRole.SYSTEM).toList();
             assertEquals(3,history.size());
             assertEquals("先处理第二个文件，颜色表。",history.getFirst().getContent());
