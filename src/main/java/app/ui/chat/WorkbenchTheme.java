@@ -104,6 +104,7 @@ final class WorkbenchTheme {
             case "file" -> "M3 1 H9 L13 5 V15 H3 Z M9 1 V5 H13 M6 9 H10 M6 12 H9";
             case "refresh" -> "M14 7 A6 6 0 1 0 13 11 M14 3 V7 H10";
             case "more" -> "M8 1 L11 4 L8 7 L5 4 Z M4 8 L7 11 L4 14 L1 11 Z M12 8 L15 11 L12 14 L9 11 Z";
+            case "handoff" -> "M5 3 H2 V15 H14 V3 H11 M5 1 H11 V5 H5 Z M5 8 H11 M5 11 H9";
             case "memory" -> "M1 4 L5 6 Q8 5 11 6 L15 4 V10 Q15 14 8 14 Q1 14 1 10 Z M5 9 V10 M11 9 V10";
             case "reset-watch" -> "M3 7 A5 5 0 0 1 13 7 V10 L15 12 H1 L3 10 Z M7 15 H9";
             case "read-only" -> "M3 7 H13 V15 H3 Z M5 7 V4 A3 3 0 0 1 11 4 V7 M8 10 V12";

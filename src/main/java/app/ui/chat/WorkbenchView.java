@@ -33,6 +33,7 @@ import java.util.function.Supplier;
 final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
+    private HandoffPane handoff;
     private final WorkbenchSettingsMenu settingsMenu;
     private long sessionRevision;
     private boolean closed;
@@ -140,10 +141,10 @@ final class WorkbenchView extends BorderPane {
         });
         visibleProperty().addListener((property, oldValue, visible) -> {
             Session selected = sessions.getSelectionModel().getSelectedItem();
-            if (selected != null) selected.chat.setSpeechActive(visible);
+            if (selected != null) selected.chat.setSpeechActive(visible && handoff == null);
             if (!visible) settingsMenu.hide();
             if(!visible&&memoryWindow!=null)memoryWindow.close();
-            if(visible&&conversations!=null)refreshSessions();
+            if (visible && conversations != null && handoff == null) refreshSessions();
         });
 
         Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
@@ -157,7 +158,13 @@ final class WorkbenchView extends BorderPane {
         VBox navigation = new VBox(6, identity, add);
         StackPane settingsRow = new StackPane(settings);
         if (conversations != null) {
-            navigation.getChildren().addAll(
+            Button records = shortcut("workbench-handoffs", "交接记录", "handoff", () -> openHandoffs(navigation));
+            records.setTooltip(new Tooltip("查看同一范围的交接记录。临时聊天不参与交接。"));
+            records.disableProperty().bind(Bindings.createBooleanBinding(() -> {
+                Session current = sessions.getSelectionModel().getSelectedItem();
+                return current == null || !current.service.persistent();
+            }, sessions.getSelectionModel().selectedItemProperty()));
+            navigation.getChildren().addAll(records,
                     shortcut("workbench-memory", "会话与记忆", "memory", this::openMemory),
                     shortcut("workbench-reset-watch", "额度重置提醒", "reset-watch", () -> openResetWatch.run()));
             var more = WorkbenchTheme.more();
@@ -264,6 +271,34 @@ final class WorkbenchView extends BorderPane {
         memoryWindow=new MemoryWindow(conversations,scope,this::refreshSessions,()->addSession(new Session(conversations.temporary(),speech,activity,"临时聊天")));
         memoryWindow.show();
     }
+    private void openHandoffs(VBox navigation) {
+        Session origin = sessions.getSelectionModel().getSelectedItem();
+        if (closed || handoff != null || origin == null || !origin.service.persistent()) return;
+        ++sessionRevision;
+        settingsMenu.hide();
+        if (memoryWindow != null) memoryWindow.close();
+        origin.chat.setSpeechActive(false);
+        handoff = new HandoffPane(conversations, origin.service.conversationId(), row -> {
+            if (closed) return;
+            handoff.dispose();
+            handoff = null;
+            setLeft(navigation);
+            setCenter(content);
+            if (row != null) {
+                // The desktop can archive a conversation while the workbench is open.
+                var target = sessions.getItems().stream()
+                        .filter(item -> item.service.conversationId().equals(row.id())).findFirst();
+                if (target.isPresent()) sessions.getSelectionModel().select(target.get());
+                else addSession(new Session(conversations.service(row), speech, activity, row.title()));
+                sessions.scrollTo(sessions.getSelectionModel().getSelectedIndex());
+            }
+            Session selected = sessions.getSelectionModel().getSelectedItem();
+            if (selected != null) selected.chat.setSpeechActive(isVisible());
+        });
+        setLeft(null);
+        setCenter(handoff);
+    }
+
     private void refreshSessions(){
         if(closed)return;
         long ticket=++sessionRevision;
@@ -317,6 +352,7 @@ final class WorkbenchView extends BorderPane {
 
     void close() {
         closed=true;
+        if (handoff != null) handoff.dispose();
         settingsMenu.hide();
         if (petDock != null) petDock.close();
         project.close();++sessionRevision;

@@ -61,6 +61,21 @@ public final class ConversationStore implements AutoCloseable {
                     s.execute("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)");
                     s.execute("INSERT INTO settings VALUES('memory-version','0')"); s.execute("PRAGMA user_version=1"); return null;
                 });
+                // Additive v1 extension. Older releases can still open this database.
+                transaction(() -> {
+                    s.execute("""
+                            CREATE TABLE IF NOT EXISTS handoffs(
+                                source TEXT PRIMARY KEY NOT NULL REFERENCES exchanges(id) ON DELETE CASCADE,
+                                progress TEXT NOT NULL, pending TEXT NOT NULL, next_step TEXT NOT NULL,
+                                updated INTEGER NOT NULL)
+                            """);
+                    s.execute("""
+                            CREATE TRIGGER IF NOT EXISTS invalidate_handoff AFTER UPDATE OF eligible ON exchanges
+                            WHEN OLD.eligible=1 AND NEW.eligible=0
+                            BEGIN DELETE FROM handoffs WHERE source=NEW.id; END
+                            """);
+                    return null;
+                });
                 s.executeUpdate("UPDATE exchanges SET state='interrupted',eligible=0 WHERE state='pending'");
             }
             ensure("daily", "日常通讯", "");
@@ -191,6 +206,94 @@ public final class ConversationStore implements AutoCloseable {
         if(!turns.isEmpty()) { String archive=UUID.randomUUID().toString();ensure(archive,shortText(turns.getFirst().user(),30),old.project());update("UPDATE exchanges SET session=? WHERE session=?",archive,id);update("UPDATE summaries SET session=? WHERE session=?",archive,id); }
         update("UPDATE sessions SET draft='' WHERE id=?",id);return null;
     })); }
+    // Use the same eligibility boundary as recall, including expiry before the next chat request.
+    private static final String HANDOFF_FROM = """
+            FROM exchanges e JOIN sessions s ON s.id=e.session
+            LEFT JOIN handoffs h ON h.source=e.id
+            WHERE s.project=? AND e.eligible=1 AND e.state='completed'
+              AND NOT EXISTS (SELECT 1 FROM uses u JOIN memories m ON m.id=u.memory
+                WHERE u.exchange=e.id AND m.expires>0 AND m.expires<=?)
+            """;
+
+    public synchronized Handoff.Board handoffs(String sessionId) {
+        return read(() -> {
+            String project = session(sessionId).project();
+            long time = now();
+            List<Handoff> history = new ArrayList<>();
+            String select = """
+                    SELECT e.id,e.session,s.title,substr(e.display,1,240) AS answer,
+                           h.progress,h.pending,h.next_step,h.updated,
+                    """;
+            try (var query = db.prepareStatement(select + " substr(e.user,1,240) AS question " + HANDOFF_FROM
+                    + " AND h.source IS NOT NULL ORDER BY h.updated DESC,e.seq DESC")) {
+                bind(query, project, time);
+                try (var rows = query.executeQuery()) {
+                    while (rows.next()) history.add(handoff(rows));
+                }
+            }
+            Handoff latest;
+            try (var query = db.prepareStatement(select + " e.user AS question " + HANDOFF_FROM
+                    + " AND e.session=? ORDER BY e.seq DESC LIMIT 1")) {
+                bind(query, project, time, sessionId);
+                try (var rows = query.executeQuery()) {
+                    latest = rows.next() ? handoff(rows) : null;
+                }
+            }
+            var facts = memories(project).stream().filter(m -> m.scope().equals(project)).limit(3).toList();
+            return new Handoff.Board(project, latest, List.copyOf(history), facts);
+        });
+    }
+
+    private static Handoff handoff(ResultSet row) throws SQLException {
+        String question = row.getString("question");
+        long updated = row.getLong("updated");
+        var notes = updated == 0 ? Handoff.Notes.draft(question) :
+                new Handoff.Notes(row.getString("progress"), row.getString("pending"), row.getString("next_step"));
+        return new Handoff(row.getString("id"), row.getString("session"), row.getString("title"),
+                shortText(question, 180), shortText(row.getString("answer"), 180), notes, updated);
+    }
+
+    private static IllegalArgumentException staleHandoff() {
+        return new IllegalArgumentException("记录或来源已变化，请重新打开交接记录。");
+    }
+
+    /** Resolve against the live owner. Archiving moves exchanges to a new session in the same scope. */
+    public synchronized Session handoffSource(String owner, Handoff entry) {
+        return read(() -> {
+            try (var query = db.prepareStatement("SELECT e.session,h.updated " + HANDOFF_FROM + " AND e.id=?")) {
+                bind(query, session(owner).project(), now(), entry.source());
+                try (var row = query.executeQuery()) {
+                    if (!row.next() || row.getLong("updated") != entry.updated()) throw staleHandoff();
+                    return session(row.getString("session"));
+                }
+            }
+        });
+    }
+
+    public synchronized void saveHandoff(String owner, Handoff entry, Handoff.Notes notes) {
+        read(() -> transaction(() -> {
+            Session source = handoffSource(owner, entry);
+            if (!entry.saved() && !source.id().equals(owner)) throw staleHandoff();
+            long time = Math.max(now(), entry.updated() + 1);
+            int count = entry.saved()
+                    ? update("UPDATE handoffs SET progress=?,pending=?,next_step=?,updated=? WHERE source=? AND updated=?",
+                            notes.progress(), notes.pending(), notes.next(), time, entry.source(), entry.updated())
+                    : update("INSERT INTO handoffs(source,progress,pending,next_step,updated) VALUES(?,?,?,?,?) ON CONFLICT(source) DO NOTHING",
+                            entry.source(), notes.progress(), notes.pending(), notes.next(), time);
+            if (count != 1) throw staleHandoff();
+            return null;
+        }));
+    }
+
+    public synchronized void deleteHandoff(String owner, Handoff entry) {
+        read(() -> transaction(() -> {
+            handoffSource(owner, entry);
+            if (update("DELETE FROM handoffs WHERE source=? AND updated=?", entry.source(), entry.updated()) != 1)
+                throw staleHandoff();
+            return null;
+        }));
+    }
+
     public synchronized Summary summary(String session,long through,String text) {
         return read(() -> { update("INSERT INTO summaries VALUES(?,?,?) ON CONFLICT(session) DO UPDATE SET through_seq=excluded.through_seq,text=excluded.text",session,through,text);return new Summary(through,text); });
     }
