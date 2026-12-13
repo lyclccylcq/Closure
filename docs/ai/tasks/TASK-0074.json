@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0074",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Make Nexus the single conversation window for Closure",
+  "objective": "Open the same Nexus window from a double-click on the desktop pet or the Nexus menu item. Retire the separate compact chat, preserving sessions, drafts, memory, voice and the existing workbench artwork.",
+  "architecture": [
+    "Codex direct implementation. Reuse the lazy WorkbenchWindow and its current session selection, service ownership and dock. Give the surface one display name while retaining storage identifiers and resource paths."
+  ],
+  "non_goals": [
+    "No storage migration, unrelated services, launcher changes, branding or theme redesign. No model or paid voice calls."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "docs/roadmap.md",
+    "docs/art/README.md",
+    "docs/character-behavior.md",
+    "docs/character/dialogue-local-validation.md",
+    "docs/character/memory-design.md",
+    "docs/character/new-model.md",
+    "docs/character/motion-local-validation.md",
+    "pom.xml",
+    "src/main/java/module-info.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/account/AccountQueries.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/HandoffPane.java",
+    "src/main/java/app/ui/chat/ChatWindow.java",
+    "src/main/java/app/ui/chat/SoundPlayer.java",
+    "src/main/java/app/ui/chat/ChatInputBar.java",
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/main/java/app/ui/chat/MessageBubble.java",
+    "src/main/java/app/ui/chat/ChatStyles.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "src/test/java/app/ui/pet/NewModelWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/ChatWindowLifecycleTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/ChatTypographyLayoutTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Start with only the desktop pet. Double-click and the sole Nexus conversation menu item open or restore one lazy window. Preserve single-click and drag behavior, docking, close, minimize, recovery and unused startup resources.",
+      "verification": "Exercise both entry points, recurring open, drafts, window identity and menu labels in native desktop tests. Inspect gesture guards and startup evidence."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Remove compact chat and its private presentation paths. Keep daily history, unsent drafts, project and temporary chats, memory controls, active-session selection, request cancellation, speech and character feedback.",
+      "verification": "Run lifecycle and memory coverage against Nexus, including stored history and drafts, transcript continuity, stop, fresh sessions, speech, and compact layouts. Check packaged classes and resources."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Use Nexus consistently in the title, menu, accessibility, help and current product guides. Preserve the Closure wordmark, art, controls and colors.",
+      "verification": "Review visible strings, documentation links and rendered windows. Confirm affected CI, delivery build and startup."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "A user accustomed to the compact window now opens the larger Nexus window. Previously saved daily conversations keep their original session identity."
+  ],
+  "rollback": "Restore the previous verified desktop release or revert this task. The conversation database and user assets require no migration.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
