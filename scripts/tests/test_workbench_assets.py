@@ -42,13 +42,7 @@ class WorkbenchAssetsTests(unittest.TestCase):
             pins = json.loads((assets.ROOT / 'docs/art/workbench-assets.json').read_text())
             for name, (repo, relative) in assets.ACCENTS.items():
                 pin = next(row for row in pins[repo]['files'] if row['path'] == relative)
-                self.assertRegex(pin['sha'], '^[0-9a-f]{40}_is_rejected_before_reading_unapproved_files(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);source=root/'source';source.mkdir();(root/'outside.png').write_bytes(b'synthetic')
-            with self.assertRaises(ValueError):assets.verified_file(source,'../outside.png','0'*40)
-
-if __name__=='__main__':unittest.main()
-)
+                self.assertRegex(pin['sha'], '^[0-9a-f]{40}$')
                 data = b'\x89PNG\r\n\x1a\n' + name.encode()
                 file = root / relative
                 file.parent.mkdir(parents=True, exist_ok=True)
