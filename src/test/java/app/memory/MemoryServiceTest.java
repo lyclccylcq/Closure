@@ -52,14 +52,25 @@ class MemoryServiceTest {
             assertTrue(registry.read(s->s.transcript("daily",true).isEmpty()).get());
         }
     }
-    @Test void automaticExtractionIsOptInRejectsQuotesTemporaryStatesAndCredentials()throws Exception{
+    @Test void automaticExtractionRespectsOptOutAndRejectsQuotesTemporaryStatesAndCredentials(){
         try(var s=new ConversationStore(temp)){
-            MemoryRules.automatic(s,"以后叫我小林","source");assertTrue(s.memories("").isEmpty());s.putSetting("auto-memory","true");
-            for(String value:List.of("他说“以后叫我小林”","假设我喜欢简短回答","我希望回复今天简短一些"))MemoryRules.automatic(s,value,"source");assertTrue(s.memories("").isEmpty());
-            MemoryRules.automatic(s,"以后叫我小林","source");assertEquals("称呼",s.memories("").getFirst().key());
+            assertTrue(AutomaticMemory.enabled(s));
+            s.putSetting("auto-memory","false");
+            learn(s,"以后叫我小林");
+            assertTrue(s.memories("").isEmpty());
+            s.putSetting("auto-memory","true");
+            for(String value:List.of("他说“以后叫我小林”","假设我喜欢简短回答","我希望回复今天简短一些"))learn(s,value);assertTrue(s.memories("").isEmpty());
+            learn(s,"以后叫我小林");assertEquals("称呼",s.memories("").getFirst().key());
             assertThrows(IllegalArgumentException.class,()->MemoryRules.execute(s,"","记住：api key=sk-synthetic123456789000","source"));
         }
     }
+    private static void learn(ConversationStore store,String input) {
+        String id=java.util.UUID.randomUUID().toString();
+        store.begin("daily",id,input);
+        var turn=store.finish(id,"{}","收到","","NEUTRAL",store.version(),true,List.of());
+        store.learn(turn,"");
+    }
+
     @Test void newConversationsArchiveAndTemporaryChatsNeverTouchDurableMemory()throws Exception{
         Client client=new Client();try(var registry=new Conversations(temp,()->client)){
             var daily=registry.daily();var first=send(daily,"日常输入");client.take().complete();first.get();daily.newConversation().get();assertTrue(daily.snapshot().get().exchanges().isEmpty());assertEquals(2,registry.sessions().get().size());

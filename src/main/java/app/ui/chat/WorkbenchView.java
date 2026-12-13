@@ -158,13 +158,7 @@ final class WorkbenchView extends BorderPane {
         VBox navigation = new VBox(6, identity, add);
         StackPane settingsRow = new StackPane(settings);
         if (conversations != null) {
-            Button records = shortcut("workbench-handoffs", "交接记录", "handoff", () -> openHandoffs(navigation));
-            records.setTooltip(new Tooltip("查看同一范围的交接记录。临时聊天不参与交接。"));
-            records.disableProperty().bind(Bindings.createBooleanBinding(() -> {
-                Session current = sessions.getSelectionModel().getSelectedItem();
-                return current == null || !current.service.persistent();
-            }, sessions.getSelectionModel().selectedItemProperty()));
-            navigation.getChildren().addAll(records,
+            navigation.getChildren().addAll(
                     shortcut("workbench-memory", "会话与记忆", "memory", this::openMemory),
                     shortcut("workbench-reset-watch", "额度重置提醒", "reset-watch", () -> openResetWatch.run()));
             var more = WorkbenchTheme.more();
@@ -268,11 +262,14 @@ final class WorkbenchView extends BorderPane {
         if(conversations==null||closed)return;
         if(memoryWindow!=null)memoryWindow.close();
         Session selected=sessions.getSelectionModel().getSelectedItem();String scope=selected==null?"":selected.service.project();
-        memoryWindow=new MemoryWindow(conversations,scope,this::refreshSessions,()->addSession(new Session(conversations.temporary(),speech,activity,"临时聊天")));
+        memoryWindow = new MemoryWindow(conversations,scope,this::refreshSessions,
+                () -> addSession(new Session(conversations.temporary(),speech,activity,"临时聊天")),
+                selected != null && selected.service.persistent() ? () -> openHandoffs(selected) : null);
         memoryWindow.show();
     }
-    private void openHandoffs(VBox navigation) {
-        Session origin = sessions.getSelectionModel().getSelectedItem();
+    private void openHandoffs(Session origin) {
+        if (origin != sessions.getSelectionModel().getSelectedItem()) { openMemory(); return; }
+        var navigation = getLeft();
         if (closed || handoff != null || origin == null || !origin.service.persistent()) return;
         ++sessionRevision;
         settingsMenu.hide();

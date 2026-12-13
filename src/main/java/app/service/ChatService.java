@@ -91,7 +91,7 @@ public class ChatService implements AutoCloseable {
         private final long id=nextId.incrementAndGet();
         private final String reference=UUID.randomUUID().toString();
         private final String input;
-        private boolean persisted,local;
+        private boolean persisted,local,learn;
         private long memoryVersion;
         private List<String> usedMemories=List.of();
         public String reference(){ return reference; }
@@ -208,6 +208,8 @@ public class ChatService implements AutoCloseable {
             if(store!=null){
                 try {
                     String capabilities="\n当前会话能力：本机保存当前会话；可使用附带的有来源记忆与历史摘录，片段不等于全部前文。明确记忆命令支持“记住：内容”“记住项目：内容”“更正记忆：名称=新内容”“忘掉：名称”。只有应用事务完成才确认已保存或删除。没有通用联网、文件操作或命令执行工具。\n";
+                    next.learn=AutomaticMemory.enabled(store) && AutomaticMemory.suitable(next.input);
+                    if(next.learn) capabilities+=AutomaticMemory.INSTRUCTIONS;
                     var context=ContextBuilder.build(store,session.id(),systemPrompt+capabilities+environmentContext.currentContextPrompt(),next.input);
                     messages=new ArrayList<>(context.messages());next.usedMemories=context.memories();next.memoryVersion=context.version();
                 }catch(RuntimeException failure){fail(next,failure);return;}
@@ -252,7 +254,7 @@ public class ChatService implements AutoCloseable {
         if(active!=request || request.state.get()!=State.RUNNING || closed.get()) return;
         AssistantReplyParser.StructuredReply parsed;
         try{
-            parsed=replyParser.parseStructured(request.raw.toString());
+            parsed=replyParser.parseStructured(request.raw.toString(),request.learn);
         }catch(RuntimeException invalid){
             fail(request,invalid);
             return;
@@ -261,8 +263,15 @@ public class ChatService implements AutoCloseable {
         ConversationStore.Exchange committed=null;
         try {
             if(store!=null){
-                committed=store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),request.memoryVersion,!request.local,request.usedMemories);
-                if(!request.local)try{MemoryRules.automatic(store,request.input,request.reference);}catch(RuntimeException ignored){System.out.println("CLOSURE_MEMORY_AUTOMATIC_SKIPPED");}
+                synchronized(store){
+                    committed=store.finish(request.reference,parsed.json(),parsed.reply().getDisplayText(),
+                            parsed.reply().getSpeechText(),parsed.reply().getDominantEmotion().name(),
+                            request.memoryVersion,!request.local,request.usedMemories);
+                    if(request.learn && committed.eligible()){
+                        try { store.learn(committed,parsed.hints()); }
+                        catch(RuntimeException ignored){ System.out.println("CLOSURE_MEMORY_AUTOMATIC_SKIPPED"); }
+                    }
+                }
             }
             history.commit(new ConversationHistory.Turn(request.id,request.input,parsed.json(),parsed.reply()));
         }catch(RuntimeException failure){request.state.set(State.FAILED);terminal(request,"failed");notifyError(request,failure);active=null;post(this::startNext);return;}

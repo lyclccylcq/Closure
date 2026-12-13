@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0072",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Remember ordinary conversations and resume work across sessions",
+  "objective": "Let Closure remember user-stated preferences, project decisions, experiences and current work without a handoff. After restart a new session in the same project can ask where work stopped. Retain existing records and controls.",
+  "architecture": [
+    "Codex direct implementation on the verified main. Use the existing chat request with optional source-grounded memory hints and local fallback. Learn only from eligible completed user turns. Keep the original three reply fields compatible.",
+    "Reuse private SQLite v1 with additive metadata, source dependencies and scoped, bounded recall. Respect explicit opt-out, temporary conversations, redaction, corrections and forgetting. Default on for future ordinary turns only.",
+    "Keep optional handoffs inside conversation and memory management. Update product roadmap, instructions and validation notes."
+  ],
+  "non_goals": [
+    "No backfill, vector index, extra provider requests, live AI or TTS evaluation, account changes or collection of real user data. A synthetic timeline cannot replace a human week of use."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "docs/character/memory-design.md",
+    "docs/character/dialogue-local-validation.md",
+    "src/main/java/app/memory/ConversationStore.java",
+    "src/main/java/app/memory/AutomaticMemory.java",
+    "src/main/java/app/memory/MemoryRules.java",
+    "src/main/java/app/memory/ContextBuilder.java",
+    "src/main/java/app/service/ChatService.java",
+    "src/main/java/app/service/AssistantReplyParser.java",
+    "src/main/java/app/service/ReplyJsonObject.java",
+    "src/main/resources/prompts/closure-system-prompt.txt",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/MemoryWindow.java",
+    "src/test/java/app/memory/AutomaticMemoryTest.java",
+    "src/test/java/app/memory/MemoryServiceTest.java",
+    "src/test/java/app/service/AssistantReplyParserTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Plain chat learns useful user facts and plans without commands. Optional hints have to match the source. Older replies remain valid. Skip failed, cancelled, redacted, quoted and temporary material, and preserve opt-out.",
+      "verification": "Inspect model payload and resulting local records with fake streaming clients, including bad hints, privacy exclusions and fallback."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "A new conversation can resume same-project work after restart without matching keywords. Manage recency, duplicates, changed facts, completion, expiry, exact scope, personal preferences and source lineage. Prior manual notes survive automatic updates.",
+      "verification": "Run isolated database and service tests for restart, multi-day progress, revisions, scope, deletion, forgetting, source trace, stale responses and context budget."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Remove the primary handoff action and keep optional notes and source access under conversation and memory controls. Show automatic memory status and controls. Explain scope and limitations in docs.",
+      "verification": "Exercise real windows with synthetic data, including re-opening old handoffs, temporary chat and toggling memory. Verify documentation, then CI, merged delivery and startup."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Automatic recall uses heuristics and model selection and may miss or misclassify facts. Reviewable entries may affect later model context. The optional field adds tokens to the current turn."
+  ],
+  "rollback": "Disable automatic learning in memory settings or select the previous verified release. Preserve the v1 database, artwork, conversations and original local handoffs.",
+  "review_budget": {
+    "max_diff_bytes": 130000
+  }
+}
