@@ -12,6 +12,115 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_affected as checks
 
 
+class DisplayScopeTests(unittest.TestCase):
+    window = 'class Window {\n    public static final String DISPLAY_NAME = "Atlas";\n}\n'
+    renamed = window.replace("Atlas", "Orbit")
+    menu_test = "src/test/java/app/ui/pet/NewModelWindowTest.java"
+    account_test = "src/test/java/app/ui/account/AccountQueriesTest.java"
+    memory_test = "src/test/java/app/ui/chat/MemoryWindowTest.java"
+    hint = 'return "请打开 Atlas 的“设置／管理”";'
+    shared = 'import app.ui.chat.WorkbenchWindow;\nreturn "请打开 " + WorkbenchWindow.DISPLAY_NAME\n    + " 的“设置／管理”";'
+
+    def scope(self, changes):
+        def git(root, command, ref):
+            if command == "rev-parse":
+                return b"tree"
+            self.assertEqual(command, "show")
+            rev, path = ref.split(":", 1)
+            if path not in changes:
+                return (root / path).read_bytes()
+            source = changes[path][int(rev == "after")]
+            if source is None:
+                raise subprocess.CalledProcessError(128, ["git", "show"])
+            return source.encode()
+        with patch.object(checks, "resolve_scope", return_value=("before", "after")), \
+             patch.object(checks, "paths_between", return_value=sorted(changes)), \
+             patch.object(checks, "git", side_effect=git):
+            return checks.plan(checks.ROOT, {})
+
+    def test_display_name_and_fixture_text_select_three_checks_without_startup(self):
+        changes = {checks.WORKBENCH: (self.window, self.renamed),
+                   checks.PET: ("/* Atlas */\nshow();", "/* Orbit */\nshow();"),
+                   checks.ACCOUNT: (self.hint, self.shared),
+                   self.menu_test: ('match("Atlas");', 'match("Orbit");')}
+        # Simulate adding assertions to the two targeted methods.
+        for test, method in checks.NAME_METHODS.items():
+            path = "src/test/java/" + test.replace(".", "/") + ".java"
+            source = (checks.ROOT / path).read_text()
+            start = "void " + method + "() throws Exception {"
+            self.assertIn(start, source)
+            changes[path] = source, source.replace(start, start + '\n        check("Orbit");')
+        scope = self.scope(changes)
+        self.assertEqual(scope["groups"], ["workbench-name"])
+        self.assertEqual(scope["java"], ["app.ui.account.AccountQueriesTest"])
+        self.assertEqual(scope["native"], ["MainStartupWindowTest", "MemoryWindowTest"])
+        self.assertEqual(scope["test_methods"], checks.NAME_METHODS)
+        self.assertIn("fixture text", scope["method_scopes"][self.menu_test])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+        self.assertEqual(scope["python"], [])
+
+        def commands(phase):
+            return checks.run_phase(scope, phase, environ={}, run=lambda *args: None)
+        report = checks.ET.Element("testsuite", tests="1", skipped="0")
+        with patch.object(checks.platform, "system", return_value="Darwin"), \
+             patch.object(checks.Path, "home", return_value=checks.ROOT), \
+             patch.object(checks.ET, "parse", return_value=checks.ET.ElementTree(report)):
+            unit, runtime, delivery = map(commands, ("unit", "runtime", "delivery"))
+        self.assertEqual(delivery, [unit[-1], *runtime])
+        self.assertEqual(len(runtime), 2)
+        self.assertEqual(len(unit), 2)
+        targets = [v for cmd in unit + runtime for v in cmd if v.startswith("-Dtest=")]
+        self.assertCountEqual(targets, ["-Dtest=app.MainStartupWindowTest"] +
+                              ["-Dtest=" + c + "#" + m for c, m in checks.NAME_METHODS.items()])
+
+    def test_comment_proof_keeps_literals_and_rejects_ambiguous_java(self):
+        only = self.scope({checks.PET: ('log("https://a"); // old', 'log("https://a"); // new')})
+        self.assertEqual(only["groups"], [])
+        self.assertFalse(only["build"] or only["startup"] or only["native"] or only["java"])
+        self.assertIn("comments", only["method_scopes"][checks.PET])
+        for source in ['log("https://old");', 'log("/*old*/");', 'log("\\"//old");',
+                       'String s = """\n//old\n""";', r'//\u000a old();', '/* note */ old();']:
+            with self.subTest(source=source):
+                self.assertFalse(checks.comments_only(source, source.replace("old", "new")))
+        with self.assertRaises(checks.ScopeError):
+            self.scope({"src/main/java/app/unknown/Unknown.java": ("// a", "// b")})
+
+    def test_changed_tests_run_directly_and_owners_still_contribute(self):
+        scope = checks.select([self.menu_test, self.account_test, "src/test/java/app/MainStartupWindowTest.java"])
+        self.assertEqual(scope["native"], ["MainStartupWindowTest", "NewModelWindowTest"])
+        self.assertEqual(scope["java"], ["app.ui.account.AccountQueriesTest"])
+        self.assertFalse(scope["startup"])
+        self.assertTrue(scope["build"])
+        mixed = checks.select([self.menu_test, "src/main/java/app/character/CharacterController.java"])
+        self.assertIn("app.character.CharacterControllerTest", mixed["java"])
+        self.assertTrue(mixed["startup"])
+
+    def test_unproven_and_mixed_edits_keep_their_owners(self):
+        for before, after in [(None, self.renamed), (self.window, None),
+                              (self.window, self.renamed + 'run();'), (self.window * 2, self.renamed * 2)]:
+            scope = self.scope({checks.WORKBENCH: (before, after)})
+            self.assertIn("workbench-surface", scope["groups"])
+            self.assertNotIn("test_methods", scope)
+        mixed = self.scope({checks.WORKBENCH: (self.window, self.renamed),
+                            checks.ACCOUNT: (self.hint, self.shared + '\nquery();'),
+                            checks.PET: ("show(); // Atlas", "hide(); // Orbit")})
+        self.assertIn("account-query", mixed["groups"])
+        self.assertTrue(mixed["startup"])
+        self.assertIn("app.billing.BalanceReportTest", mixed["java"])
+        self.assertNotIn("test_methods", mixed)
+
+    def test_rename_does_not_hide_test_logic_or_changes_in_another_method(self):
+        source = (checks.ROOT / self.memory_test).read_text()
+        mixed = self.scope({checks.WORKBENCH: (self.window, self.renamed),
+                            self.menu_test: ('match("Atlas");', 'click("Orbit");'),
+                            self.memory_test: (source, source.replace("ordinaryMessage", "anotherMessage"))})
+        self.assertIn("NewModelWindowTest", mixed["native"])
+        self.assertNotIn("app.ui.chat.MemoryWindowTest", mixed["test_methods"])
+        self.assertIn("app.ui.account.AccountQueriesTest", mixed["test_methods"])
+        self.assertNotIn("model", mixed["groups"])
+
+
 class SelectionTests(unittest.TestCase):
     def test_release_and_deferred_services_have_explicit_scopes(self):
         release = checks.select(["scripts/install_desktop.py", "scripts/launch_installed.py"])

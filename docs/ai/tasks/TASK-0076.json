@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0076",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Select checks for workbench labels and test edits by actual change",
+  "objective": "Keep display-name changes focused on their UI and account guidance. Avoid module-wide checks for comments and individual test edits. Preserve verification of real behavior changes.",
+  "architecture": [
+    "Codex direct implementation. Use exact Git base and head evidence in the shared selector. Keep ordinary ownership for unproven changes, retain independent affected paths and report the reasons for narrowing."
+  ],
+  "non_goals": [
+    "No product changes, desktop installation, platform services, change to trusted commands, CI triggers or merge policy. No execution of application tests to replay historical plans."
+  ],
+  "allowed_paths": [
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "docs/ai/test-scope.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Narrow verified display-name and comment-only edits. A standalone test edit selects its own fixture without expanding into the corresponding feature. Real code changes retain affected coverage.",
+      "verification": "Exercise pure names, comments, test-only, mixed, unmapped and unproven changes with selector fixtures. Replay the prior name change using its recorded base and head without executing its application tests."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Keep application startup, animation, unrelated account, layout and conversation regressions out of a pure rename. Preserve explicit, non-empty test targeting and explain the selection in the plan and guide.",
+      "verification": "Inspect the planned checks and simulated commands, including delivery, and verify that broader production changes still select their owners."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "The selector repair itself is limited to selector contracts and docs. Retain the exact PR, merge and delivery checks without starting or reinstalling Closure.",
+      "verification": "Inspect the current selection, run the affected Python module and task contract, and verify CI and delivery against the merge tree."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Unrecognized Java layouts and mixed changes may require ordinary module coverage. Method filters must follow renamed test methods."
+  ],
+  "rollback": "Revert the selector, its tests and its documentation together. No application migration is required.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
