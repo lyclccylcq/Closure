@@ -94,7 +94,7 @@ public class PetWindow extends JFrame {
     /**
      * 动态模型显示大小。
      */
-    private static final int MODEL_SIZE = 220;
+    private static final int MODEL_SIZE = 200;
     private static final int DRAG_FACING_THRESHOLD = 4;
 
     /**

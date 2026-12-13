@@ -20,6 +20,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.Window;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
@@ -65,6 +66,10 @@ class MainStartupWindowTest {
             pet.firstPaint().get(10, TimeUnit.SECONDS);
             swing(() -> {
                 assertTrue(pet.isShowing());
+                assertEquals(new Dimension(200, 200), pet.getSize());
+                Component panel = pet.getContentPane().getComponent(0);
+                assertEquals(pet.getSize(), panel.getPreferredSize());
+                assertEquals(pet.getSize(), panel.getSize());
                 assertEquals(0,created.get());
                 assertFalse(Arrays.stream(Window.getWindows()).anyMatch(WorkbenchWindow.class::isInstance),
                         "Startup must not even construct a hidden workbench");

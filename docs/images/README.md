@@ -1,27 +1,25 @@
-# README 图片说明
+# 首页图片
 
-这些图片来自 Closure 的真实界面演示环境，按原始 PNG 字节保存；未生成或拼接界面，也未调用真实 AI、TTS 或账户服务。画面不含私人聊天、账户余额、密钥或本机路径。
+## [closure.png](closure.png)
 
-额度公告中的日期与文字是受控演示数据，用于展示提醒样式，不代表当前真实公告或个人额度状态。
+1440 × 464。首页封面使用项目自带的待机首帧、小蝙蝠图标和 Noto Sans SC。英文标题、刻度和底纹为本次封面设计。封面单独排版，应用界面见下方实机截图。
 
-## workbench.png
+- 角色由 `SpriteModel.local().frame("idle", 0)` 读取，源帧为 444 × 374 像素。
+- 图标来自 [settings-bat.png](../../src/main/resources/bundled/art/theme/settings-bat.png)。
+- 封面 SHA-256 为 `d562fddca39cdd841a49ba9ff24cf32f6c449eb766721775e683bf11189c3a3a`。
 
-TASK-0065，已合并版本 `2d306ff29853ea10b624bf2d73586b3081196426`；`BundledResourcesWindowTest` 的隔离用户目录工作台截图。
+## [workbench.png](workbench.png)
 
-尺寸：1260 × 752。SHA-256：
+1280 × 764。使用 [工作台图标更新后的版本](https://github.com/lyclccylcq/Closure/commit/712e5ae273281188d933a7f4acdf8891b8f9be1c) 和随包默认主题，直接保存 JavaFX 工作台的窗口内容。左侧是会话与快捷入口，中间是「可露的更新日志」，右侧为本地 Git 差异预览。
 
-```text
-e019fd895f8ad5ce2e0736ac18d23c9cd57298244b333af4b4ab17a29aa1527a
-```
+截图来自临时用户目录。对话、草稿和项目文件均为演示编写，Git 差异来自临时仓库。截图保留了原始 PNG，未调用在线对话、语音或账户服务。
 
-## reset-notice.png
+截图 SHA-256 为 `7ff968e20365db9e294088f305f1dc0bfbe06b47cfc5afc9f6fe106fb9426b2f`。
 
-TASK-0063，已合并版本 `4a6a50ccf4f0cae908f52b5fed126adeb50a7e29`；`ResetWatchWindowTest` 的手动检查演示截图。后续更改未改变图中提醒布局。
+## [reset-notice.png](reset-notice.png)
 
-尺寸：1260 × 752。SHA-256：
+1260 × 752。[旧版提醒演示](https://github.com/lyclccylcq/Closure/commit/4a6a50ccf4f0cae908f52b5fed126adeb50a7e29)由 `ResetWatchWindowTest` 截取，公告日期和文字为示例数据。
 
-```text
-38e84d9a2945872bb50ebc8937c7a77ee67f9545bd6d6e4bb6f88d9f6cf49cc1
-```
+截图 SHA-256 为 `38e84d9a2945872bb50ebc8937c7a77ee67f9545bd6d6e4bb6f88d9f6cf49cc1`。
 
-人物、主题与字体相关权利仍归各自权利人。来源与随包授权记录见[美术说明](../art/bundled-resources.md)和[字体清单](../../src/main/resources/ui/fonts/source-manifest.json)。
+[随包美术来源与授权](../art/bundled-resources.md) · [字体清单与许可](../../src/main/resources/ui/fonts/source-manifest.json)

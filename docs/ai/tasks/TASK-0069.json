@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0069",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Give the desktop pet a smaller footprint and introduce Closure on GitHub",
+  "objective": "Slightly reduce the desktop pet and present the current product in the author's own conversational Chinese, with original packaging artwork, an up-to-date workbench screenshot and a short path to first use.",
+  "architecture": [
+    "Use the existing desktop size constant for canvas, renderer, hit area and initial position. Retain the workbench dock, source frames and playback.",
+    "Introduce the companion first. Use the distributed character artwork and capture the shipped workbench in an isolated profile with example conversations and Git changes. Link advanced setup to the detailed guide.",
+    "Implement directly with Codex from verified main, run the affected plan, inspect the rendered documentation and verify the reviewed build through the desktop entry."
+  ],
+  "non_goals": [
+    "Keep the previous workspace, private configuration, personal accents, data and services out of the change. No new runtime options, asset bundles or external badges required."
+  ],
+  "allowed_paths": [
+    "src/main/java/app/ui/PetWindow.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "docs/character/new-model.md",
+    "docs/user-guide.md",
+    "README.md",
+    "docs/images/README.md",
+    "docs/images/closure.png",
+    "docs/images/workbench.png"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Desktop window and rendered panel measure 200 logical pixels per side instead of 220, with normal interaction and a separate unchanged workbench portrait.",
+      "verification": "Verify native first paint and component bounds, menu opening, docking, restore and offline launch."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "The GitHub landing page introduces the current desktop experience in Chinese with a distinctive cover, a live UI example, concise setup, accurate feature descriptions and source credits.",
+      "verification": "Review rendered pages at wide and narrow sizes, check images, provenance, local links, anchors and guide text against the shipped application."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Ship the revised project through CI with the existing local launcher and settings preserved.",
+      "verification": "Review the exact changes and affected checks, then verify merged delivery and installed offline startup."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Logical pixel sizes depend on OS scaling. Documentation uses sample data and the default theme. Offline checks skip live integrations."
+  ],
+  "rollback": "Use the previously verified desktop release. Revert this change to restore the previous presentation and window size.",
+  "review_budget": {
+    "max_diff_bytes": 2500000
+  }
+}
