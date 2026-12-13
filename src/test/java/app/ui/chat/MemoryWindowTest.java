@@ -56,7 +56,13 @@ class MemoryWindowTest {
             await(()->((TextField)memory().getScene().lookup("#memory-key")).getText().isEmpty());
             fx(()->{((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().selectFirst();((Button)memory().getScene().lookup("#memory-temporary")).fire();return null;});
             await(()->((ListView<?>)root(first).lookup("#workbench-sessions")).getItems().size()==2);
-            assertTrue(fx(() -> root(first).lookup("#workbench-handoffs").isDisabled()));
+            press(first,"workbench-memory");
+            await(() -> memory()!=null && memory().getScene().lookup("#memory-handoffs")!=null);
+            fx(() -> {
+                assertTrue(memory().getScene().lookup("#memory-handoffs").isDisabled());
+                memory().close();
+                return null;
+            });
             fx(()->{editor(root(first)).setText("临时聊天内容");((Button)root(first).lookup("#workbench-send")).fire();return null;});
             var temporary=client.take();String payload=temporary.request().getMessages().stream().map(AiChatMessage::getContent).collect(java.util.stream.Collectors.joining());assertFalse(payload.contains("合成历史问题"));temporary.finish();
             await(()->text(root(first)).contains("同一条会话已接上。"));assertTrue(registry.read(s->s.historySearch("","临时聊天内容").isEmpty()).get());
@@ -98,7 +104,7 @@ class MemoryWindowTest {
             var window = openWorkbench(registry, 1160, 760);
             try {
                 await(() -> "来源会话未发出的草稿".equals(editor(root(window)).getText()));
-                press(window, "workbench-handoffs");
+                openNotes(window);
                 await(() -> available(window, "handoff-generate") && root(window).lookup("#handoff-progress") != null);
                 press(window, "handoff-generate");
                 await(() -> available(window, "handoff-save") && root(window).lookup("#handoff-next") instanceof TextArea);
@@ -126,7 +132,7 @@ class MemoryWindowTest {
             var window = openWorkbench(registry, 900, 560);
             try {
                 await(() -> "另一个会话的草稿".equals(editor(root(window)).getText()));
-                press(window, "workbench-handoffs");
+                openNotes(window);
                 await(() -> available(window, "handoff-resume") && root(window).lookup("#handoff-next") instanceof TextArea);
                 fx(() -> {
                     var view = root(window);
@@ -148,13 +154,68 @@ class MemoryWindowTest {
                 assertTrue(registry.read(s -> s.handoffs("other").history().isEmpty()).get());
                 press(window, "workbench-new-session");
                 await(() -> editor(root(window)) != null && editor(root(window)).getText().isEmpty());
-                press(window, "workbench-handoffs");
+                openNotes(window);
                 await(() -> available(window, "handoff-generate"));
                 assertTrue(fx(() -> root(window).lookup("#handoff-empty") != null &&
                         !available(window, "handoff-save") && !available(window, "handoff-resume")));
                 assertTrue(client.calls.isEmpty());
                 System.out.println("CLOSURE_HANDOFF_NATIVE_PASS generated=true persisted=true project=true resume=true drafts=true empty=true");
             } finally { edt(() -> { window.dispose(); return null; }); }
+        }
+    }
+
+    private void openNotes(WorkbenchWindow window) throws Exception {
+        assertNull(fx(() -> root(window).lookup("#workbench-handoffs")));
+        press(window, "workbench-memory");
+        await(() -> memory()!=null && memory().getScene().lookup("#memory-handoffs") instanceof Button);
+        fx(() -> {
+            Button notes=(Button)memory().getScene().lookup("#memory-handoffs");
+            assertFalse(notes.isDisabled());
+            notes.fire();
+            return null;
+        });
+        await(() -> memory()==null);
+    }
+
+    @Test void ordinaryMessageAutomaticallyAppearsWithSourceAndSwitch() throws Exception {
+        Client client=new Client();
+        try (var registry=new Conversations(temp.resolve("learned"),()->client)) {
+            var window=openWorkbench(registry,1100,740);
+            try {
+                String message="工作台的美术风格基本确定了，但是启动速度还需要再优化一下。";
+                fx(() -> { editor(root(window)).setText(message); return null; });
+                press(window,"workbench-send");
+                client.take().finish();
+                await(() -> text(root(window)).contains("同一条会话已接上。"));
+                press(window,"workbench-memory");
+                await(() -> memory()!=null && memory().getScene().lookup("#memory-sessions")!=null);
+                fx(() -> {
+                    ((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().select(1);
+                    return null;
+                });
+                await(() -> memory().getScene().lookup("#memory-list") instanceof ListView<?> list && list.getItems().size()==2);
+                fx(() -> {
+                    var r=memory().getScene().getRoot();
+                    var automatic=(CheckBox)r.lookup("#memory-automatic");
+                    assertTrue(automatic.isSelected());
+                    ((ListView<?>)r.lookup("#memory-list")).getSelectionModel().selectFirst();
+                    assertTrue(((TextArea)r.lookup("#memory-value")).getText().contains("启动速度"));
+                    capture(r,"automatic-memory");
+                    automatic.fire();
+                    return null;
+                });
+                await(() -> !memory().getScene().lookup("#memory-automatic").isDisabled());
+                assertFalse(registry.read(AutomaticMemory::enabled).get());
+                fx(() -> { ((Button)memory().getScene().lookup("#memory-original")).fire(); return null; });
+                await(() -> memory().getScene().lookup("#memory-history-preview") instanceof TextArea area
+                        && area.getText().contains(message));
+                fx(() -> { capture(memory().getScene().getRoot(),"automatic-source");return null; });
+                assertTrue(client.calls.isEmpty());
+                System.out.println("CLOSURE_LEARNED_NATIVE_PASS ordinary=true source=true switch=true noExtraCall=true");
+            } finally {
+                fx(() -> {if(memory()!=null)memory().close();return null;});
+                edt(() -> {window.dispose();return null;});
+            }
         }
     }
 

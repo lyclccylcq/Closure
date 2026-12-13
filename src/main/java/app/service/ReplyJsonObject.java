@@ -2,6 +2,7 @@ package app.service;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.StringJoiner;
 
 /** Strict reader for the reply contract's flat object of string fields. */
 final class ReplyJsonObject {
@@ -12,20 +13,34 @@ final class ReplyJsonObject {
         this.source=source;
     }
 
-    static Map<String,String> read(String source){
-        return new ReplyJsonObject(source).readObject();
+    record Envelope(Map<String,String> fields, String json, String hints) { }
+
+    static Envelope read(String source, boolean allowHints){
+        return new ReplyJsonObject(source).readObject(allowHints);
     }
 
-    private Map<String,String> readObject(){
+    private Envelope readObject(boolean allowHints){
+        String hints=null;
+        // Retain the original escaping of the three public fields. Private hints never enter history.
+        var retained=new StringJoiner(",", "{", "}");
         Map<String,String> fields=new LinkedHashMap<>();
         expect('{');
         skipWhitespace();
         if(!take('}')){
             do{
+                int start=position;
                 String key=readString();
                 expect(':');
-                String value=readString();
-                if(fields.putIfAbsent(key,value)!=null) throw invalid();
+                if(allowHints && key.equals("memoryHints")){
+                    if(hints!=null) throw invalid();
+                    skipWhitespace();
+                    if(source.startsWith("null",position)){ position+=4; hints=""; }
+                    else hints=readString();
+                } else {
+                    String value=readString();
+                    if(fields.putIfAbsent(key,value)!=null) throw invalid();
+                    retained.add(source.substring(start,position));
+                }
                 skipWhitespace();
                 if(take('}')) break;
                 expect(',');
@@ -33,7 +48,7 @@ final class ReplyJsonObject {
         }
         skipWhitespace();
         if(position!=source.length()) throw invalid();
-        return fields;
+        return new Envelope(fields,hints==null?source:retained.toString(),hints==null?"":hints);
     }
 
     private String readString(){

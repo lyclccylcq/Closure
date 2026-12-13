@@ -8,10 +8,14 @@ import java.util.Set;
  * 把模型原始响应解析成聊天显示文本、朗读文本和整条回复的主情绪。
  */
 public final class AssistantReplyParser {
-    public record StructuredReply(String json,AssistantReply reply) { }
+    public record StructuredReply(String json,AssistantReply reply,String hints) { }
 
     /** Only complete contract-valid replies may enter conversation history. */
     public StructuredReply parseStructured(String rawModelResponse){
+        return parseStructured(rawModelResponse,false);
+    }
+
+    StructuredReply parseStructured(String rawModelResponse,boolean allowHints){
         if(rawModelResponse==null || rawModelResponse.isBlank()){
             throw new IllegalArgumentException("模型没有返回完整回复");
         }
@@ -20,7 +24,8 @@ public final class AssistantReplyParser {
             throw new IllegalArgumentException("模型回复的代码围栏未结束");
         }
         String json=stripCodeFence(raw).trim();
-        var fields=ReplyJsonObject.read(json);
+        var envelope=ReplyJsonObject.read(json,allowHints);
+        var fields=envelope.fields();
         if(!fields.keySet().equals(Set.of("displayText","speechText","dominantEmotion"))){
             throw new IllegalArgumentException("模型回复字段不符合协议");
         }
@@ -40,7 +45,7 @@ public final class AssistantReplyParser {
         }
         speech=SpeechProsody.preserveQuestion(display,speech);
         emotion=SpeechProsody.emotionFor(speech,emotion);
-        return new StructuredReply(json,new AssistantReply(display,speech,emotion));
+        return new StructuredReply(envelope.json(),new AssistantReply(display,speech,emotion),envelope.hints());
     }
 
     public AssistantReply parse(String rawModelResponse) {

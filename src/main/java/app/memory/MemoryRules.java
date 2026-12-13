@@ -46,12 +46,4 @@ public final class MemoryRules {
         try{return "约定-"+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))).substring(0,8);}
         catch(Exception failure){throw new IllegalStateException(failure);}
     }
-    public static void automatic(ConversationStore store,String input,String source) {
-        if(!store.setting("auto-memory","false").equals("true"))return;
-        String text=input.strip();
-        if(text.length()>120||text.contains("\n")||text.matches("(?s).*[\"“”‘’`《》].*")||text.matches("(?s).*(假设|比如|引用|他说|她说|今天|今晚|暂时|密钥|密码|token|API).*"))return;
-        if(text.matches("^(以后)?(请)?叫我[^，。！？!?]{1,24}[。！!]?$")
-                ||text.matches("^我(?:希望|习惯|喜欢)(?:你)?(?:的)?(?:回复|回答|解释)[^。！？!?]{1,50}[。！!]?$") )
-            store.remember("",key(text),text,source,0);
-    }
 }

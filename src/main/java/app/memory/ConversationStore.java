@@ -22,8 +22,12 @@ public final class ConversationStore implements AutoCloseable {
                            String display, String speech, String emotion, String state, boolean eligible) {
         @Override public String toString() { return user.lines().findFirst().orElse(""); }
     }
-    public record Memory(String id, String scope, String key, String value, String source, long updated, long expires) {
-        @Override public String toString() { return key + "：" + value; }
+    public record Memory(String id, String scope, String key, String value, String source, long updated, long expires, String kind) {
+        public boolean learned() { return !kind.isEmpty(); }
+        public boolean unbound() { return scope.equals(UNBOUND); }
+        @Override public String toString() {
+            return (AutomaticMemory.isWork(kind) ? kind + " · " + key.substring("工作 · ".length()) : key) + "：" + value;
+        }
     }
     public record Summary(long through, String text) { }
     public static final class StorageException extends RuntimeException {
@@ -63,6 +67,15 @@ public final class ConversationStore implements AutoCloseable {
                 });
                 // Additive v1 extension. Older releases can still open this database.
                 transaction(() -> {
+                    s.execute("""
+                            CREATE TABLE IF NOT EXISTS learned(
+                                memory TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+                                kind TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)
+                            """);
+                    s.execute("""
+                            CREATE TABLE IF NOT EXISTS superseded(
+                                exchange TEXT PRIMARY KEY REFERENCES exchanges(id) ON DELETE CASCADE)
+                            """);
                     s.execute("""
                             CREATE TABLE IF NOT EXISTS handoffs(
                                 source TEXT PRIMARY KEY NOT NULL REFERENCES exchanges(id) ON DELETE CASCADE,
@@ -151,14 +164,28 @@ public final class ConversationStore implements AutoCloseable {
         return new Exchange(r.getLong("seq"),r.getString("id"),r.getString("session"),r.getString("user"),r.getString("json"),r.getString("display"),r.getString("speech"),r.getString("emotion"),r.getString("state"),r.getBoolean("eligible"));
     }
     public synchronized List<Exchange> transcript(String session,boolean eligible) {
-        return read(() -> { List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT * FROM (SELECT * FROM exchanges WHERE session=?"+(eligible?" AND state='completed' AND eligible=1":"")+" ORDER BY seq DESC LIMIT 1000) ORDER BY seq")) {
+        return read(() -> { List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT * FROM (SELECT * FROM exchanges WHERE session=?"+(eligible?" AND state='completed' AND eligible=1 AND id NOT IN (SELECT exchange FROM superseded)":"")+" ORDER BY seq DESC LIMIT 1000) ORDER BY seq")) {
             bind(p,session);try(ResultSet r=p.executeQuery()) { while(r.next()) rows.add(exchange(r)); }
         }return List.copyOf(rows); });
     }
     public synchronized List<Exchange> search(String project,String query,int limit) {
-        return read(() -> { List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session WHERE s.project=? AND e.eligible=1 AND e.state='completed' AND (instr(lower(e.user),lower(?))>0 OR instr(lower(e.display),lower(?))>0) ORDER BY e.seq DESC LIMIT ?")) {
+        return read(() -> { List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session WHERE s.project=? AND e.eligible=1 AND e.state='completed' AND e.id NOT IN (SELECT exchange FROM superseded) AND (instr(lower(e.user),lower(?))>0 OR instr(lower(e.display),lower(?))>0) ORDER BY e.seq DESC LIMIT ?")) {
             bind(p,project,query,query,Math.min(100,Math.max(1,limit)));try(ResultSet r=p.executeQuery()) { while(r.next()) rows.add(exchange(r)); }
         }return List.copyOf(rows); });
+    }
+    synchronized List<Exchange> recentInScope(String project) {
+        return read(() -> {
+            try (var p = db.prepareStatement("""
+                    SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session
+                    WHERE s.project=? AND e.eligible=1 AND e.state='completed'
+                    AND e.id NOT IN (SELECT exchange FROM superseded) ORDER BY e.seq DESC LIMIT 8
+                    """)) {
+                bind(p,project);
+                var rows = new ArrayList<Exchange>();
+                try (var r = p.executeQuery()) { while (r.next()) rows.add(exchange(r)); }
+                return rows;
+            }
+        });
     }
     public synchronized List<Exchange> historySearch(String project,String query){
         return read(()->{List<Exchange> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT e.* FROM exchanges e JOIN sessions s ON s.id=e.session WHERE s.project=? AND (instr(lower(e.user),lower(?))>0 OR instr(lower(e.display),lower(?))>0) ORDER BY e.seq DESC LIMIT 100")){bind(p,project,query,query);try(ResultSet r=p.executeQuery()){while(r.next())rows.add(exchange(r));}}return List.copyOf(rows);});
@@ -167,32 +194,136 @@ public final class ConversationStore implements AutoCloseable {
         if(exchanges.isEmpty())return List.of();
         return read(()->{List<String> ids=new ArrayList<>();String marks=String.join(",",java.util.Collections.nCopies(exchanges.size(),"?"));try(PreparedStatement p=db.prepareStatement("SELECT DISTINCT memory FROM uses WHERE exchange IN("+marks+")")){bind(p,exchanges.toArray());try(ResultSet r=p.executeQuery()){while(r.next())ids.add(r.getString(1));}}return List.copyOf(ids);});
     }
-    public synchronized List<Memory> memories(String project) {
-        return read(() -> { List<Memory> rows=new ArrayList<>();try(PreparedStatement p=db.prepareStatement("SELECT * FROM memories WHERE (scope='' OR scope=?) AND (expires=0 OR expires>?) ORDER BY updated DESC,id")) {
-            bind(p,project,now());try(ResultSet r=p.executeQuery()) { while(r.next()) rows.add(new Memory(r.getString("id"),r.getString("scope"),r.getString("key"),r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires"))); }
-        }return List.copyOf(rows); });
+    // A namespace that cannot collide with an absolute project directory. Only personal facts are global.
+    private static final String UNBOUND = "@unbound";
+    private static final String MEMORY_QUERY = """
+            SELECT m.*, coalesce(l.kind,'') AS kind FROM memories m
+            LEFT JOIN learned l ON l.memory=m.id
+            """;
+
+    private List<Memory> queryMemories(String filter, Object... args) throws SQLException {
+        var rows = new ArrayList<Memory>();
+        try (var p = db.prepareStatement(MEMORY_QUERY + filter + " ORDER BY m.updated DESC,m.rowid DESC")) {
+            bind(p,args);
+            try (var r = p.executeQuery()) {
+                while (r.next()) rows.add(new Memory(r.getString("id"),r.getString("scope"),r.getString("key"),
+                        r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires"),r.getString("kind")));
+            }
+        }
+        return List.copyOf(rows);
     }
+
+    public synchronized List<Memory> memories(String project) {
+        return read(() -> queryMemories(" WHERE (m.scope='' OR m.scope=?) AND (m.expires=0 OR m.expires>?)",
+                project.isEmpty() ? UNBOUND : project, now()));
+    }
+
+    public synchronized Exchange memorySource(Memory memory) {
+        return read(() -> {
+            try (var p = db.prepareStatement("SELECT e.* FROM exchanges e JOIN memories m ON m.source=e.id WHERE m.id=? AND m.source=?")) {
+                bind(p,memory.id(),memory.source());
+                try (var r = p.executeQuery()) { return r.next() ? exchange(r) : null; }
+            }
+        });
+    }
+
+    /** One transaction for all grounded facts. A memory failure never rolls back the completed reply. */
+    public synchronized void learn(Exchange turn, String hints) {
+        if (!turn.eligible() || !turn.state().equals("completed") || !AutomaticMemory.enabled(this)) return;
+        var facts = AutomaticMemory.extract(turn.user(),hints);
+        if (facts.isEmpty()) return;
+        read(() -> transaction(() -> {
+            String project;
+            try (var p = db.prepareStatement("""
+                    SELECT s.project FROM exchanges e JOIN sessions s ON s.id=e.session
+                    WHERE e.id=? AND e.seq=? AND e.user=? AND e.eligible=1 AND e.state='completed'
+                    """)) {
+                bind(p,turn.id(),turn.sequence(),turn.user());
+                try (var r = p.executeQuery()) {
+                    if (!r.next()) return null;
+                    project = r.getString(1);
+                }
+            }
+            for (var fact : facts) {
+                String scope = project.isEmpty() && !fact.kind().equals("个人") ? UNBOUND : project;
+                learnFact(scope,turn,fact);
+            }
+            return null;
+        }));
+    }
+
+    private void learnFact(String scope, Exchange turn, AutomaticMemory.Fact fact) throws SQLException {
+        var current = queryMemories(" WHERE m.scope=? AND m.key=?",scope,fact.key());
+        String id = UUID.randomUUID().toString();
+        if (!current.isEmpty()) {
+            var old = current.getFirst();
+            // Explicitly entered or edited facts win. A delayed earlier turn cannot undo a later one.
+            if (!old.learned() || old.value().equals(fact.value())) return;
+            try (var p = db.prepareStatement("""
+                    SELECT 1 FROM learned l JOIN exchanges e ON e.id=?
+                    WHERE l.memory=? AND l.pinned=0 AND e.seq<?
+                    """)) {
+                bind(p,old.source(),old.id(),turn.sequence());
+                try (var r = p.executeQuery()) { if (!r.next()) return; }
+            }
+            retire(old,turn.id());
+            id = old.id();
+        }
+        long time = now();
+        long expires = fact.work() ? time + java.time.Duration.ofDays(14).toMillis() : 0;
+        update("""
+                INSERT INTO memories VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET
+                value=excluded.value,source=excluded.source,updated=excluded.updated,expires=excluded.expires
+                """,id,scope,fact.key(),fact.value(),turn.id(),time,expires);
+        update("INSERT INTO learned(memory,kind) VALUES(?,?) ON CONFLICT(memory) DO UPDATE SET kind=excluded.kind",id,fact.kind());
+        update("INSERT OR IGNORE INTO uses(exchange,memory) VALUES(?,?)",turn.id(),id);
+    }
+
+    // Suppress obsolete context without invalidating the original transcript or its handwritten handoff.
+    private void retire(Memory entry, String replacement) throws SQLException {
+        update("""
+                INSERT OR IGNORE INTO superseded(exchange)
+                SELECT exchange FROM uses WHERE memory=? AND exchange<>?
+                """,entry.id(),replacement);
+        invalidate();
+    }
+
+    synchronized void expireMemories() {
+        read(() -> transaction(() -> {
+            for (var entry : queryMemories(" WHERE m.expires>0 AND m.expires<=?",now())) {
+                if (!entry.learned()) { forget(entry.id()); continue; }
+                retire(entry,"");
+                update("DELETE FROM uses WHERE memory=?",entry.id());
+                update("DELETE FROM memories WHERE id=?",entry.id());
+            }
+            return null;
+        }));
+    }
+
     private void exclude(Memory old) throws SQLException {
-        update("UPDATE exchanges SET eligible=0 WHERE id=? OR id IN(SELECT exchange FROM uses WHERE memory=?) OR (session IN(SELECT id FROM sessions WHERE project=? OR ?='') AND (instr(user,?)>0 OR instr(display,?)>0))",old.source(),old.id(),old.scope(),old.scope(),old.value(),old.value());
+        update("UPDATE exchanges SET eligible=0 WHERE id=? OR id IN(SELECT exchange FROM uses WHERE memory=?) OR (session IN(SELECT id FROM sessions WHERE project=? OR ?='') AND (instr(user,?)>0 OR instr(display,?)>0))",old.source(),old.id(),old.unbound()?"":old.scope(),old.scope(),old.value(),old.value());
     }
     public synchronized Memory remember(String scope,String key,String value,String source,long expires) {
         if(key.isBlank()||value.isBlank()||key.length()>120||value.length()>2000||MemoryRules.secret(key+"="+value)) throw new IllegalArgumentException("记忆内容为空、过长或包含凭据，请检查后再保存。");
         return read(() -> transaction(() -> {
             Memory old=allMemories().stream().filter(m->m.scope().equals(scope)&&m.key().equals(key)).findFirst().orElse(null);
-            if(old!=null) exclude(old);
-            String id=old==null?UUID.randomUUID().toString():old.id();update("INSERT INTO memories VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value,source=excluded.source,updated=excluded.updated,expires=excluded.expires",id,scope,key,value,source,now(),expires);invalidate();return new Memory(id,scope,key,value,source,now(),expires);
+            if(old!=null) {
+                exclude(old);
+                update("UPDATE learned SET pinned=1 WHERE memory=?",old.id());
+            }
+            String id=old==null?UUID.randomUUID().toString():old.id();update("INSERT INTO memories VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value,source=excluded.source,updated=excluded.updated,expires=excluded.expires",id,scope,key,value,source,now(),expires);invalidate();return new Memory(id,scope,key,value,source,now(),expires,old==null?"":old.kind());
         }));
     }
     public synchronized void forget(String id) {
         read(() -> transaction(() -> {
-            Memory old;try(PreparedStatement p=db.prepareStatement("SELECT * FROM memories WHERE id=?")) { bind(p,id);try(ResultSet r=p.executeQuery()) { if(!r.next())return null;old=new Memory(id,r.getString("scope"),r.getString("key"),r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires")); } }
+            var current = queryMemories(" WHERE m.id=?",id);
+            if (current.isEmpty()) return null;
+            var old = current.getFirst();
             exclude(old);update("DELETE FROM memories WHERE id=?",id);update("DELETE FROM uses WHERE memory=?",id);invalidate();return null;
         }));
     }
     public synchronized void clearMemories() { read(() -> transaction(() -> { for(Memory m:allMemories()) exclude(m);update("DELETE FROM memories");update("DELETE FROM uses");invalidate();return null; })); }
-    public synchronized List<Memory> allMemories() {
-        return read(() -> { List<Memory> rows=new ArrayList<>();try(Statement p=db.createStatement();ResultSet r=p.executeQuery("SELECT * FROM memories ORDER BY updated DESC")) { while(r.next())rows.add(new Memory(r.getString("id"),r.getString("scope"),r.getString("key"),r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires"))); }return List.copyOf(rows); });
-    }
+    public synchronized List<Memory> allMemories() { return read(() -> queryMemories("")); }
     private boolean sourceInSession(Memory memory,String session) throws SQLException {
         try(PreparedStatement p=db.prepareStatement("SELECT 1 FROM exchanges WHERE id=? AND session=?")){bind(p,memory.source(),session);try(ResultSet r=p.executeQuery()){return r.next();}}
     }
@@ -212,7 +343,8 @@ public final class ConversationStore implements AutoCloseable {
             LEFT JOIN handoffs h ON h.source=e.id
             WHERE s.project=? AND e.eligible=1 AND e.state='completed'
               AND NOT EXISTS (SELECT 1 FROM uses u JOIN memories m ON m.id=u.memory
-                WHERE u.exchange=e.id AND m.expires>0 AND m.expires<=?)
+                WHERE u.exchange=e.id AND m.expires>0 AND m.expires<=?
+                  AND NOT EXISTS (SELECT 1 FROM learned l WHERE l.memory=m.id))
             """;
 
     public synchronized Handoff.Board handoffs(String sessionId) {
@@ -239,7 +371,7 @@ public final class ConversationStore implements AutoCloseable {
                     latest = rows.next() ? handoff(rows) : null;
                 }
             }
-            var facts = memories(project).stream().filter(m -> m.scope().equals(project)).limit(3).toList();
+            var facts = memories(project).stream().filter(m -> m.scope().equals(project) || (project.isEmpty() && m.unbound())).limit(3).toList();
             return new Handoff.Board(project, latest, List.copyOf(history), facts);
         });
     }
