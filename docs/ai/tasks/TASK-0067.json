@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0067",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Separate installed desktop releases from development and defer pet services until first paint",
+  "objective": "Keep double-click startup independent of the source tree and build cache. Verify packaged resources, isolate program versions from private data, and show the real pet before optional services initialize.",
+  "architecture": [
+    "Codex direct implementation in an independent checkout of verified main. The user requested the planned refactor and an audit of missing or leftover resources following previous cleanup. Preserve the current desktop override and uncommitted legacy workspace.",
+    "Install the application and runtime dependencies with JDK 21 outside synced source trees. Verify indexed art and fixed voice assets, exact module files and an isolated real startup before atomic activation. Keep a verified rollback path, fail clearly on damaged releases, keep development fingerprints intact, and never implicitly build at installed startup.",
+    "Separate installation, working directory, home data and regenerable caches. Preserve existing runtime override, voice defaults, working directory and private files on upgrade. Do not move secrets, reinterpret user data or resurrect retired engines. Audit previous cleanup with metadata and verify public bundle integrity locally.",
+    "Move optional service preparation off Swing EDT after the first rendered frame. Retain model-first startup, deferred workbench, shared speech, greeting/reset ordering and one shutdown path. Observe launcher, model and first-paint timings without private data.",
+    "Scope checks with exact base and head. Verify installed JARs in empty offline homes, with missing inputs and rollback fixtures. Verify actual merged release and installed double-click entry in offline smoke mode before handoff."
+  ],
+  "non_goals": [
+    "No private config reads by Codex, live services, billing, data migration, deletion of user files, global sync settings, artwork or behavior redesign."
+  ],
+  "allowed_paths": [
+    "scripts/launch_installed.py",
+    "scripts/install_desktop.py",
+    "scripts/tests/test_installed_desktop.py",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/Main.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/PetStartup.java",
+    "src/test/java/app/ui/PetStartupTest.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "README.md",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "An installed desktop needs JDK 21 and verified local modules only. Repeated starts do not traverse the checkout, build output or Maven repository.",
+      "verification": "Offline real model and runtime-directory checks on a clean and warm home, isolated module path and launcher timing, existing development invalidation tests."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Missing or corrupt releases are detected. Incomplete updates cannot displace a valid version. Personal data and runtime selection survive an upgrade or rollback.",
+      "verification": "Package integrity checks, failed install and rollback fixtures, runtime overrides with spaces. Compare installed resource manifests, legacy cleanup inventory and cache status without private payloads."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "The pet paints before optional startup I/O. Closing during startup releases late resources, without duplicate service starts. Greeting and lazy workbench behavior remain intact.",
+      "verification": "Deferred and blocked synthetic startup tests, repeated close and disabled-service coverage, selected native pet, menu, greeting, reset and workbench checks, real JAR first paint."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Existing private runtime may still depend on synced storage. It is never deleted or migrated. Real service latency and subjective audio are outside offline verification.",
+    "Releases contain platform-specific dependencies. Keep previous application files for recovery."
+  ],
+  "rollback": "Switch to the previous verified release or restore the preserved desktop entry. Preserve user data and the original runtime. Revert the integration commit for source rollback.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

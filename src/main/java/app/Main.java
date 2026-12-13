@@ -11,31 +11,40 @@ import java.awt.Container;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.util.Arrays;
-import java.util.concurrent.CompletableFuture;
 
 public class Main {
     private static final String STARTUP_SMOKE_MARKER = "CLOSURE_STARTUP_SMOKE_PASS";
 
     public static void main(String[] args){
+        long start = System.nanoTime();
         UiFonts.applySwingDefaults();
-        CompletableFuture.runAsync(Main::preparePetModel).handle((ready,error) -> {
-            SwingUtilities.invokeLater(() -> {
-                PetWindow pet=null;
-                try{
-                    boolean smoke=Boolean.getBoolean("closure.smokeTest");
-                    pet=smoke ? PetWindow.startupSmokeWindow() : new PetWindow();
-                    pet.setVisible(true);
-                    if(smoke) verifyStartupSmoke(pet);
-                }catch(Throwable failure){
-                    failure.printStackTrace();
-                    if(Boolean.getBoolean("closure.smokeTest")){
-                        if(pet!=null) pet.dispose();
-                        System.exit(1);
-                    }
-                }
+        try {
+            preparePetModel();
+            System.out.println("CLOSURE_MODEL_PREPARED elapsed_ms=" + elapsed(start));
+            SwingUtilities.invokeLater(() -> showPet(start));
+        } catch (RuntimeException failure) {
+            failure.printStackTrace();
+            System.exit(1);
+        }
+    }
+
+    private static long elapsed(long start) {
+        return (System.nanoTime() - start) / 1_000_000;
+    }
+
+    private static void showPet(long start) {
+        boolean smoke = Boolean.getBoolean("closure.smokeTest");
+        try {
+            PetWindow pet = smoke ? PetWindow.startupSmokeWindow() : new PetWindow();
+            pet.firstPaint().thenRun(() -> {
+                System.out.println("CLOSURE_FIRST_PAINT elapsed_ms=" + elapsed(start));
+                if (smoke) verifyStartupSmoke(pet);
             });
-            return null;
-        }).join();
+            pet.setVisible(true);
+        } catch (Throwable failure) {
+            failure.printStackTrace();
+            System.exit(1);
+        }
     }
 
     static void preparePetModel(){

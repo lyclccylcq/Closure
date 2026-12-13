@@ -1,0 +1,74 @@
+package app.ui;
+
+import org.junit.jupiter.api.Test;
+
+import javax.swing.SwingUtilities;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PetStartupTest {
+    @Test void onlyFirstPaintStartsWorkAndClosedPetDiscardsALateResource() throws Exception {
+        var startup = new PetStartup();
+        var gate = new CompletableFuture<String>();
+        var started = new CountDownLatch(1);
+        var count = new AtomicInteger();
+        var onEdt = new AtomicBoolean();
+        var result = new CompletableFuture<String>();
+        SwingUtilities.invokeAndWait(() -> startup.prepare(() -> {
+            count.incrementAndGet();
+            onEdt.set(SwingUtilities.isEventDispatchThread());
+            started.countDown();
+            return gate.orTimeout(10, TimeUnit.SECONDS).join();
+        }, result::complete, value -> result.complete("closed " + value), () -> result.complete("error")));
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(startup.firstPaint().isDone());
+            assertEquals(0, count.get());
+            startup.painted();
+            startup.painted();
+        });
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            assertFalse(onEdt.get());
+            SwingUtilities.invokeAndWait(startup::close);
+        } finally {
+            gate.complete("speech");
+        }
+        assertEquals("closed speech", result.get(5, TimeUnit.SECONDS));
+        assertEquals(1, count.get());
+    }
+
+    @Test void disposeBeforePaintingNeverLaunchesServices() throws Exception {
+        var startup = new PetStartup();
+        var called = new AtomicBoolean();
+        SwingUtilities.invokeAndWait(() -> {
+            startup.afterPaint(() -> called.set(true));
+            startup.close();
+            startup.close();
+            startup.painted();
+        });
+        SwingUtilities.invokeAndWait(() -> assertFalse(called.get()));
+    }
+
+    @Test void oneFailedServiceDoesNotPreventAnotherFromAttachingOnEdt() throws Exception {
+        var startup = new PetStartup();
+        var ok = new CompletableFuture<Boolean>();
+        var failed = new CompletableFuture<Boolean>();
+        SwingUtilities.invokeAndWait(() -> {
+            startup.afterPaint(() -> {
+                startup.prepare(() -> "loaded", value -> ok.complete(SwingUtilities.isEventDispatchThread()),
+                        value -> ok.complete(false), () -> ok.complete(false));
+                startup.prepare(() -> { throw new IllegalStateException("offline"); },
+                        value -> failed.complete(false), value -> failed.complete(false),
+                        () -> failed.complete(SwingUtilities.isEventDispatchThread()));
+            });
+            startup.painted();
+        });
+        assertTrue(ok.get(5, TimeUnit.SECONDS));
+        assertTrue(failed.get(5, TimeUnit.SECONDS));
+    }
+}

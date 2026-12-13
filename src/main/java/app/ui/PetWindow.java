@@ -5,7 +5,6 @@ import app.character.CharacterController;
 import app.character.CharacterState;
 import app.character.DesktopRoamingController;
 import app.character.animation.AnimationType;
-import app.reminder.AiCourseScheduleImportConverter;
 import app.reminder.AiEventReminderTextGenerator;
 import app.reminder.CourseScheduleEntry;
 import app.reminder.CourseScheduleReminder;
@@ -45,7 +44,6 @@ import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -70,19 +68,27 @@ import java.util.function.Supplier;
 public class PetWindow extends JFrame {
 
     private final TranslucentWindowPainter windowPainter = new TranslucentWindowPainter();
+    private final PetStartup startup = new PetStartup();
+    private final boolean startupSmoke;
+    private boolean waitingForSpeech;
+    private Runnable pendingOpen;
     private long bufferedPaintCount;
+
+    public CompletableFuture<Void> firstPaint() {
+        return startup.firstPaint();
+    }
 
     @Override
     public void paint(Graphics graphics) {
         if (isOpaque() || windowPainter == null || getWidth() <= 0 || getHeight() <= 0
                 || !(graphics instanceof Graphics2D destination)) {
             super.paint(graphics);
-            return;
+        } else {
+            // Compose the transparent window and its children before presenting the frame.
+            windowPainter.paint(destination, getWidth(), getHeight(), super::paint);
+            bufferedPaintCount++;
         }
-        // Window.paint clears a translucent native surface before Swing buffers its children.
-        // Compose that clearing and the children together, then present the completed image.
-        windowPainter.paint(destination, getWidth(), getHeight(), super::paint);
-        bufferedPaintCount++;
+        if (startup != null && isShowing() && getWidth() > 0 && getHeight() > 0) startup.painted();
     }
 
     /**
@@ -170,7 +176,6 @@ public class PetWindow extends JFrame {
     /**
      * 启动时按时间和天气生成问候。
      */
-    private WeatherGreetingService weatherGreetingService;
     private CompletableFuture<String> startupWeatherGreetingFuture;
 
     /**
@@ -293,6 +298,7 @@ public class PetWindow extends JFrame {
     }
 
     private PetWindow(boolean startupSmoke, Supplier<WorkbenchWindow> workbenches, BalanceService accounts, app.resetwatch.ResetWatch watch) {
+        this.startupSmoke = startupSmoke;
         resetWatch = watch;
         accountConnections = accounts != null ? () -> accounts : startupSmoke
                 ? () -> () -> CompletableFuture.failedFuture(new BalanceException("离线预览不查询账户。"))
@@ -306,47 +312,40 @@ public class PetWindow extends JFrame {
         // 初始化桌宠鼠标事件
         initPetMouseAdapter();
 
+        openPetModel();
+        if (!startupSmoke || workbenches != null) initPopupMenu();
         if (startupSmoke) {
-            openPetModel();
-            if (workbenches != null) initPopupMenu();
             if (resetWatch != null) initResetWatch();
             return;
         }
 
-        // 初始化后台工作提醒
+        waitingForSpeech = true;
+        startup.afterPaint(this::startDesktopServices);
+    }
+
+    private void startDesktopServices() {
         initWorkBreakReminder();
-
-        // 初始化课程表提醒
-        initCourseScheduleReminder();
-
-        // 尝试自动启动本地 GPT-SoVITS API
         initVoiceServerProcess();
-
-        // 初始化天气问候模块
-        initWeatherGreetingService();
-
-        // 初始化自动朗读控制器
-        initSpeechController();
-
-        // 初始化手动事件提醒
-        initEventReminder();
-
-        // 菜单动作取决于当前模型，先选择播放器再创建菜单。
-        openPetModel();
-
-        // 初始化右键菜单
-        initPopupMenu();
-
-        // 初始化桌面闲置随机对白
+        startupWeatherGreetingFuture = CompletableFuture.supplyAsync(WeatherGreetingService::fromEnvironment)
+                .thenCompose(WeatherGreetingService::startupGreeting);
+        startup.prepare(PetStartup.Reminders::load, this::startReminders, ignored -> {},
+                () -> System.err.println("日程服务启动失败。"));
+        startup.prepare(ChatSpeechController::fromEnvironment, this::attachSpeech,
+                ChatSpeechController::close, () -> attachSpeech(null));
         initIdleChatterTimer();
-
         startIdleSleepTimer();
         startRoamingTimer();
-        showStartupWeatherGreetingAfterSpeechReady();
         startWorkBreakReminder();
-        startEventReminder();
         startIdleChatterTimer();
-        initResetWatch();
+    }
+
+    private void startReminders(PetStartup.Reminders saved) {
+        courseScheduleRepository = saved.courses();
+        courseScheduleReminder = new CourseScheduleReminder(saved.schedule(), this::showCourseScheduleReminder);
+        eventReminderRepository = saved.events();
+        eventReminder = new EventReminder(saved.today(), this::showEventReminder);
+        courseScheduleReminder.start();
+        eventReminder.start();
     }
 
     /**
@@ -384,7 +383,13 @@ public class PetWindow extends JFrame {
          *
          * 因为 PetWindow 是主窗口。
          */
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent event) {
+                if (startupSmoke) dispose();
+                else exitApplication();
+            }
+        });
     }
 
     /**
@@ -633,7 +638,11 @@ public class PetWindow extends JFrame {
     }
 
     private void openResetWatchSettings() {
-        if (disposing || resetWatchWindow == null) return;
+        if (disposing) return;
+        if (resetWatchWindow == null) {
+            showSpeechBubble("提醒服务还在准备，请稍后重试。");
+            return;
+        }
         resetWatchWindow.show(workbenchDocked && workbenchWindow != null ? workbenchWindow.getBounds() : getBounds());
     }
 
@@ -641,25 +650,6 @@ public class PetWindow extends JFrame {
         workBreakReminder = new WorkBreakReminder(
                 WORK_REMINDER_INTERVAL,
                 this::showWorkBreakReminder
-        );
-    }
-
-    private void initCourseScheduleReminder() {
-        courseScheduleRepository = CourseScheduleRepository.userDefault(AiCourseScheduleImportConverter.fromEnvironment());
-        List<CourseScheduleEntry> savedEntries = loadSavedCourseSchedule();
-        courseScheduleReminder = new CourseScheduleReminder(
-                savedEntries,
-                this::showCourseScheduleReminder
-        );
-        courseScheduleReminder.start();
-    }
-
-    private void initEventReminder() {
-        eventReminderRepository = EventReminderRepository.userDefault();
-        List<EventReminderEntry> savedEntries = loadSavedEventReminders();
-        eventReminder = new EventReminder(
-                savedEntries,
-                this::showEventReminder
         );
     }
 
@@ -729,10 +719,19 @@ public class PetWindow extends JFrame {
         if (roamingController != null) roamingController.close();
     }
 
-    private void initSpeechController() {
-        speechController = ChatSpeechController.fromEnvironment(
-                message -> System.out.println("语音朗读警告：" + message)
-        );
+    private void attachSpeech(ChatSpeechController speech) {
+        speechController = speech;
+        waitingForSpeech = false;
+        if (speech != null) installSpeechListener();
+        else System.err.println("语音不可用，将仅显示文字。");
+        showStartupWeatherGreetingAfterSpeechReady();
+        initResetWatch();
+        Runnable open = pendingOpen;
+        pendingOpen = null;
+        if (open != null) open.run();
+    }
+
+    private void installSpeechListener() {
         speechController.setSpeechLifecycleListener(new SpeechLifecycleListener() {
             @Override
             public void onSpeechStarted() {
@@ -750,11 +749,6 @@ public class PetWindow extends JFrame {
         voiceServerProcessFuture = GptSovitsServerProcess.startConfiguredAsync(
                 this::showVoiceServerStatus
         );
-    }
-
-    private void initWeatherGreetingService() {
-        weatherGreetingService = WeatherGreetingService.fromEnvironment();
-        startupWeatherGreetingFuture = weatherGreetingService.startupGreeting();
     }
 
     private void showVoiceServerStatus(String message) {
@@ -778,10 +772,6 @@ public class PetWindow extends JFrame {
 
     private void startWorkBreakReminder() {
         workBreakReminder.start();
-    }
-
-    private void startEventReminder() {
-        eventReminder.start();
     }
 
     private void startIdleChatterTimer() {
@@ -869,6 +859,10 @@ public class PetWindow extends JFrame {
     }
 
     private void openTimedReminderWindow() {
+        if (eventReminder == null) {
+            showSpeechBubble("日程暂不可用，请稍后重试。");
+            return;
+        }
         if (timedReminderWindow == null) {
             timedReminderWindow = new TimedReminderWindow(
                     interval -> SwingUtilities.invokeLater(() -> applyWorkReminderInterval(interval)),
@@ -928,24 +922,6 @@ public class PetWindow extends JFrame {
         CompletableFuture.runAsync(() -> removeSavedEventReminder(entry));
     }
 
-    private List<CourseScheduleEntry> loadSavedCourseSchedule() {
-        try {
-            return courseScheduleRepository.load();
-        } catch (IOException | IllegalArgumentException exception) {
-            System.out.println("课程表读取失败：" + exception.getMessage());
-            return List.of();
-        }
-    }
-
-    private List<EventReminderEntry> loadSavedEventReminders() {
-        try {
-            return eventReminderRepository.loadForDate(LocalDate.now());
-        } catch (IOException | IllegalArgumentException exception) {
-            System.out.println("事件提醒读取失败：" + exception.getMessage());
-            return List.of();
-        }
-    }
-
     private List<CourseScheduleEntry> importCourseSchedule(Path schedulePath) {
         try {
             List<CourseScheduleEntry> importedEntries = courseScheduleRepository.importAndSave(schedulePath);
@@ -957,6 +933,10 @@ public class PetWindow extends JFrame {
     }
 
     private void openCourseScheduleWindow() {
+        if (courseScheduleReminder == null) {
+            showSpeechBubble("日程暂不可用，请稍后重试。");
+            return;
+        }
         if (courseScheduleWindow == null) {
             courseScheduleWindow = new CourseScheduleWindow(
                     this::importCourseSchedule,
@@ -1110,7 +1090,6 @@ public class PetWindow extends JFrame {
 
     private void showStartupWeatherGreetingAfterSpeechReady() {
         CompletableFuture<String> greeting = startupWeatherGreetingFuture;
-        if (greeting == null && weatherGreetingService != null) greeting = weatherGreetingService.startupGreeting();
         if (greeting == null) return;
         CompletableFuture<String> text = greeting;
         CompletableFuture<Void> ready = speechController == null ? CompletableFuture.completedFuture(null)
@@ -1271,6 +1250,10 @@ public class PetWindow extends JFrame {
 
     public void openWorkbenchWindow() {
         if (disposing) return;
+        if (waitingForSpeech) {
+            pendingOpen = this::openWorkbenchWindow;
+            return;
+        }
         pauseRoaming();
         hideSpeechBubble();
         if (workbenchWindow != null && workbenchWindow.whenReady().isCompletedExceptionally()) {
@@ -1376,6 +1359,11 @@ public class PetWindow extends JFrame {
      * 2. 右键菜单点击“通讯”
      */
     private void openChatWindow() {
+        if (disposing) return;
+        if (waitingForSpeech) {
+            pendingOpen = this::openChatWindow;
+            return;
+        }
         pauseRoaming();
         hideSpeechBubble();
 
@@ -1459,7 +1447,16 @@ public class PetWindow extends JFrame {
     }
 
     private void exitApplication() {
+        dispose();
+        System.exit(0);
+    }
+
+    @Override
+    public void dispose() {
+        if (disposing) return;
         disposing = true;
+        startup.close();
+        pendingOpen = null;
         if (resetWatchWindow != null) resetWatchWindow.dispose();
         if (resetWatch != null) resetWatch.close();
         if (accountMenus != null) accountMenus.close();
@@ -1470,9 +1467,7 @@ public class PetWindow extends JFrame {
         if (workBreakReminder != null) {
             workBreakReminder.dispose();
         }
-        if (idleChatterTimer != null) {
-            idleChatterTimer.stop();
-        }
+        if (idleChatterTimer != null) idleChatterTimer.stop();
         if (idleSleepTimer != null) idleSleepTimer.stop();
         if (courseScheduleReminder != null) {
             courseScheduleReminder.dispose();
@@ -1497,14 +1492,12 @@ public class PetWindow extends JFrame {
         }
         if (workbenchWindow != null) workbenchWindow.dispose();
         if (chatService != null) chatService.close();
-        if (speechController != null) {
-            speechController.close();
-        }
+        if (!startupSmoke && speechController != null) speechController.close();
         if (eventReminderTextGenerator != null) {
             eventReminderTextGenerator.close();
         }
         closeVoiceServerProcess();
-        System.exit(0);
+        super.dispose();
     }
 
     private void closeVoiceServerProcess() {
@@ -1513,22 +1506,5 @@ public class PetWindow extends JFrame {
         }
 
         voiceServerProcessFuture.thenAccept(process -> process.ifPresent(GptSovitsServerProcess::close));
-    }
-
-    @Override
-    public void dispose() {
-        disposing = true;
-        if (resetWatchWindow != null) resetWatchWindow.dispose();
-        if (resetWatch != null) resetWatch.close();
-        if (accountMenus != null) accountMenus.close();
-        releaseWorkbenchFrames.run();
-        closeRoaming();
-        if (idleSleepTimer != null) idleSleepTimer.stop();
-        if (chatWindow != null) chatWindow.dispose();
-        if (workbenchWindow != null) workbenchWindow.dispose();
-        if (chatService != null) chatService.close();
-        if (characterController != null) characterController.close();
-        if (petAnimationPanel != null) petAnimationPanel.dispose();
-        super.dispose();
     }
 }
