@@ -259,13 +259,24 @@ public final class ConversationStore implements AutoCloseable {
         if (!current.isEmpty()) {
             var old = current.getFirst();
             // Explicitly entered or edited facts win. A delayed earlier turn cannot undo a later one.
-            if (!old.learned() || old.value().equals(fact.value())) return;
+            if (!old.learned()) return;
+            if (old.value().equals(fact.value())) {
+                update("INSERT OR IGNORE INTO uses(exchange,memory) VALUES(?,?)",turn.id(),old.id());
+                return;
+            }
             try (var p = db.prepareStatement("""
-                    SELECT 1 FROM learned l JOIN exchanges e ON e.id=?
-                    WHERE l.memory=? AND l.pinned=0 AND e.seq<?
+                    SELECT e.seq FROM learned l JOIN exchanges e ON e.id=?
+                    WHERE l.memory=? AND l.pinned=0
                     """)) {
-                bind(p,old.source(),old.id(),turn.sequence());
-                try (var r = p.executeQuery()) { if (!r.next()) return; }
+                bind(p,old.source(),old.id());
+                try (var r = p.executeQuery()) {
+                    if (!r.next()) return;
+                    if (r.getLong(1) >= turn.sequence()) {
+                        if (!turn.id().equals(old.source()))
+                            update("INSERT OR IGNORE INTO superseded(exchange) VALUES(?)",turn.id());
+                        return;
+                    }
+                }
             }
             retire(old,turn.id());
             id = old.id();

@@ -191,8 +191,22 @@ class AutomaticMemoryTest {
             s.learn(late,"待办|启动速度|启动速度还需要优化");
             assertEquals("完成",s.memories(PROJECT).getFirst().kind());
             assertEquals(1,s.memories(PROJECT).size());
+            assertFalse(context(s,first,"启动速度").contains("启动速度还需要优化"));
+            assertEquals(1,s.transcript(first,false).size());
             s.delete(next);
             assertTrue(s.memories(PROJECT).isEmpty());
+        }
+    }
+
+    @Test void ordinaryPreferenceReversalSurvivesAnotherSessionWithoutContradictions(){
+        try (var s=new ConversationStore(temp,DAY)){
+            say(s,"daily","我喜欢喝咖啡","个人|咖啡|我喜欢喝咖啡");
+            say(s,"daily","我现在不喜欢喝咖啡了","");
+            assertEquals(1,s.memories("").size());
+            var prompt=context(s,s.create("").id(),"你记得我的咖啡偏好吗？");
+            assertTrue(prompt.contains("我现在不喜欢喝咖啡了"));
+            assertFalse(prompt.contains("我喜欢喝咖啡"));
+            assertEquals(2,s.transcript("daily",false).size());
         }
     }
 

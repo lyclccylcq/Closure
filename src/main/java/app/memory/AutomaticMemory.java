@@ -21,6 +21,8 @@ public final class AutomaticMemory {
             "(?i)[\"“”‘’\u0060《》「」]|假设|假如|如果|比如|例如|举例|示例|引用|转述|他说|她说|原文|日志如下|不要记|别记|不用记|不必记|请忘掉|"
             + "密钥|密码|口令|验证码|身份证|银行卡|token|api[ _-]?key|bearer|https?://|\\b\\d{11,}\\b|\\S+@\\S+\\.\\S+|(?m:^\\s*[>＃#])");
     private static final Pattern CLAUSE = Pattern.compile("([^。！？!?，,；;\\r\\n]+)([。！？!?，,；;\\r\\n]|$)");
+    private static final Pattern PREFERENCE = Pattern.compile(
+            "^我(?:现在|已经|一直|平时|其实|最近)?(?:不再|不太|更|不)?(?:喜欢|习惯|偏好)(.{1,30}?)(?:了)?$");
     private static final Pattern PENDING = Pattern.compile("还没|尚未|还得|还需|还要|有待|待办|接下来|下一步|明天(?:先|再|要)|回头(?:再|要)|计划(?:先|再|把|做)|没处理完");
     private static final Pattern DONE = Pattern.compile("已(?:经)?(?:完成|解决|修复|处理|搞定|合并|上线|优化好|通过|做完|改完)|修好了|做完了|搞定了|解决了|不用再|取消了|不再需要");
     private static final Pattern DECISION = Pattern.compile("决定|确定了|定下来了|定稿|约定|统一用|统一使用|改用|改为|沿用|默认用|以后都用|就用|选用|采用");
@@ -64,7 +66,7 @@ public final class AutomaticMemory {
             if (clauses.group(2).matches("[？?]") || clause.length() < 3 || clause.length() > 160
                     || clause.matches(".*(?:吗|么|呢|吧|可能|或许|要不要|打个比方|不确定|据说|假装|好像|是不是).*")
                     || clause.matches("^(?:请(?!叫我|称呼我)|帮我|你|能否|能不能|怎么|如何|为什么|听说|建议|假定|接着上次|继续昨天).*")
-                    || clause.matches(".*(?:做到哪|停在哪|聊到哪|哪些|多少|哪里|还有谁|进度如何).*")) continue;
+                    || clause.matches(".*(?:做到哪|停在哪|聊到哪|哪些|多少|哪里|还有谁|我是谁|进度如何).*")) continue;
             Fact fact = classify(clause, suggestions.get(clause));
             if (fact != null) facts.put(fact.key(),fact);
         }
@@ -78,6 +80,9 @@ public final class AutomaticMemory {
             return new Fact("个人","称呼",clause);
         if (clause.matches("^(?:我(?:希望|习惯|喜欢)|以后).*(?:回复|回答|解释|说话|用中文|用英文).*$") && !fleeting)
             return new Fact("个人","回复偏好",clause);
+        var preference = PREFERENCE.matcher(clause);
+        if (!fleeting && preference.matches())
+            return new Fact("个人","个人 · " + preference.group(1),clause);
         if (PENDING.matcher(clause).find()) kind = "待办";
         else if (clause.matches(".*(?:没有|没能|未曾|并未|并不|还不|不想|不要|不确定).*")) return null;
         else if (EXPERIENCE.matcher(clause).find()) kind = "经历";
@@ -91,7 +96,7 @@ public final class AutomaticMemory {
         } else return null;
         if (fleeting && !isWork(kind)) return null;
         String topic = subject(clause);
-        if (hint != null && (!isWork(kind) || topic.equals(clause))) topic = hint[1].strip();
+        if (hint != null && (topic.equals(clause) || kind.equals("个人") || kind.equals("经历"))) topic = hint[1].strip();
         if (topic.isEmpty()) topic = ConversationStore.shortText(clause,20);
         String prefix = isWork(kind) ? "工作" : kind;
         return new Fact(kind, prefix + " · " + topic, clause);
