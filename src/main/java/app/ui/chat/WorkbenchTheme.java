@@ -95,6 +95,8 @@ final class WorkbenchTheme {
     static StackPane glyph(String kind) {
         SVGPath icon = new SVGPath();
         icon.setContent(switch (kind) {
+            case "evolve" -> "M1 9 H4 L6 3 L10 14 L12 7 H15";
+            case "logos" -> "M8 4 Q5 2 1 3 V13 Q5 12 8 14 Q11 12 15 13 V3 Q11 2 8 4 V14";
             case "send" -> "M2 8 L8 2 L14 8 M8 3 V15";
             case "changes" -> "M2 3 H2.3 M6 3 H15 M2 8 H2.3 M6 8 H15 M2 13 H2.3 M6 13 H15";
             case "sidebar" -> "M2 1.5 H14 Q15 1.5 15 2.5 V13.5 Q15 14.5 14 14.5 H2 Q1 14.5 1 13.5 V2.5 Q1 1.5 2 1.5 Z M5 2 V14";

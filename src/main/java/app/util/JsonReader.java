@@ -1,4 +1,10 @@
-package app.resetwatch;
+package app.util;
+
+import java.io.IOException;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -6,15 +12,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Bounded strict reader for an untrusted public feed; duplicate keys and trailing data fail. */
-final class ResetJson {
+/** Bounded strict reader for untrusted network responses; duplicate keys and trailing data fail. */
+public final class JsonReader {
+    private static final int MAX_BODY = 1_048_576;
     private final String source;
     private int at;
-    private ResetJson(String source) { this.source = source; }
+    private JsonReader(String source) { this.source = source; }
 
-    static Map<String,Object> read(String source) {
-        if (source == null || source.length() > 1048576) throw invalid();
-        ResetJson reader = new ResetJson(source);
+    public static Map<String,Object> read(String source) {
+        if (source == null || source.length() > MAX_BODY) throw invalid();
+        JsonReader reader = new JsonReader(source);
         Map<String,Object> result = object(reader.value(0));
         reader.space();
         if (reader.at != source.length()) throw invalid();
@@ -22,7 +29,7 @@ final class ResetJson {
     }
 
     @SuppressWarnings("unchecked")
-    static Map<String,Object> object(Object value) {
+    public static Map<String,Object> object(Object value) {
         if (!(value instanceof Map<?,?>)) throw invalid();
         return (Map<String,Object>) value;
     }
@@ -36,12 +43,12 @@ final class ResetJson {
         } catch (RuntimeException invalid) { throw invalid(); }
     }
 
-    static String string(Object value) {
+    public static String string(Object value) {
         if (!(value instanceof String text)) throw invalid();
         return text;
     }
 
-    static boolean bool(Object value) {
+    public static boolean bool(Object value) {
         if (!(value instanceof Boolean b)) throw invalid();
         return b;
     }
@@ -120,5 +127,24 @@ final class ResetJson {
     private void expect(char c) { if (!takeSpace(c)) throw invalid(); }
     private boolean takeSpace(char c) { space(); return take(c); }
     private boolean take(char c) { if (at < source.length() && source.charAt(at) == c) { at++; return true; } return false; }
-    static IllegalArgumentException invalid() { return new IllegalArgumentException("公开消息源返回的数据格式无法确认。"); }
+    public static IllegalArgumentException invalid() { return new IllegalArgumentException("服务返回的数据格式无法确认。"); }
+
+    public static HttpResponse.BodySubscriber<byte[]> limitedBody() {
+        return new LimitedBody();
+    }
+
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final HttpResponse.BodySubscriber<byte[]> delegate = HttpResponse.BodySubscribers.ofByteArray();
+        private Flow.Subscription subscription;
+        private long size;
+        public CompletionStage<byte[]> getBody() { return delegate.getBody(); }
+        public void onSubscribe(Flow.Subscription value) { subscription = value; delegate.onSubscribe(value); }
+        public void onNext(List<ByteBuffer> buffers) {
+            size += buffers.stream().mapToLong(ByteBuffer::remaining).sum();
+            if (size > MAX_BODY) { subscription.cancel(); delegate.onError(new IOException("消息响应过大。")); }
+            else delegate.onNext(buffers);
+        }
+        public void onError(Throwable error) { delegate.onError(error); }
+        public void onComplete() { delegate.onComplete(); }
+    }
 }
