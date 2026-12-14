@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0077",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Manage Evolve training and Logos study progress from Lambda",
+  "objective": "Add two persistent navigation entries in Closure. Show the current Evolve week and manage individual training days. Give Logos its own sign-in and allow members to view and manage reading progress.",
+  "architecture": [
+    "Codex direct implementation on an isolated copy of origin/main under the user’s delegated CI and merge policy. Only the Closure repository changes.",
+    "Keep the conversation and project view alive when switching. Use independent in-memory sessions and background HTTPS requests to the existing platform APIs. Show the exact target and require confirmation before writing. Refresh from the server after each change.",
+    "Share the existing bounded JSON reader. Map new production code and fixtures to targeted checks. Build and exercise the affected workbench windows offline on the reviewed and merged trees."
+  ],
+  "non_goals": [
+    "No deployment, edits to either backend or the installed application, account creation, chat model access to platform data, credential persistence, automatic coaching, workout deletion or paid services."
+  ],
+  "allowed_paths": [
+    "docs/user-guide.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/resetwatch/ResetJson.java",
+    "src/main/java/app/resetwatch/ResetFeed.java",
+    "src/main/java/app/util/JsonReader.java",
+    "src/main/java/app/platform/*.java",
+    "src/main/java/app/ui/chat/PlatformPane.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/platform/*Test.java",
+    "src/test/java/app/ui/chat/PlatformPaneTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Both destinations are visible in Lambda. Switching and returning preserves chat, project and draft state at the minimum supported layout.",
+      "verification": "Use the native workbench fixture and inspect layout, navigation and draft restoration."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Connect Evolve with the existing access token. Show dated training and rest days with actual status. Confirm cancel or restore for eligible dates and reload the server week.",
+      "verification": "Check the /api/today and /api/days/{date}/cancel contract, dates, statuses, empty plan and writes with synthetic fixtures."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Logos has a separate member sign-in and sign-out and a link to the full platform. Show study plan and lesson progress and confirm marking a lesson read or unread.",
+      "verification": "Exercise /api/auth/login, /api/study, /api/library/progress and logout, including plan ordering and no-plan state."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Sessions remain separate. No network at startup or credentials in chat, storage or surfaced errors. Failed refreshes and expired credentials do not leave actionable stale data.",
+      "verification": "Inspect boundaries and test transport errors, invalid responses, session expiry and UI isolation. Run scoped contract, Java and native checks and verify the usage guide."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Platform availability, credentials and TLS are external. Fixtures use synthetic data only. Confirmed changes affect the signed-in account and may require refreshing other clients."
+  ],
+  "rollback": "Revert the reviewed Closure changes as one PR. No local migration is required. Remote changes can be managed separately in the original platforms.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

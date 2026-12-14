@@ -427,3 +427,56 @@
     -fx-text-fill: #f5fdff;
 }
 #handoff-save:focused, #handoff-save:hover { -fx-border-color: white; }
+
+/* Personal platforms */
+.platform-links { -fx-padding: 4 0 0 0; }
+.platform-links .button {
+    -fx-background-radius: 6;
+    -fx-background-color: #211d31;
+    -fx-border-radius: 6;
+    -fx-border-color: #3e3454;
+    -fx-text-fill: #ece6f9;
+    -fx-graphic-text-gap: 6;
+    -fx-cursor: hand;
+    -fx-font-size: 13px;
+    -fx-padding: 7 3;
+}
+.glyph-evolve { -fx-stroke: #5fe4cc; }
+.glyph-logos { -fx-stroke: #c79bff; }
+.platform-links .button:hover, .platform-links .button:focused, .platform-links .platform-current {
+    -fx-background-color: #33264b;
+    -fx-border-color: #ac8adf;
+}
+
+.platform-pane { -fx-background-color: linear-gradient(to bottom right, #101319, #191926), -closure-lines; }
+.platform-name { -fx-text-fill: #f0e9ff; -fx-font-size: 16px; -fx-font-weight: bold; -fx-graphic-text-gap: 8; }
+.platform-body { -fx-padding: 18 24 12 24; }
+.platform-form, .platform-confirm {
+    -fx-background-color: #1e1c2c;
+    -fx-border-color: #493960;
+    -fx-padding: 18 22;
+}
+.platform-form { -fx-background-radius: 12; -fx-border-radius: 12; }
+.platform-title { -fx-font-size: 21px; -fx-font-weight: bold; -fx-text-fill: #f4edff; }
+.platform-copy { -fx-font-size: 14px; -fx-text-fill: #f4edf9; }
+.platform-note { -fx-font-size: 13px; -fx-text-fill: #c7bbd9; }
+.platform-quiet { -fx-font-size: 12px; -fx-text-fill: #b5a6cc; }
+.platform-accent { -fx-text-fill: #62eadb; -fx-font-size: 14px; }
+.platform-pane .text-field, .platform-pane .button {
+    -fx-background-radius: 6;
+    -fx-background-color: #2e2543;
+    -fx-border-radius: 6;
+    -fx-border-color: #554370;
+    -fx-padding: 6 11;
+    -fx-text-fill: #f3eaff;
+    -fx-font-size: 13px;
+}
+.platform-pane .button { -fx-cursor: hand; }
+.platform-pane .text-field { -fx-background-color: #15151f; -fx-prompt-text-fill: #978aa9; }
+.platform-pane .platform-primary { -fx-background-color: #574086; -fx-border-color: #a285d5; -fx-font-weight: bold; }
+.platform-pane .button:hover { -fx-background-color: #473463; }
+.platform-pane .button:focused, .platform-pane .text-field:focused { -fx-border-color: #5fe4cc; }
+#platform-list, #platform-list .list-cell { -fx-background-color: transparent; -fx-padding: 0; }
+.platform-row { -fx-background-color: #22202f; -fx-background-radius: 7; -fx-padding: 2 14; }
+.platform-row:hover { -fx-background-color: #2c273e; }
+.platform-row.platform-today { -fx-background-color: #163135; -fx-border-color: #367771; -fx-border-radius: 7; }

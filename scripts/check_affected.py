@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "PlatformPaneTest": "nativePlatformTest",
     "BundledResourcesWindowTest": "nativeBundledResourcesTest",
     "ResetWatchWindowTest": "nativeResetWatchTest",
     "WorkbenchSettingsMenuTest": "nativeSettingsMenuTest",
@@ -38,6 +39,7 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "platforms": (["app/platform/*Test.java"], [], ["PlatformPaneTest"]),
     "bundled-art": (["app/assets/BundledAssetsTest.java", "app/character/animation/sprite/SpriteModelTest.java", "app/ui/chat/WorkbenchAssetsTest.java"], [], ["BundledResourcesWindowTest"]),
     "bundled-voice": (["app/voice/Bundled*Test.java", "app/voice/FishAudioClientTest.java", "app/voice/FishAudioConfigTest.java", "app/service/ChatSpeechControllerTest.java"], [], []),
     "reset-feed": (["app/resetwatch/ResetFeedTest.java"], [], []),
@@ -224,6 +226,10 @@ def groups_for(path, dependency_delta=None):
         return {"bundled-voice"}, []
     if path == "src/main/java/app/Main.java":
         return {"startup"}, []
+    if path == "src/main/java/app/util/JsonReader.java":
+        return {"platforms", "reset-feed"}, []
+    if path.startswith(("src/main/java/app/platform/", "src/test/java/app/platform/")) or Path(path).name in {"PlatformPane.java", "PlatformPaneTest.java"}:
+        return {"platforms"}, []
     if Path(path).name == "ResetFeed.java":
         return {"reset-feed"}, []
     if Path(path).name in {"AiCourseScheduleImportConverter.java", "AiCourseScheduleImportConverterTest.java"}:
@@ -366,7 +372,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     return {"groups": sorted(groups), "paths": sorted(set(paths)), "reasons": reasons,
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
-            "build": bool(direct_tests or groups & {"workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
+            "build": bool(direct_tests or groups & {"platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
                                     "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()

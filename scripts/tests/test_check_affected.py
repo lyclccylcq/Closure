@@ -12,6 +12,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_affected as checks
 
 
+class PlatformScopeTests(unittest.TestCase):
+    def test_connections_and_shared_response_limits(self):
+        for path in ("src/main/java/app/platform/Logos.java", "src/main/java/app/ui/chat/PlatformPane.java"):
+            scope = checks.select([path])
+            self.assertEqual(["platforms"], scope["groups"])
+            self.assertIn("app.platform.PlatformClientTest", scope["java"])
+            self.assertEqual(["PlatformPaneTest"], scope["native"])
+            self.assertTrue(scope["build"])
+            self.assertFalse(scope["startup"])
+        shared = checks.select(["src/main/java/app/util/JsonReader.java"])
+        self.assertEqual(["platforms", "reset-feed"], shared["groups"])
+
+
 class DisplayScopeTests(unittest.TestCase):
     window = 'class Window {\n    public static final String DISPLAY_NAME = "Atlas";\n}\n'
     renamed = window.replace("Atlas", "Orbit")

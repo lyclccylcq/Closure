@@ -1,5 +1,6 @@
 package app.resetwatch;
 
+import app.util.JsonReader;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
@@ -9,12 +10,10 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.Flow;
 
 /** Keyless, read-only relay of public Tibo announcements, never personal quota data. */
 public final class ResetFeed implements AutoCloseable {
     public static final URI SOURCE = URI.create("https://codex-reset.com/");
-    private static final int MAX_BODY = 1_048_576;
     private HttpClient http;
     private final java.util.function.Supplier<HttpClient> clients;
     private final URI endpoint, forecastEndpoint;
@@ -85,7 +84,7 @@ public final class ResetFeed implements AutoCloseable {
     private String read(URI uri, long deadline) throws IOException {
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).header("Accept", "application/json")
                 .header("User-Agent", "Closure/1.0 (+https://github.com/lyclccylcq/Closure)").GET().build();
-        var operation = client().sendAsync(request, info -> new LimitedBody()); pending = operation;
+        var operation = client().sendAsync(request, info -> JsonReader.limitedBody()); pending = operation;
         try {
             var response = operation.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
             if (response.statusCode() == 429) throw new FeedException("消息源限流，已延后检查。", retryAfter(response.headers().firstValue("Retry-After").orElse(""), clock.instant()));
@@ -101,47 +100,47 @@ public final class ResetFeed implements AutoCloseable {
     }
 
     static Snapshot withForecast(Snapshot feed, String body, Instant now) {
-        var forecast = ResetJson.read(body);
-        Instant updated = Instant.parse(ResetJson.string(forecast.get("updated_at")));
-        if (updated.isBefore(now.minus(Duration.ofMinutes(15))) || updated.isAfter(now.plusSeconds(300))) throw ResetJson.invalid();
+        var forecast = JsonReader.read(body);
+        Instant updated = Instant.parse(JsonReader.string(forecast.get("updated_at")));
+        if (updated.isBefore(now.minus(Duration.ofMinutes(15))) || updated.isAfter(now.plusSeconds(300))) throw JsonReader.invalid();
         var notices = new ArrayList<>(feed.notices().stream().filter(n -> n.kind() != Kind.PREVIEW).toList());
         if (forecast.get("latest_alert") instanceof Map<?,?> alert && "watch".equals(alert.get("kind"))
                 && "active".equals(alert.get("state")) && Boolean.FALSE.equals(alert.get("corrected"))) {
-            Instant at = Instant.parse(ResetJson.string(alert.get("source_at")));
-            URI url = URI.create(ResetJson.string(alert.get("url")));
-            if (!validPost(url) || at.isAfter(now.plusSeconds(300))) throw ResetJson.invalid();
+            Instant at = Instant.parse(JsonReader.string(alert.get("source_at")));
+            URI url = URI.create(JsonReader.string(alert.get("url")));
+            if (!validPost(url) || at.isAfter(now.plusSeconds(300))) throw JsonReader.invalid();
             Instant resetAt = null;
-            if (alert.get("window") != null && !(alert.get("window") instanceof Map<?,?>)) throw ResetJson.invalid();
+            if (alert.get("window") != null && !(alert.get("window") instanceof Map<?,?>)) throw JsonReader.invalid();
             if (alert.get("window") instanceof Map<?,?> window) {
-                Instant begin = Instant.parse(ResetJson.string(window.get("start_at")));
-                Instant end = Instant.parse(ResetJson.string(window.get("end_at")));
-                ZoneId.of(ResetJson.string(window.get("time_zone")));
-                resetAt = window.get("target_at") == null ? end : Instant.parse(ResetJson.string(window.get("target_at")));
+                Instant begin = Instant.parse(JsonReader.string(window.get("start_at")));
+                Instant end = Instant.parse(JsonReader.string(window.get("end_at")));
+                ZoneId.of(JsonReader.string(window.get("time_zone")));
+                resetAt = window.get("target_at") == null ? end : Instant.parse(JsonReader.string(window.get("target_at")));
                 if (begin.isAfter(end) || resetAt.isBefore(begin) || resetAt.isAfter(end) || !resetAt.isAfter(at)
-                        || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw ResetJson.invalid();
+                        || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw JsonReader.invalid();
                 if (!now.isBefore(resetAt)) return new Snapshot(feed.fetchedAt(), notices);
             }
             String summary = Objects.toString(alert.get("localized_summary"), "");
-            if (summary.isBlank()) summary = ResetJson.string(alert.get("summary"));
+            if (summary.isBlank()) summary = JsonReader.string(alert.get("summary"));
             summary = summary.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
-            if (summary.isBlank() || summary.length() > 500) throw ResetJson.invalid();
-            notices.add(new Notice(ResetJson.string(alert.get("id")), Kind.PREVIEW, at, summary, url, resetAt));
+            if (summary.isBlank() || summary.length() > 500) throw JsonReader.invalid();
+            notices.add(new Notice(JsonReader.string(alert.get("id")), Kind.PREVIEW, at, summary, url, resetAt));
         }
         return new Snapshot(feed.fetchedAt().isBefore(updated) ? feed.fetchedAt() : updated,
                 notices.stream().sorted(Comparator.comparing(Notice::at)).toList());
     }
 
     static Snapshot parse(String body, Instant now) {
-        Map<String,Object> json = ResetJson.read(body);
-        Instant fetched = Instant.parse(ResetJson.string(json.get("fetched_at")));
+        Map<String,Object> json = JsonReader.read(body);
+        Instant fetched = Instant.parse(JsonReader.string(json.get("fetched_at")));
         if (!Boolean.FALSE.equals(json.get("stale")) || fetched.isBefore(now.minus(Duration.ofMinutes(15)))
                 || fetched.isAfter(now.plus(Duration.ofMinutes(5)))) throw new IllegalArgumentException("消息源数据已过期，等待更新。");
-        if (!(json.get("events") instanceof List<?> rows) || rows.size() > 1000) throw ResetJson.invalid();
+        if (!(json.get("events") instanceof List<?> rows) || rows.size() > 1000) throw JsonReader.invalid();
         Map<String,Notice> notices = new LinkedHashMap<>();
         for (Object row : rows) {
             try {
-                var event = ResetJson.object(row);
-                URI url = URI.create(ResetJson.string(event.get("url")));
+                var event = JsonReader.object(row);
+                URI url = URI.create(JsonReader.string(event.get("url")));
                 if (!validPost(url)) continue;
                 Kind kind = null;
                 if ("reset".equals(event.get("group"))) {
@@ -156,13 +155,13 @@ public final class ResetFeed implements AutoCloseable {
                     };
                 }
                 if (kind == null) continue;
-                Instant at = Instant.parse(ResetJson.string(event.get("announced_at")));
+                Instant at = Instant.parse(JsonReader.string(event.get("announced_at")));
                 if (at.isAfter(now.plus(Duration.ofMinutes(5)))) continue;
                 String summary = Objects.toString(event.get("localized_summary"), "");
-                if (summary.isBlank()) summary = ResetJson.string(event.get("summary"));
+                if (summary.isBlank()) summary = JsonReader.string(event.get("summary"));
                 summary = summary.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
                 if (summary.isBlank() || summary.length() > 500) continue;
-                var notice = new Notice(ResetJson.string(event.get("id")), kind, at, summary, url);
+                var notice = new Notice(JsonReader.string(event.get("id")), kind, at, summary, url);
                 notices.putIfAbsent(notice.key(), notice);
             } catch (RuntimeException ignored) { /* One unrelated or malformed row cannot invent an alert. */ }
         }
@@ -183,19 +182,4 @@ public final class ResetFeed implements AutoCloseable {
         } catch (RuntimeException ignored) { return Duration.ofMinutes(5); }
     }
     @Override public void close() { var operation = pending; if (operation != null) operation.cancel(true); http.shutdownNow(); }
-
-    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
-        private final HttpResponse.BodySubscriber<byte[]> delegate = HttpResponse.BodySubscribers.ofByteArray();
-        private Flow.Subscription subscription;
-        private long size;
-        public CompletionStage<byte[]> getBody() { return delegate.getBody(); }
-        public void onSubscribe(Flow.Subscription value) { subscription = value; delegate.onSubscribe(value); }
-        public void onNext(List<ByteBuffer> buffers) {
-            size += buffers.stream().mapToLong(ByteBuffer::remaining).sum();
-            if (size > MAX_BODY) { subscription.cancel(); delegate.onError(new IOException("消息响应过大。")); }
-            else delegate.onNext(buffers);
-        }
-        public void onError(Throwable error) { delegate.onError(error); }
-        public void onComplete() { delegate.onComplete(); }
-    }
 }
