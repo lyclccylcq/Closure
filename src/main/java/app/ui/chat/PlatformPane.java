@@ -4,6 +4,7 @@ import app.platform.Evolve;
 import app.platform.Logos;
 import app.platform.PlatformClient;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -28,9 +29,7 @@ final class PlatformPane extends BorderPane {
     private final Label status = label("", "platform-note");
     private final VBox body = new VBox(12);
     private final HBox account = new HBox(8);
-    private final HBox header;
     private final VBox form;
-    private final Button submit;
     private Evolve evolve;
     private Logos logos;
     private boolean busy, closed;
@@ -45,7 +44,7 @@ final class PlatformPane extends BorderPane {
         Button exit = button("back", "返回会话", back);
         Label title = label(name, "platform-name");
         title.setGraphic(WorkbenchTheme.glyph(training ? "evolve" : "logos"));
-        header = line(exit, title, spacer());
+        HBox header = line(exit, title, spacer());
         header.getStyleClass().add("workbench-toolbar");
         if (!training) header.getChildren().add(button("website", "打开 Logos 网站 ↗", this::browse));
         header.getChildren().add(account);
@@ -63,17 +62,17 @@ final class PlatformPane extends BorderPane {
         username.setPromptText("Logos 成员账号");
         secret.setId("platform-secret");
         secret.setPromptText(training ? "Evolve 访问口令" : "Logos 密码");
-        submit = button("connect", training ? "连接 Evolve" : "登录 Logos", this::connect);
+        Button submit = button("connect", training ? "连接 Evolve" : "登录 Logos", this::connect);
         submit.getStyleClass().add("platform-primary");
         submit.setMaxWidth(Double.MAX_VALUE);
         secret.setOnAction(event -> submit.fire());
         Label intro = label(training ? "查看本周安排，取消或恢复单日训练。"
                 : "使用独立的 Logos 账号查看学习计划、管理章节进度。", "platform-note");
         intro.setWrapText(true);
-        Label hint = label(training ? "填写与 Evolve App 相同的服务器地址和访问口令。请在「设置」中查看口令。"
+        Label hint = label(training ? "在 Evolve App 的「设置 → 账号与服务器」中查看地址和访问口令。"
                 : "浏览器与这里分别登录。请确认服务器地址后再输入密码。", "platform-note");
         hint.setWrapText(true);
-        form = new VBox(12, label(training ? "训练计划" : "学习进度", "platform-title"), intro,
+        form = new VBox(10, label(training ? "训练计划" : "学习进度", "platform-title"), intro,
                 field("服务器地址", server));
         if (!training) form.getChildren().add(field("账号", username));
         form.getChildren().addAll(field(training ? "访问口令" : "密码", secret), submit, hint,
@@ -134,15 +133,15 @@ final class PlatformPane extends BorderPane {
         }
         secret.clear();
         if (training) {
+            record Connection(Evolve session, Evolve.Week week) {}
             run("正在读取本周训练…", () -> {
                 var session = new Evolve(address, password);
-                var week = session.week();
-                return (Runnable) () -> {
-                    evolve = session;
-                    showAccount();
-                    training(week);
-                };
-            }, Runnable::run);
+                return new Connection(session, session.week());
+            }, connection -> {
+                evolve = connection.session();
+                showAccount();
+                training(connection.week());
+            });
         } else {
             run("正在登录 Logos…", () -> Logos.login(address, user, password), session -> {
                 logos = session;
@@ -162,9 +161,13 @@ final class PlatformPane extends BorderPane {
         signIn("");
         username.clear();
         if (session != null) run("正在退出…", () -> {
-            session.logout();
-            return true;
-        }, ignored -> status.setText("已退出 Logos。"));
+            try {
+                session.logout();
+                return "已退出 Logos。";
+            } catch (RuntimeException unavailable) {
+                return "本机已退出，暂时无法确认服务器是否撤销了会话。";
+            }
+        }, status::setText);
     }
 
     private void refresh() {
@@ -229,6 +232,8 @@ final class PlatformPane extends BorderPane {
     private void confirm(String prompt, Runnable change) {
         Label target = label(prompt, "platform-copy");
         target.setWrapText(true);
+        target.setMaxHeight(100);
+        target.setTooltip(new Tooltip(prompt));
         target.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(target, Priority.ALWAYS);
         Button yes = button("confirm", "确认同步", () -> {
@@ -254,8 +259,9 @@ final class PlatformPane extends BorderPane {
         var list = rows(days, day -> {
             String state = day.active() ? "进行中" : day.done() ? "已完成" : day.cancelled() ? "已取消"
                     : day.type().equals("rest") ? "休息" : day.past() ? "未训练" : "待训练";
-            var stamp = label(DAY.format(day.date()), day.today() ? "platform-accent" : "platform-note");
-            stamp.setMinWidth(96);
+            String when = day.today() ? "今天  " + DAY.format(day.date()) : DAY.format(day.date());
+            var stamp = label(when, day.today() ? "platform-accent" : "platform-note");
+            stamp.setMinWidth(115);
             var type = switch (day.type()) { case "rest" -> "休息"; case "cardio" -> "有氧"; default -> "力量"; };
             var detail = type + (day.focus().isBlank() ? "" : "  ·  " + day.focus());
             HBox row = line(stamp, description(day.name(), detail), label(state, "platform-note"));
@@ -269,6 +275,9 @@ final class PlatformPane extends BorderPane {
             }
             return row;
         });
+        // Fit the week at the supported minimum window size. Keep scrolling for smaller hosts.
+        list.fixedCellSizeProperty().bind(Bindings.max(51, Bindings.min(68,
+                list.heightProperty().subtract(2).divide(7))));
         list.setPlaceholder(label("还没有训练计划，请先在 Evolve 制定周计划。", "platform-note"));
         status.setText("按 Evolve 的日期显示。调整单日安排会同步到 Evolve，周计划模板保持不变。");
         body.getChildren().setAll(heading, status, list);
@@ -282,7 +291,7 @@ final class PlatformPane extends BorderPane {
         var heading = line(label(inPlan ? "学习计划" : "全部章节", "platform-title"), spacer(),
                 label("已读 " + read + " / " + source.size() + " 节", "platform-accent"));
         status.setText(session.username() + "    ·    " + (!study.planned() ? "尚未制定学习计划"
-                : "今日已读 " + study.todayDone() + " 节，目标 " + study.goal() + " 节    ·    截止 " + study.end()
+                : "计划内今日已读 " + study.todayDone() + " 节，目标 " + study.goal() + " 节    ·    截止 " + study.end()
                 + (study.missing() == 0 ? "" : "    ·    " + study.missing() + " 节暂不可用")));
         TextField search = new TextField(query);
         search.setPromptText("按章节名称搜索");
@@ -329,6 +338,9 @@ final class PlatformPane extends BorderPane {
                 HBox row = render.apply(item);
                 row.getStyleClass().add("platform-row");
                 row.prefWidthProperty().bind(owner.widthProperty().subtract(30));
+                row.setMinHeight(0);
+                row.maxHeightProperty().bind(owner.fixedCellSizeProperty().subtract(4));
+                row.prefHeightProperty().bind(row.maxHeightProperty());
                 setGraphic(row);
             }
         });

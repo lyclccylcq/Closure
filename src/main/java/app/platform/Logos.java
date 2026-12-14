@@ -77,7 +77,7 @@ public final class Logos {
             else if (lesson.read()) before++;
         }
         // Same cumulative target and catch-up pacing as the Logos study calendar.
-        int elapsed = (int) Math.clamp(ChronoUnit.DAYS.between(start, today) + 1, 1, days);
+        int elapsed = Math.clamp(ChronoUnit.DAYS.between(start, today) + 1, 1, days);
         int due = Math.ceilDiv(planned.size() * elapsed, days);
         int pace = Math.ceilDiv(planned.size() - before, days - elapsed + 1);
         int goal = Math.max(0, Math.min(due - before, pace));

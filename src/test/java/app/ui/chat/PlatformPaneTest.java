@@ -1,11 +1,13 @@
 package app.ui.chat;
 
-import app.service.ChatService;
+import app.character.CharacterActivityListener;
+import app.memory.Conversations;
 import com.sun.net.httpserver.HttpServer;
 import javafx.embed.swing.JFXPanel;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.control.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import javax.imageio.ImageIO;
@@ -25,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named = "closure.nativePlatformTest", matches = "true")
 class PlatformPaneTest {
+    @TempDir Path temporary;
     private WorkbenchWindow window;
     private String origin;
 
@@ -32,6 +35,7 @@ class PlatformPaneTest {
         var calls = new AtomicInteger();
         var writes = new AtomicInteger();
         var wrongAccount = new AtomicBoolean();
+        var offline = new AtomicBoolean();
         var expired = new AtomicBoolean();
         var read = new AtomicBoolean();
         var cancelled = new AtomicBoolean();
@@ -70,23 +74,28 @@ class PlatformPaneTest {
                 };
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(expired.get() && path.equals("/api/study") ? 401 : 200, bytes.length);
+                int code = expired.get() && path.equals("/api/study") ? 401 : 200;
+                exchange.sendResponseHeaders(offline.get() ? 503 : code, bytes.length);
                 exchange.getResponseBody().write(bytes);
             }
         });
         server.start();
+        var registry = new Conversations(temporary.resolve("data"), () -> null);
         try {
             window = swing(() -> {
-                var frame = new WorkbenchWindow(() -> new ChatService((app.ai.AiModelClient) null));
+                var frame = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);
                 frame.setSize(900, 560);
                 frame.setVisible(true);
                 return frame;
             });
             window.whenReady().get(12, TimeUnit.SECONDS);
+            await(() -> view().lookup("#workbench-editor") != null);
             TextArea editor = fx(() -> {
                 var input = (TextArea) view().lookup("#workbench-editor");
                 input.setText("保留这条草稿");
                 ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
+                assertNotNull(view().lookup("#workbench-memory"));
+                assertTrue(view().lookup("#workbench-sessions").getBoundsInParent().getHeight() >= 40);
                 assertTrue(button("workbench-logos").getWidth() > 70);
                 assertTrue(button("workbench-evolve").getWidth() > 70);
                 button("workbench-evolve").fire();
@@ -154,6 +163,20 @@ class PlatformPaneTest {
             fx(() -> {
                 assertFalse(wrongAccount.get());
                 assertFalse(cancelled.get());
+                offline.set(true);
+                button("platform-refresh").fire();
+                return null;
+            });
+            await(() -> ((Label) view().lookup("#platform-status")).getText().contains("503"));
+            fx(() -> {
+                assertNull(view().lookup("#platform-list"));
+                assertNull(view().lookup("#platform-confirm"));
+                offline.set(false);
+                button("platform-refresh").fire();
+                return null;
+            });
+            await(() -> view().lookup("#" + today) != null);
+            fx(() -> {
                 button("platform-disconnect").fire();
                 assertTrue(field("secret").getText().isEmpty());
                 button("platform-back").fire();
@@ -165,6 +188,7 @@ class PlatformPaneTest {
         } finally {
             allowFirstRead.countDown();
             if (window != null) swing(() -> { window.dispose(); return null; });
+            registry.close();
             server.stop(0);
         }
     }
