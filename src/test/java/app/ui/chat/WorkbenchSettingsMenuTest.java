@@ -63,6 +63,8 @@ class WorkbenchSettingsMenuTest {
                     return null;
                 });
                 await(() -> reminders.get() == 1);
+                // Opening a native popup before the embedded window owns focus can move or dismiss it.
+                await(() -> settings(workbench).getScene().getWindow().isFocused());
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(() -> popup() != null);
                 ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);

@@ -13,7 +13,7 @@ final class TiboDigest {
     private TiboDigest() { }
 
     static List<Notice> recent(List<Notice> previous, List<Notice> fetched, Instant now) {
-        // Posts can rotate out of the short feed between polls. Only the current forecast can supply a preview.
+        // Keep rotated posts, never replay a withdrawn preview.
         var byPost = new LinkedHashMap<String, Notice>();
         for (var old : previous) if (old.kind().post()) byPost.put(old.postId(), old);
         for (var item : fetched) {
@@ -29,7 +29,6 @@ final class TiboDigest {
         var result = new ArrayList<Notice>();
         int usage = 0;
         for (var item : sorted) {
-            // Leave room for resets even on days with many replies about plan limits.
             if (item.kind() == Kind.USAGE && ++usage > 2) continue;
             if (counts.merge(item.kind().topic(), 1, Integer::sum) <= PER_TOPIC) result.add(item);
         }

@@ -431,21 +431,15 @@ VIEW = "src/main/java/app/ui/chat/WorkbenchView.java"
 
 
 def monitor_entry_change(path, before, after):
-    """Allow only the monitor label and settings hint outside the existing notification bridge."""
-    if path == PET:
-        patterns = [r'new JMenuItem\("[^"\\\n]+…"\); resetItem.setName\("pet-reset-watch"\)']
-    elif path == VIEW:
-        patterns = [r'shortcut\("workbench-reset-watch", "[^"\\\n]+", "reset-watch",',
-                    r'settings.setTooltip\(new Tooltip\(conversations == null \? "API 管理与余额同步" : "账户、会话与[^"\\\n]+"\)\)']
-    else:
+    """Compare only the Tibo menu text and the existing notification bridge."""
+    if path == VIEW:
+        return (before.replace('shortcut("workbench-reset-watch", "额度重置提醒",',
+                               'shortcut("workbench-reset-watch", "Tibo 动态",')
+                      .replace('"账户、会话与额度提醒"', '"账户、会话与 Tibo 动态"') == after and before != after)
+    if path != PET:
         return False
-    renamed = before
-    for pattern in patterns:
-        old, new = re.findall(pattern, before), re.findall(pattern, after)
-        if len(old) != 1 or len(new) != 1:
-            return False
-        renamed = renamed.replace(old[0], new[0], 1)
-    return renamed != before and (renamed == after or (path == PET and reset_bridge_only_edit(renamed, after)))
+    renamed = before.replace('resetItem = new JMenuItem("额度重置提醒…")', 'resetItem = new JMenuItem("Tibo 动态…")')
+    return renamed != before and (renamed == after or reset_bridge_only_edit(renamed, after))
 
 
 # The startup fixture already checks the menu label. These other windows use

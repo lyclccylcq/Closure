@@ -114,21 +114,23 @@ final class TiboPosts {
                 : result.substring(0, result.offsetByCodePoints(0, 149)).stripTrailing() + "…";
     }
 
-    private static final Map<Pattern, String> FEATURES = new LinkedHashMap<>();
-    static {
-        FEATURES.put(words("context window|上下文"), "上下文窗口");
-        FEATURES.put(words("tool call|工具调用"), "工具调用");
-        FEATURES.put(words("audio|video|multimodal|音频|视频|多模态"), "多模态");
-        FEATURES.put(words("reasoning|推理"), "推理能力");
-        FEATURES.put(words("speed|latency|faster|performance|性能|速度|提速|延迟"), "性能");
-        FEATURES.put(words("memory|记忆"), "记忆功能");
-        FEATURES.put(words("持久模式|persistent mode"), "持久模式");
-        FEATURES.put(words("\\bcli\\b|命令行"), "命令行");
-        FEATURES.put(words("\\bapi\\b"), "API");
+    private record Feature(Pattern pattern, String name) {
+        Feature(String pattern, String name) { this(words(pattern), name); }
     }
+    private static final List<Feature> FEATURES = List.of(
+        new Feature("context window|上下文", "上下文窗口"),
+        new Feature("tool call|工具调用", "工具调用"),
+        new Feature("audio|video|multimodal|音频|视频|多模态", "多模态"),
+        new Feature("reasoning|推理", "推理能力"),
+        new Feature("speed|latency|faster|performance|性能|速度|提速|延迟", "性能"),
+        new Feature("memory|记忆", "记忆功能"),
+        new Feature("持久模式|persistent mode", "持久模式"),
+        new Feature("\\bcli\\b|命令行", "命令行"),
+        new Feature("\\bapi\\b", "API"));
+
     static String technicalTopic(String summary) {
-        for (var feature : FEATURES.entrySet())
-            if (feature.getKey().matcher(summary).find()) return feature.getValue();
+        for (var feature : FEATURES)
+            if (feature.pattern.matcher(summary).find()) return feature.name;
         return "";
     }
 

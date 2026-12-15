@@ -37,12 +37,9 @@ public final class ResetMessages {
         if (items.stream().anyMatch(n -> n.kind() == Kind.USAGE)) subjects.add("用量调整");
         var reset = items.stream().filter(n -> !n.kind().post()).findFirst();
         StringBuilder text = new StringBuilder(lead(state));
-        if (subjects.isEmpty()) {
-            text.append("Tibo 有").append(items.size()).append("条额度动态。");
-        } else {
-            text.append("Tibo 有").append(items.size()).append("条动态，涉及")
-                    .append(String.join("、", subjects)).append("。");
-        }
+        text.append("Tibo 有").append(items.size()).append("条");
+        if (subjects.isEmpty()) text.append("额度动态。");
+        else text.append("动态，涉及").append(String.join("、", subjects)).append("。");
         reset.ifPresent(n -> text.append(fact(n, clock, state != State.FAILED)));
         return text.toString();
     }

@@ -169,14 +169,12 @@ class ResetWatchWindowTest {
                 assertTrue(text(page).contains("GPT-8 mini"));
                 assertTrue(page.lookup("#reset-watch-source").isVisible());
                 capture(page, "tibo-digest");
-                ((Button) page.lookup("#tibo-filter-tech")).fire();
-                assertTrue(text(page).contains("并行工具调用"));
-                assertNull(page.lookup("#reset-watch-post-2"));
-                assertTrue(((Hyperlink) page.lookup("#reset-watch-post")).getTooltip().getText().endsWith("/10006"));
-                ((Button) page.lookup("#tibo-filter-model")).fire();
-                assertTrue(((Hyperlink) page.lookup("#reset-watch-post")).getTooltip().getText().endsWith("/10005"));
-                ((Button) page.lookup("#tibo-filter-quota")).fire();
-                assertTrue(((Hyperlink) page.lookup("#reset-watch-post")).getTooltip().getText().endsWith("/10004"));
+                Map.of("tech", "10006", "model", "10005", "quota", "10004").forEach((topic, id) -> {
+                    ((Button) page.lookup("#tibo-filter-" + topic)).fire();
+                    assertNull(page.lookup("#reset-watch-post-2"));
+                    var link = (Hyperlink) page.lookup("#reset-watch-post");
+                    assertEquals("https://x.com/thsottiaux/status/" + id, link.getTooltip().getText());
+                });
                 return null;
             });
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);

@@ -276,7 +276,7 @@ public final class ResetWatch implements AutoCloseable {
         Path temporary = Files.createTempFile(parent, ".reset-watch-", ".tmp");
         try {
             if (parent.getFileSystem().supportedFileAttributeViews().contains("posix")) Files.setPosixFilePermissions(temporary, PosixFilePermissions.fromString("rw-------"));
-            try (var writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) { values.store(writer, "Closure public Tibo digest; no credentials"); }
+            try (var writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) { values.store(writer, "Closure public reset reminders; no credentials"); }
             Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temporary); }
     }

@@ -202,5 +202,5 @@ public final class ResetFeed implements AutoCloseable {
             return Duration.ofSeconds(Math.max(60, Math.min(86400, seconds)));
         } catch (RuntimeException ignored) { return Duration.ofMinutes(5); }
     }
-    @Override public void close() { var operation = pending; if (operation != null) operation.cancel(true); if (http != null) http.shutdownNow(); }
+    @Override public void close() { var operation = pending; if (operation != null) operation.cancel(true); http.shutdownNow(); }
 }

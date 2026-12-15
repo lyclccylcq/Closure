@@ -49,20 +49,6 @@ final class WorkbenchSettingsMenu {
             hide();
         } else if (anchor.getScene() != null && anchor.getScene().getWindow().isShowing()) {
             menu.show(anchor, Side.TOP, 0, -8);
-            // The first CSS pass can change the three-row popup height after JavaFX positions it.
-            var root = menu.getScene().getRoot();
-            root.applyCss();
-            root.layout();
-            var panel = menu.getSkin().getNode();
-            var bounds = panel.localToScreen(panel.getLayoutBounds());
-            var button = anchor.localToScreen(anchor.getBoundsInLocal());
-            if (bounds != null && button != null && bounds.getMaxY() > button.getMinY() - 8) {
-                var screens = javafx.stage.Screen.getScreensForRectangle(button.getMinX(), button.getMinY(),
-                        button.getWidth(), button.getHeight());
-                double top = button.getMinY() - 8 - bounds.getHeight();
-                if (!screens.isEmpty() && top >= screens.getFirst().getVisualBounds().getMinY())
-                    menu.setY(menu.getY() + top - bounds.getMinY());
-            }
         }
     }
 
