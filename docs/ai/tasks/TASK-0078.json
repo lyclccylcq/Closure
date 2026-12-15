@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0078",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Summarize important Tibo updates in Closure",
+  "objective": "Replace the single Codex reset view with a Chinese digest of recent @thsottiaux model releases, technical changes and quota activities. Retain actionable reset notices and existing controls.",
+  "architecture": [
+    "Codex direct implementation on isolated origin/main under the user's request and existing CI and merge delegation. Keep the current keyless feed and forecast transport. Process public text locally as data.",
+    "Check the existing events and tweets arrays. Require a matching Tibo post, time and clear change signals. Prefer short localized excerpts. Reserve confirmed, pending and banked resets for the existing structured rules.",
+    "Keep a bounded, deduplicated seven-day digest and any still-active scheduled preview. Coalesce fresh items in a single short speech and bubble with a priority for timed resets. Keep the existing startup, 12-hour schedule, request fence and manual check behavior.",
+    "Update the three entry labels and shared JavaFX window. Limit label-only checks to the affected menus with a conservative fallback for other edits. Run the scoped build and offline native checks on the reviewed and merged trees."
+  ],
+  "non_goals": [
+    "No other accounts, paid model or X calls, login, personal quota queries, claims of account credit, external posts, new background jobs, changes to the installed app or unrelated work."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/resetwatch/*.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
+    "src/test/java/app/resetwatch/*Test.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Recognize concrete model, engineering and usage changes from recent Tibo posts. Filter chatter, speculation, unsafe links and malformed rows. Preserve reset and forecast semantics independently.",
+      "verification": "Inspect a public feed sample, run synthetic parser and forecast tests, verify URL, author, time and local summary boundaries."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Show several recent items by topic, time and original link with the source credit. Keep settings available from desktop and both Lambda entries with clear empty and cache states.",
+      "verification": "Check a synthetic native desktop and Lambda run, view a captured multi-topic digest and verify guide and entry labels."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Keep bounded durable highlights and previous preferences, silence repeated or old automatic news, and give a single concise manual or automatic digest without reading arbitrary post text.",
+      "verification": "Exercise virtual time, combined news, restart, active forecasts, manual cache, outage, pause and receipt tests. Inspect speech fixtures."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Run the affected checks, build and exercise the changed application surfaces offline. Require precise scope for narrow navigation changes.",
+      "verification": "Check exact base and head plans, conservative fallback tests, workflow evidence, build and scoped native windows."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "The independent feed may omit posts or translations. Rules can miss indirect announcements. Window contents depend on source coverage and local polling while Closure is running."
+  ],
+  "rollback": "Revert this PR as one unit. Retain the existing preferences and reset receipts. The digest is a bounded local cache.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
