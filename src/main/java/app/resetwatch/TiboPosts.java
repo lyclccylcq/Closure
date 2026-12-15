@@ -34,6 +34,7 @@ final class TiboPosts {
     private static final Pattern UNCERTAIN = words("[?？]|\\b(?:rumou?rs?|maybe|perhaps|might|could|would|hopefully|wish|if|when|not|never|"
             + "isn't|aren't|won't|didn't|haven't|hasn't|don't|please|waiting for|looking forward to)\\b|可能|希望|听说|传闻|如果|(?:尚|并|还)?未(?:发布|上线|支持)|不会|没有发布");
     private static final Pattern RESET = words("\\bresets?\\b|重置");
+    private static final Pattern PRODUCT_CHANGE = words("new (?:feature|mode|tool|api)\\b|新增功能|新功能|新模式");
     private static final Pattern SENTENCE = Pattern.compile("(?<=[.!?。！？])\\s+|(?<=[。！？])|\\n+");
     private static final Pattern LINKS = words("(?:https?://|www\\.)\\S+");
     private static final Pattern HANDLES = words("(?<!\\w)@[a-z0-9_]+\\s*");
@@ -77,7 +78,7 @@ final class TiboPosts {
             if (UNCERTAIN.matcher(sentence).find()) continue;
             boolean model = MODEL.matcher(sentence).find() || MODEL_TOPIC.matcher(sentence).find();
             boolean launch = LAUNCH.matcher(sentence).find();
-            if (model && launch) return Kind.MODEL;
+            if (model && launch && !PRODUCT_CHANGE.matcher(sentence).find()) return Kind.MODEL;
             if (RESET.matcher(sentence).find()) continue;
             if (LIMITS.matcher(sentence).find() && ADJUSTED.matcher(sentence).find()
                     && (model || SCOPE.matcher(sentence).find() || CHANGE.matcher(sentence).find())) {
@@ -94,15 +95,41 @@ final class TiboPosts {
         for (String part : SENTENCE.split(text)) {
             String sentence = part.strip();
             if (sentence.isEmpty() || RESET.matcher(sentence).find() || sentence.endsWith("?") || sentence.endsWith("？")) continue;
-            if (kind == Kind.USAGE && (LIMITS.matcher(sentence).find() || ADJUSTED.matcher(sentence).find())
-                    || kind != Kind.USAGE && (TECH.matcher(sentence).find() || MODEL.matcher(sentence).find()
-                    || MODEL_TOPIC.matcher(sentence).find() || LAUNCH.matcher(sentence).find())) facts.add(sentence);
+            boolean relevant = switch (kind) {
+                case USAGE -> LIMITS.matcher(sentence).find() || ADJUSTED.matcher(sentence).find();
+                case TECH -> TECH.matcher(sentence).find() || CHANGE.matcher(sentence).find();
+                case MODEL -> MODEL.matcher(sentence).find() || MODEL_TOPIC.matcher(sentence).find()
+                        || LAUNCH.matcher(sentence).find() || TECH.matcher(sentence).find();
+                default -> false;
+            };
+            if (relevant) facts.add(sentence);
             if (facts.size() == 2) break;
         }
         String result = String.join(" ", facts);
         if (result.isEmpty() && !RESET.matcher(text).find()) result = text.replace('\n', ' ');
+        String name = modelName(text);
+        if (kind == Kind.TECH && !name.isEmpty() && !result.isEmpty() && !result.contains(name))
+            result = name + " · " + result;
         return result.codePointCount(0, result.length()) <= 150 ? result
                 : result.substring(0, result.offsetByCodePoints(0, 149)).stripTrailing() + "…";
+    }
+
+    private static final Map<Pattern, String> FEATURES = new LinkedHashMap<>();
+    static {
+        FEATURES.put(words("context window|上下文"), "上下文窗口");
+        FEATURES.put(words("tool call|工具调用"), "工具调用");
+        FEATURES.put(words("audio|video|multimodal|音频|视频|多模态"), "多模态");
+        FEATURES.put(words("reasoning|推理"), "推理能力");
+        FEATURES.put(words("speed|latency|faster|performance|性能|速度|提速|延迟"), "性能");
+        FEATURES.put(words("memory|记忆"), "记忆功能");
+        FEATURES.put(words("持久模式|persistent mode"), "持久模式");
+        FEATURES.put(words("\\bcli\\b|命令行"), "命令行");
+        FEATURES.put(words("\\bapi\\b"), "API");
+    }
+    static String technicalTopic(String summary) {
+        for (var feature : FEATURES.entrySet())
+            if (feature.getKey().matcher(summary).find()) return feature.getValue();
+        return "";
     }
 
     /** Only allowlisted model name fragments can pass from a post to voice. */

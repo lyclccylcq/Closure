@@ -164,7 +164,7 @@ final class WorkbenchView extends BorderPane {
         Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
         settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
-        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话与额度提醒"));
+        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话与 Tibo 动态"));
         settings.setOnAction(event -> {
             if(conversations==null){openSettings.run();return;}
             settingsMenu.toggle(settings);

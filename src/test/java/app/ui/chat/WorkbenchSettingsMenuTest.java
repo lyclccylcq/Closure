@@ -58,6 +58,7 @@ class WorkbenchSettingsMenuTest {
                     assertTrue(root(workbench).lookup("#workbench-more").isMouseTransparent());
                     Button shortcut = (Button) root(workbench).lookup("#workbench-reset-watch");
                     assertEquals("Tibo 动态", shortcut.getText());
+                    assertTrue(settings(workbench).getTooltip().getText().contains("Tibo 动态"));
                     shortcut.fire();
                     return null;
                 });

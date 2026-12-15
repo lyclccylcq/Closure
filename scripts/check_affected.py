@@ -431,17 +431,21 @@ VIEW = "src/main/java/app/ui/chat/WorkbenchView.java"
 
 
 def monitor_entry_change(path, before, after):
-    """Only the two monitor entry literals may differ outside the existing notification bridge."""
+    """Allow only the monitor label and settings hint outside the existing notification bridge."""
     if path == PET:
-        entry = 'new JMenuItem("额度重置提醒…"); resetItem.setName("pet-reset-watch")'
+        patterns = [r'new JMenuItem\("[^"\\\n]+…"\); resetItem.setName\("pet-reset-watch"\)']
     elif path == VIEW:
-        entry = 'shortcut("workbench-reset-watch", "额度重置提醒", "reset-watch",'
+        patterns = [r'shortcut\("workbench-reset-watch", "[^"\\\n]+", "reset-watch",',
+                    r'settings.setTooltip\(new Tooltip\(conversations == null \? "API 管理与余额同步" : "账户、会话与[^"\\\n]+"\)\)']
     else:
         return False
-    if before.count(entry) != 1:
-        return False
-    renamed = before.replace(entry, entry.replace("额度重置提醒", "Tibo 动态"))
-    return renamed == after or (path == PET and reset_bridge_only_edit(renamed, after))
+    renamed = before
+    for pattern in patterns:
+        old, new = re.findall(pattern, before), re.findall(pattern, after)
+        if len(old) != 1 or len(new) != 1:
+            return False
+        renamed = renamed.replace(old[0], new[0], 1)
+    return renamed != before and (renamed == after or (path == PET and reset_bridge_only_edit(renamed, after)))
 
 
 # The startup fixture already checks the menu label. These other windows use

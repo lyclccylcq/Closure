@@ -40,6 +40,16 @@ class TiboDigestTest {
         assertTrue(parse(feed(row("10005", "reset", "\"announcement_state\":\"announced\"")), NOW).warning().contains("额度"));
     }
 
+    @Test void technicalSummariesKeepTheConcreteChangeAndUseOnlyKnownTopicsInSpeech() {
+        var row = post("30001", "We shipped a new feature for GPT-8. Native video support is live.")
+                .replace("\"text\":", "\"localized_text\":\"GPT-8 太棒了。它现已支持视频理解。\",\"text\":");
+        var change = parse(body(feed(), row), NOW).notices().getFirst();
+        assertEquals(Kind.TECH, change.kind());
+        assertEquals("GPT-8 · 它现已支持视频理解。", change.summary());
+        String text = ResetMessages.automatic(change, Clock.fixed(NOW, ZoneOffset.UTC));
+        assertTrue(text.contains("多模态")); assertFalse(text.contains("太棒了"));
+    }
+
     @Test void ordinaryConversationRumorsAndFreeFormResetClaimsAreNotAnnouncements() {
         for (String text : List.of("I love this new model", "Is GPT-8 available now?", "We haven't launched GPT-8.",
                 "Maybe Codex will ship tomorrow", "如果下周发布 GPT-9 就好了", "RT @someone: Launching GPT-8",
@@ -102,6 +112,15 @@ class TiboDigestTest {
             assertTrue(offline.text().contains("没查成功")); assertTrue(offline.text().contains("GPT-8 mini"));
             assertFalse(offline.text().contains("预计最晚"));
         }
+    }
+
+    @Test void aBurstOfUsageRepliesCannotBuryTheResetAnnouncement() {
+        List<Notice> posts = new ArrayList<>();
+        for (int i = 0; i < 7; i++) posts.add(notice("4100" + i, Kind.USAGE, NOW.minusSeconds(i)));
+        var reset = notice("50000", Kind.RESET, NOW.minusSeconds(10));
+        posts.add(reset);
+        var items = TiboDigest.recent(List.of(), posts, NOW);
+        assertEquals(List.of(posts.get(0), posts.get(1), reset), items);
     }
 
     @Test void boundedWindowKeepsEachTopicAndExpiresRotatedPostsWithoutAnnouncingOldNews() throws Exception {

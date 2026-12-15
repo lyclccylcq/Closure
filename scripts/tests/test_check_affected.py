@@ -91,7 +91,7 @@ class DisplayScopeTests(unittest.TestCase):
         pet = (checks.ROOT / checks.PET).read_text()
         view = (checks.ROOT / checks.VIEW).read_text()
         before = pet.replace("Tibo 动态", "额度重置提醒").replace("resetWatch.onDigest(", "resetWatch.onNotice(")
-        original = view.replace("Tibo 动态", "额度重置提醒")
+        original = view.replace("与 Tibo 动态", "与额度提醒").replace("Tibo 动态", "额度重置提醒")
         scope = self.scope({checks.PET: (before, pet), checks.VIEW: (original, view)})
         self.assertEqual(scope["native"], ["ResetWatchWindowTest", "WorkbenchSettingsMenuTest"])
         self.assertFalse(scope["startup"])

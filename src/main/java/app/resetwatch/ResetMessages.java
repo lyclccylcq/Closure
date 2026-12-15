@@ -29,11 +29,17 @@ public final class ResetMessages {
         var subjects = new ArrayList<String>();
         items.stream().filter(n -> n.kind() == Kind.MODEL).findFirst()
                 .ifPresent(n -> subjects.add(("新模型 " + TiboPosts.modelName(n.summary())).strip()));
-        if (items.stream().anyMatch(n -> n.kind() == Kind.TECH)) subjects.add("技术更新");
+        items.stream().filter(n -> n.kind() == Kind.TECH).findFirst()
+                .ifPresent(n -> {
+                    String topic = TiboPosts.technicalTopic(n.summary());
+                    subjects.add(topic.isEmpty() ? "技术更新" : topic + "方面的技术更新");
+                });
         if (items.stream().anyMatch(n -> n.kind() == Kind.USAGE)) subjects.add("用量调整");
         var reset = items.stream().filter(n -> !n.kind().post()).findFirst();
         StringBuilder text = new StringBuilder(lead(state));
-        if (!subjects.isEmpty()) {
+        if (subjects.isEmpty()) {
+            text.append("Tibo 有").append(items.size()).append("条额度动态。");
+        } else {
             text.append("Tibo 有").append(items.size()).append("条动态，涉及")
                     .append(String.join("、", subjects)).append("。");
         }
@@ -57,7 +63,10 @@ public final class ResetMessages {
                 String name = TiboPosts.modelName(notice.summary());
                 yield name.isBlank() ? "Tibo 有新模型消息。" : "Tibo 介绍了新模型 " + name + "。";
             }
-            case TECH -> "Tibo 有一条技术更新，详情在动态里。";
+            case TECH -> {
+                String topic = TiboPosts.technicalTopic(notice.summary());
+                yield topic.isEmpty() ? "Tibo 有一条技术更新，详情在动态里。" : "Tibo 介绍了" + topic + "方面的更新。";
+            }
             case USAGE -> "Tibo 说明了用量调整，具体范围请看原帖。";
             case RESET -> "Tibo 已在" + day(notice.at(), clock) + "公告额度重置。";
             case BANKED_ANNOUNCED -> "Tibo 已公告新的额度补给。";
