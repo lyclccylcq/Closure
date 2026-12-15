@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0079",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Dismiss weather and Tibo captions when speech ends",
+  "objective": "Keep the selected Tibo startup conditions, verify reset-only upgrade behavior and synchronize desktop and Lambda captions with weather and Tibo playback.",
+  "architecture": [
+    "Codex direct implementation from isolated origin/main under the existing CI and merge authorization. Preserve the user-selected 24 hour unread and active preview rules, pause, three second greeting gap and polling cadence.",
+    "Use the existing playback future and keep caption ownership on the Swing event thread for both desktop and dock. Retain a finite reading time for text-only or failed speech.",
+    "Use synthetic speech, clock and feed fixtures. Check the affected release then update the existing desktop launcher from the verified merge using the supported installer and its isolated offline window check. Retain the runtime selection and the previous version."
+  ],
+  "non_goals": [
+    "No replay of stale news, extra startup summary or new reminders. No changes to private settings, speech providers, actual receipts or other local work. No paid services or real speech requests in checks."
+  ],
+  "allowed_paths": [
+    "docs/user-guide.md",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/resetwatch/TiboDigestTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Weather and Tibo captions remain through playback and close within a short tail on completion, including manual reports in Lambda. Keep the queue and greeting gap intact.",
+      "verification": "Native desktop and dock fixtures control completion, assert visible and hidden states and measure the greeting gap."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Muted, skipped or failed speech leaves readable text with bounded lifetime. Late callbacks cannot hide newer messages. Respect disposal and retain ordinary bubble behavior.",
+      "verification": "Use controlled futures, failure and mute fixtures and a replacement bubble in the real windows. Inspect the shared display and cancellation paths."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "An upgrade keeps the existing monitoring setting and receipts. Launch announces unread items from the past 24 hours and still-active dated reset previews only. Older items remain available manually.",
+      "verification": "Use a reset-only v1 file, virtual time, recent and older Tibo posts, replay tests and a paused launch. Inspect the production policy for unintended changes."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Build the affected release, document the behavior and verify the relevant native surfaces offline. Keep the installed launcher compatible with the upgraded jar.",
+      "verification": "Check the precise base/head plan and build logs, then verify merged release and retained installation selection after CI."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "The public feed can omit news. Synthetic completion checks do not establish third-party voice availability. An already running app must be reopened to load the installed build."
+  ],
+  "rollback": "Use the desktop installer rollback to select the retained previous version. Revert this change as a unit to restore previous caption timing.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
