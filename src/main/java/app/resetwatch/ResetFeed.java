@@ -20,13 +20,29 @@ public final class ResetFeed implements AutoCloseable {
     private final Clock clock;
     private volatile CompletableFuture<?> pending;
 
+    public enum Topic {
+        MODEL("新模型"), TECH("技术更新"), QUOTA("额度活动");
+        public final String label;
+        Topic(String label) { this.label = label; }
+    }
     public enum Kind {
+        MODEL("新模型", "博士，Tibo 有新模型消息。"),
+        TECH("技术更新", "博士，Tibo 有新的技术更新。"),
+        USAGE("用量调整", "博士，Tibo 说明了用量调整。"),
         RESET("重置公告", "博士，Tibo 发了新的 Codex 额度重置公告。补给有消息了，记得去看看自己的额度。"),
         PREVIEW("重置预告", "博士，Tibo 预告了 Codex 额度重置，还没确认落地。我继续盯着，有消息再叫你。"),
         BANKED_ANNOUNCED("可储存重置次数 · 已公告", "博士，Tibo 公告了新的可储存重置次数。这份补给要手动使用，先别当成额度已经恢复啦。"),
         BANKED_ARRIVING("可储存重置次数 · 发放中", "博士，Tibo 说可储存的重置次数正在发放。我把消息记下了，到账还得看你自己的账户。"),
         BANKED_AVAILABLE("可储存重置次数 · 已上线", "博士，Tibo 说可储存的重置次数已经上线。去看看自己的账户有没有这份补给吧。");
         public final String label, speech;
+        public Topic topic() {
+            return switch (this) {
+                case MODEL -> Topic.MODEL;
+                case TECH -> Topic.TECH;
+                default -> Topic.QUOTA;
+            };
+        }
+        public boolean post() { return this == MODEL || this == TECH || this == USAGE; }
         Kind(String label, String speech) { this.label = label; this.speech = speech; }
     }
     public record Notice(String id, Kind kind, Instant at, String summary, URI url, Instant resetAt) {
@@ -35,13 +51,17 @@ public final class ResetFeed implements AutoCloseable {
             Objects.requireNonNull(kind); Objects.requireNonNull(at); Objects.requireNonNull(summary);
             if (id == null || !id.matches("[A-Za-z0-9._:-]{1,100}") || !validPost(url) || summary.length() > 500
                     || resetAt != null && (kind != Kind.PREVIEW || !resetAt.isAfter(at) || resetAt.isAfter(at.plus(Duration.ofDays(31)))))
-                throw new IllegalArgumentException("无效的额度消息。");
+                throw new IllegalArgumentException("无效的 Tibo 动态。");
         }
-        public String key() { return id + ":" + kind; }
+        public String postId() { return url.getRawPath().substring("/thsottiaux/status/".length()); }
+        public String key() { return kind.post() ? postId() + ":POST" : id + ":" + kind; }
         public boolean pendingAt(Instant now) { return kind == Kind.PREVIEW && resetAt != null && now.isBefore(resetAt); }
     }
     public record Snapshot(Instant fetchedAt, List<Notice> notices, String warning, Duration retryAfter) {
         public Snapshot(Instant fetchedAt, List<Notice> notices) { this(fetchedAt, notices, "", null); }
+        Snapshot withoutPreview(String extra, Duration retry) {
+            return new Snapshot(fetchedAt, notices.stream().filter(n -> n.kind() != Kind.PREVIEW).toList(), warning + extra, retry);
+        }
         public Snapshot { Objects.requireNonNull(fetchedAt); notices = List.copyOf(notices); Objects.requireNonNull(warning); }
     }
     @FunctionalInterface public interface Source { Snapshot fetch() throws IOException; }
@@ -76,8 +96,7 @@ public final class ResetFeed implements AutoCloseable {
         catch (IOException | RuntimeException error) {
             // Ordinary announcements remain usable; unavailable timing never licenses replay.
             Duration retry = error instanceof FeedException limited ? limited.retryAfter : null;
-            return new Snapshot(feed.fetchedAt(), feed.notices().stream().filter(n -> n.kind() != Kind.PREVIEW).toList(),
-                    "已检查重置公告；预告时间暂无法确认，本次不提醒预告。", retry);
+            return feed.withoutPreview("预告时间暂无法确认，本次不提醒预告。", retry);
         }
     }
 
@@ -118,16 +137,17 @@ public final class ResetFeed implements AutoCloseable {
                 resetAt = window.get("target_at") == null ? end : Instant.parse(JsonReader.string(window.get("target_at")));
                 if (begin.isAfter(end) || resetAt.isBefore(begin) || resetAt.isAfter(end) || !resetAt.isAfter(at)
                         || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw JsonReader.invalid();
-                if (!now.isBefore(resetAt)) return new Snapshot(feed.fetchedAt(), notices);
+                if (!now.isBefore(resetAt)) return feed.withoutPreview("", null);
             }
             String summary = Objects.toString(alert.get("localized_summary"), "");
             if (summary.isBlank()) summary = JsonReader.string(alert.get("summary"));
             summary = summary.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
             if (summary.isBlank() || summary.length() > 500) throw JsonReader.invalid();
+            notices.removeIf(n -> n.kind().post() && n.url().getRawPath().equals(url.getRawPath()));
             notices.add(new Notice(JsonReader.string(alert.get("id")), Kind.PREVIEW, at, summary, url, resetAt));
         }
         return new Snapshot(feed.fetchedAt().isBefore(updated) ? feed.fetchedAt() : updated,
-                notices.stream().sorted(Comparator.comparing(Notice::at)).toList());
+                notices.stream().sorted(Comparator.comparing(Notice::at)).toList(), feed.warning(), null);
     }
 
     static Snapshot parse(String body, Instant now) {
@@ -165,14 +185,15 @@ public final class ResetFeed implements AutoCloseable {
                 notices.putIfAbsent(notice.key(), notice);
             } catch (RuntimeException ignored) { /* One unrelated or malformed row cannot invent an alert. */ }
         }
-        return new Snapshot(fetched, notices.values().stream().sorted(Comparator.comparing(Notice::at)).toList());
+        String warning = TiboPosts.append(notices, json.get("tweets"), now);
+        return new Snapshot(fetched, notices.values().stream().sorted(Comparator.comparing(Notice::at)).toList(), warning, null);
     }
 
     public static boolean validPost(URI url) {
         return url != null && "https".equalsIgnoreCase(url.getScheme()) && url.getUserInfo() == null && url.getPort() == -1
                 && Set.of("x.com", "twitter.com", "www.x.com", "www.twitter.com").contains(Objects.toString(url.getHost(), "").toLowerCase(Locale.ROOT))
                 && url.getRawQuery() == null && url.getRawFragment() == null
-                && url.getPath().matches("/thsottiaux/status/[0-9]{5,24}");
+                && url.getRawPath().matches("/thsottiaux/status/[0-9]{5,24}");
     }
     private static Duration retryAfter(String value, Instant now) {
         try {
@@ -181,5 +202,5 @@ public final class ResetFeed implements AutoCloseable {
             return Duration.ofSeconds(Math.max(60, Math.min(86400, seconds)));
         } catch (RuntimeException ignored) { return Duration.ofMinutes(5); }
     }
-    @Override public void close() { var operation = pending; if (operation != null) operation.cancel(true); http.shutdownNow(); }
+    @Override public void close() { var operation = pending; if (operation != null) operation.cancel(true); if (http != null) http.shutdownNow(); }
 }

@@ -59,7 +59,7 @@ class ResetWatchManualReportTest {
     }
     @Test void noStoredHistoryIsReportedHonestlyForEmptyOrFailedChecks() throws Exception {
         try (var h = new Harness(temp.resolve("empty"), new Time())) {
-            h.start(); h.advance(61); var empty = report(h); assertNull(empty.notice()); assertTrue(empty.text().contains("还没查到重置日期"));
+            h.start(); h.advance(61); var empty = report(h); assertNull(empty.notice()); assertTrue(empty.text().contains("最近还没查到 Tibo 的重要动态"));
             assertTrue(h.announcements.isEmpty()); h.advance(61); h.failure.set(new IOException("offline"));
             var failed = report(h); assertNull(failed.notice()); assertTrue(failed.text().contains("没查成功")); assertEquals("博士，这次没查成功。", failed.text()); assertFalse(failed.text().contains("上次消息是"));
         }

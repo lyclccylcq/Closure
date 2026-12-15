@@ -174,7 +174,7 @@ final class WorkbenchView extends BorderPane {
         if (conversations != null) {
             navigation.getChildren().addAll(
                     shortcut("workbench-memory", "会话与记忆", "memory", this::openMemory),
-                    shortcut("workbench-reset-watch", "额度重置提醒", "reset-watch", () -> openResetWatch.run()));
+                    shortcut("workbench-reset-watch", "Tibo 动态", "reset-watch", () -> openResetWatch.run()));
             var more = WorkbenchTheme.more();
             more.setId("workbench-more");
             more.setMouseTransparent(true);

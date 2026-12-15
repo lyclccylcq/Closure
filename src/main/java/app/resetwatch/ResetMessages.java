@@ -2,6 +2,7 @@ package app.resetwatch;
 
 import java.time.Clock;
 import java.time.format.DateTimeFormatter;
+import java.util.*;
 import static app.resetwatch.ResetFeed.*;
 
 /** Short public-announcement facts shared by the bubble, settings result and voice. */
@@ -10,14 +11,38 @@ public final class ResetMessages {
     public enum State { NEW, UNCHANGED, CACHED, FAILED }
     public static String automatic(Notice notice, Clock clock) { return "博士，" + fact(notice, clock, true); }
     public static String manual(Notice notice, Clock clock, State state, boolean current) {
-        if (notice == null) return state == State.FAILED ? "博士，这次没查成功。" : "博士，还没查到重置日期。";
-        String lead = switch (state) {
+        if (notice == null) return state == State.FAILED ? "博士，这次没查成功。" : "博士，最近还没查到 Tibo 的重要动态。";
+        return lead(state) + fact(notice, clock, current && state != State.FAILED);
+    }
+    private static String lead(State state) {
+        return switch (state) {
             case NEW -> "博士，";
             case UNCHANGED -> "博士，暂无新消息。";
             case CACHED -> "博士，上次消息是：";
             case FAILED -> "博士，没查成功。上次消息是：";
         };
-        return lead + fact(notice, clock, current && state != State.FAILED);
+    }
+
+    /** One short utterance per poll. Never send excerpts, handles or URLs to speech. */
+    public static String digest(List<Notice> items, Clock clock, State state) {
+        if (items.size() == 1) return manual(items.getFirst(), clock, state, true);
+        var subjects = new ArrayList<String>();
+        items.stream().filter(n -> n.kind() == Kind.MODEL).findFirst()
+                .ifPresent(n -> subjects.add(("新模型 " + TiboPosts.modelName(n.summary())).strip()));
+        if (items.stream().anyMatch(n -> n.kind() == Kind.TECH)) subjects.add("技术更新");
+        if (items.stream().anyMatch(n -> n.kind() == Kind.USAGE)) subjects.add("用量调整");
+        var reset = items.stream().filter(n -> !n.kind().post()).findFirst();
+        StringBuilder text = new StringBuilder(lead(state));
+        if (!subjects.isEmpty()) {
+            text.append("Tibo 有").append(items.size()).append("条动态，涉及")
+                    .append(String.join("、", subjects)).append("。");
+        }
+        reset.ifPresent(n -> text.append(fact(n, clock, state != State.FAILED)));
+        return text.toString();
+    }
+
+    public static String excerpt(Notice notice, Clock clock) {
+        return notice.kind().post() ? notice.summary() : fact(notice, clock, true);
     }
     private static String fact(Notice notice, Clock clock, boolean current) {
         if (notice.kind() == Kind.PREVIEW) {
@@ -28,6 +53,12 @@ public final class ResetMessages {
             return "Tibo 预计最晚" + day + "重置额度。";
         }
         return switch (notice.kind()) {
+            case MODEL -> {
+                String name = TiboPosts.modelName(notice.summary());
+                yield name.isBlank() ? "Tibo 有新模型消息。" : "Tibo 介绍了新模型 " + name + "。";
+            }
+            case TECH -> "Tibo 有一条技术更新，详情在动态里。";
+            case USAGE -> "Tibo 说明了用量调整，具体范围请看原帖。";
             case RESET -> "Tibo 已在" + day(notice.at(), clock) + "公告额度重置。";
             case BANKED_ANNOUNCED -> "Tibo 已公告新的额度补给。";
             case BANKED_ARRIVING -> "Tibo 的额度补给正在发放。";

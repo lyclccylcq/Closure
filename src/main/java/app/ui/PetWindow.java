@@ -608,7 +608,7 @@ public class PetWindow extends JFrame {
             });
             return completed;
         });
-        resetWatch.onNotice(resetWatchWindow::announce);
+        resetWatch.onDigest(resetWatchWindow::announce);
         resetWatch.start();
     }
 
@@ -1137,7 +1137,7 @@ public class PetWindow extends JFrame {
         popupMenu.addSeparator();
         popupMenu.add(accountMenus.managementItem());
         popupMenu.add(accountMenus.queryMenu());
-        JMenuItem resetItem = new JMenuItem("额度重置提醒…"); resetItem.setName("pet-reset-watch"); resetItem.setFont(menuFont);
+        JMenuItem resetItem = new JMenuItem("Tibo 动态…"); resetItem.setName("pet-reset-watch"); resetItem.setFont(menuFont);
         resetItem.addActionListener(event -> openResetWatchSettings()); popupMenu.add(resetItem);
         popupMenu.addSeparator();
 

@@ -56,7 +56,9 @@ class WorkbenchSettingsMenuTest {
                 await(() -> ((ListView<?>) root(workbench).lookup("#workbench-sessions")).getItems().size() == 1);
                 fx(() -> {
                     assertTrue(root(workbench).lookup("#workbench-more").isMouseTransparent());
-                    ((Button) root(workbench).lookup("#workbench-reset-watch")).fire();
+                    Button shortcut = (Button) root(workbench).lookup("#workbench-reset-watch");
+                    assertEquals("Tibo 动态", shortcut.getText());
+                    shortcut.fire();
                     return null;
                 });
                 await(() -> reminders.get() == 1);
@@ -65,6 +67,7 @@ class WorkbenchSettingsMenuTest {
                 ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
                 fx(() -> {
                     assertEquals(3, menu.getItems().size());
+                    assertEquals("Tibo 动态", menu.getItems().get(2).getText());
                     assertEquals("workbench-reset-watch-menu", menu.getItems().get(2).getId());
                     assertEquals("API 账户管理", menu.getItems().get(0).getText());
                     assertEquals("会话与记忆", menu.getItems().get(1).getText());

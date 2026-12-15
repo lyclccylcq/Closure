@@ -87,6 +87,18 @@ class DisplayScopeTests(unittest.TestCase):
         self.assertCountEqual(targets, ["-Dtest=app.MainStartupWindowTest"] +
                               ["-Dtest=" + c + "#" + m for c, m in checks.NAME_METHODS.items()])
 
+    def test_tibo_labels_and_bridge_are_isolated_but_unrelated_changes_keep_the_full_owner(self):
+        pet = (checks.ROOT / checks.PET).read_text()
+        view = (checks.ROOT / checks.VIEW).read_text()
+        before = pet.replace("Tibo 动态", "额度重置提醒").replace("resetWatch.onDigest(", "resetWatch.onNotice(")
+        original = view.replace("Tibo 动态", "额度重置提醒")
+        scope = self.scope({checks.PET: (before, pet), checks.VIEW: (original, view)})
+        self.assertEqual(scope["native"], ["ResetWatchWindowTest", "WorkbenchSettingsMenuTest"])
+        self.assertFalse(scope["startup"])
+        mixed = self.scope({checks.PET: (before, pet + "other();"), checks.VIEW: (original, view + "other();")})
+        self.assertTrue(mixed["startup"])
+        self.assertIn("WorkbenchWindowTest", mixed["native"])
+
     def test_comment_proof_keeps_literals_and_rejects_ambiguous_java(self):
         only = self.scope({checks.PET: ('log("https://a"); // old', 'log("https://a"); // new')})
         self.assertEqual(only["groups"], [])

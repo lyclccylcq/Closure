@@ -56,9 +56,9 @@
 | 右键 → 课程表提醒 | 导入课表，默认上课前 15 分钟、Deadline 前 24 小时提醒。 |
 | 右键 → 定时提醒 | 设个休息间隔，或者记一件今天要办的事。 |
 
-启动时她还会按时段打招呼，顺带报一下天气。Lambda 左侧的「额度重置提醒」可以跟进 Tibo 发布的 Codex 重置公告。
+启动时她还会按时段打招呼，顺带报一下天气。Lambda 左侧的「Tibo 动态」汇总近 7 天的新模型、技术更新和额度活动，包括 Codex 重置预告。
 
-[人物与动作](docs/character/new-model.md) · [天气与课表](docs/user-guide.md#天气与日常提醒) · [额度重置提醒](docs/user-guide.md#tibo-额度重置提醒)
+[人物与动作](docs/character/new-model.md) · [天气与课表](docs/user-guide.md#天气与日常提醒) · [Tibo 动态](docs/user-guide.md#tibo-动态)
 
 ## 快速开始
 
