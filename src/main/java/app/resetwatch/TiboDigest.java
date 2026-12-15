@@ -27,7 +27,10 @@ final class TiboDigest {
                 .toList();
         var counts = new EnumMap<Topic, Integer>(Topic.class);
         var result = new ArrayList<Notice>();
+        int usage = 0;
         for (var item : sorted) {
+            // Leave room for resets even on days with many replies about plan limits.
+            if (item.kind() == Kind.USAGE && ++usage > 2) continue;
             if (counts.merge(item.kind().topic(), 1, Integer::sum) <= PER_TOPIC) result.add(item);
         }
         return List.copyOf(result);

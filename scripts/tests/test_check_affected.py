@@ -159,7 +159,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
         scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
-        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest"])
+        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest", "app.resetwatch.TiboDigestTest"])
         self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
         self.assertFalse(scope["startup"])
         self.assertFalse(any(".billing." in name or ".voice." in name for name in scope["java"]))

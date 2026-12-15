@@ -27,9 +27,10 @@ final class TiboPosts {
             + "fix(?:ed|es)|reduc(?:ed|ing)|increas(?:ed|ing)|faster|lower latency|expanded|doubled|deprecat(?:ed|ing)|"
             + "remov(?:ed|ing)|native (?:audio|video|image)|integrated|simplified|is live|is now)\\b|"
             + "新增|现已|支持了|开始支持|原生支持|原生的?|优化|升级|更新|集成|提升|改进|修复|降低|增加|扩展|弃用|下线|提速");
-    private static final Pattern LIMITS = words("\\b(?:usage|rate limits?|weekly limits?|[0-9]+h limits?|quotas?|token limits?)\\b|用量|使用量|额度|周限额|速率限制");
+    private static final Pattern LIMITS = words("\\b(?:usage|rate limits?|weekly limits?|[0-9]+h limits?|quotas?|token limits?)\\b|用量|使用量|额度|限额|限制");
     private static final Pattern ADJUSTED = words("\\b(?:doubl(?:e|ed|ing)|tripl(?:e|ed|ing)|rais(?:ed|ing)|increas(?:ed|ing)|reduc(?:ed|ing)|"
             + "higher|lower|unlimited|boost(?:ed|ing)?|no (?:more |\\d+h )?limit|\\d+(?:\\.\\d+)?x)\\b|\\d+(?:\\.\\d+)?\\s*倍|翻倍|下调|提高|上调|取消限制");
+    private static final Pattern SCOPE = words("\\b(?:paid|pro|plus|business|enterprise|free|weekly|daily|[0-9]+h|all|more)\\b|付费|每周|所有|限额");
     private static final Pattern UNCERTAIN = words("[?？]|\\b(?:rumou?rs?|maybe|perhaps|might|could|would|hopefully|wish|if|when|not|never|"
             + "isn't|aren't|won't|didn't|haven't|hasn't|don't|please|waiting for|looking forward to)\\b|可能|希望|听说|传闻|如果|(?:尚|并|还)?未(?:发布|上线|支持)|不会|没有发布");
     private static final Pattern RESET = words("\\bresets?\\b|重置");
@@ -78,10 +79,12 @@ final class TiboPosts {
             boolean launch = LAUNCH.matcher(sentence).find();
             if (model && launch) return Kind.MODEL;
             if (RESET.matcher(sentence).find()) continue;
-            if ((model || TECH.matcher(sentence).find()) && (CHANGE.matcher(sentence).find() || launch))
+            if (LIMITS.matcher(sentence).find() && ADJUSTED.matcher(sentence).find()
+                    && (model || SCOPE.matcher(sentence).find() || CHANGE.matcher(sentence).find())) {
+                if (best == null) best = Kind.USAGE;
+            } else if ((model || TECH.matcher(sentence).find()) && (CHANGE.matcher(sentence).find() || launch)) {
                 best = Kind.TECH;
-            else if (best == null && LIMITS.matcher(sentence).find() && ADJUSTED.matcher(sentence).find())
-                best = Kind.USAGE;
+            }
         }
         return best;
     }
@@ -91,9 +94,9 @@ final class TiboPosts {
         for (String part : SENTENCE.split(text)) {
             String sentence = part.strip();
             if (sentence.isEmpty() || RESET.matcher(sentence).find() || sentence.endsWith("?") || sentence.endsWith("？")) continue;
-            if (TECH.matcher(sentence).find() || MODEL.matcher(sentence).find() || MODEL_TOPIC.matcher(sentence).find()
-                    || LIMITS.matcher(sentence).find() || (kind == Kind.MODEL && LAUNCH.matcher(sentence).find()))
-                facts.add(sentence);
+            if (kind == Kind.USAGE && (LIMITS.matcher(sentence).find() || ADJUSTED.matcher(sentence).find())
+                    || kind != Kind.USAGE && (TECH.matcher(sentence).find() || MODEL.matcher(sentence).find()
+                    || MODEL_TOPIC.matcher(sentence).find() || LAUNCH.matcher(sentence).find())) facts.add(sentence);
             if (facts.size() == 2) break;
         }
         String result = String.join(" ", facts);
