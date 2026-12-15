@@ -48,12 +48,18 @@ class ResetWatchWindowTest {
         }, clock);
         var registry = new Conversations(temp.resolve("conversations"), () -> null);
         var spoken = new LinkedBlockingQueue<String>(); var failNextSpeech = new AtomicBoolean();
+        var nextPlayback = new AtomicReference<CompletableFuture<Void>>();
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, new VoiceProfile("synthetic", temp.resolve("unused.wav"), "synthetic", "zh")), text -> {}, true);
         var constructor = ChatSpeechController.class.getDeclaredConstructor(AssistantSpeechService.class, VoiceProfileRegistry.class, boolean.class, java.util.function.Consumer.class, boolean.class, boolean.class);
         constructor.setAccessible(true);
         var speech = constructor.newInstance(new AssistantSpeechService() {
-            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return failNextSpeech.getAndSet(false)
-                    ? CompletableFuture.failedFuture(new IllegalStateException("Synthetic speech failure")) : CompletableFuture.completedFuture(null); }
+            public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
+                var playback = nextPlayback.getAndSet(null);
+                boolean fail = failNextSpeech.getAndSet(false);
+                spoken.add(text);
+                if (fail) return CompletableFuture.failedFuture(new IllegalStateException("Synthetic speech failure"));
+                return playback == null ? CompletableFuture.completedFuture(null) : playback;
+            }
             public void stop() { } public void close() { }
         }, profiles, true, (java.util.function.Consumer<String>) text -> {}, false, true);
         WorkbenchWindow workbench = edt(() -> new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE));
@@ -72,16 +78,21 @@ class ResetWatchWindowTest {
                 entry.doClick(); return null;
             });
             await(() -> settings() != null); fx(() -> { settings().hide(); return null; });
+            var desktopAudio = new CompletableFuture<Void>();
+            nextPlayback.set(desktopAudio);
             clock.advance(); current.set(notice("10002", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS));
             await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone())));
             fx(() -> { var root = desktopBubble().getScene().getRoot(); assertFalse(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
+            desktopAudio.complete(null);
 
             edt(() -> { pet.openWorkbenchWindow(); return null; }); workbench.whenReady().get(12, TimeUnit.SECONDS);
             await(() -> {
                 var dock = root(workbench).lookup("#workbench-pet-dock");
                 return dock != null && dock.lookup("#workbench-mascot") instanceof javafx.scene.image.ImageView image && image.getImage() != null;
             });
+            var dockAudio = new CompletableFuture<Void>();
+            nextPlayback.set(dockAudio);
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
             assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
             await(() -> { root(workbench).applyCss(); root(workbench).layout();
@@ -98,6 +109,10 @@ class ResetWatchWindowTest {
                 return null;
             });
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().contains("10.0"));
+            dockAudio.complete(null);
+            Thread.sleep(750);
+            assertTrue(fx(() -> root(workbench).lookup("#workbench-pet-bubble").isVisible()),
+                    "Late completion must not hide the replacement account message");
             assertFalse(fx(() -> root(workbench).lookup("#reset-watch-source").isVisible()), "Normal account messages clear relay attribution");
             spoken.clear();
             fx(() -> {
@@ -122,11 +137,19 @@ class ResetWatchWindowTest {
             assertNotNull(freshReport); assertTrue(freshReport.contains("Tibo 预计最晚")); assertFalse(freshReport.contains("合成未来重置预告"));
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(freshReport));
             assertNull(spoken.poll(120, TimeUnit.MILLISECONDS), "One manual check must not also trigger an automatic voice");
+            var manualAudio = new CompletableFuture<Void>();
+            nextPlayback.set(manualAudio);
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
             String cachedReport = spoken.poll(3, TimeUnit.SECONDS); assertNotNull(cachedReport);
             assertTrue(cachedReport.contains("上次消息是")); assertTrue(cachedReport.contains("重置额度")); assertEquals(4, calls.get());
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals(cachedReport));
             fx(() -> { assertFalse(root(workbench).lookup("#reset-watch-source").isVisible()); capture(root(workbench), "manual-report"); return null; });
+            Thread.sleep(750);
+            assertTrue(fx(() -> root(workbench).lookup("#workbench-pet-bubble").isVisible()), "Keep caption during playback");
+            long finished = System.nanoTime();
+            manualAudio.complete(null);
+            await(() -> !root(workbench).lookup("#workbench-pet-bubble").isVisible());
+            assertTrue(System.nanoTime() - finished < TimeUnit.MILLISECONDS.toNanos(1800), "Dismiss after manual playback");
             fx(() -> { assertTrue(text(settings().getScene().getRoot()).contains("每 12 小时"));
                 assertTrue(((Label) settings().getScene().lookup("#reset-watch-latest")).getText().contains("重置预告"));
                 var page = settings().getScene().getRoot(); page.applyCss(); page.layout();
@@ -149,6 +172,9 @@ class ResetWatchWindowTest {
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS));
             await(() -> ((Label) settings().getScene().lookup("#reset-watch-status")).getText().contains("语音未播出"));
+            Thread.sleep(750);
+            assertTrue(fx(() -> root(workbench).lookup("#workbench-pet-bubble").isVisible()), "Keep text on voice failure");
+            System.out.println("CLOSURE_DOCK_CAPTIONS_PASS replacementVisible=true manualHidden=true failureReadable=true");
             assertEquals(5, calls.get(), "A cached explicit report should not retry the source or failed speech");
             fx(() -> { capture(settings().getScene().getRoot(), "reset-voice-error"); return null; });
             clock.advance();

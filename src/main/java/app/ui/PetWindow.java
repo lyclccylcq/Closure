@@ -132,7 +132,7 @@ public class PetWindow extends JFrame {
     private static final int IDLE_CHATTER_MIN_DELAY_MILLIS = (int) Duration.ofMinutes(8).toMillis();
     private static final int IDLE_CHATTER_MAX_DELAY_MILLIS = (int) Duration.ofMinutes(18).toMillis();
     private static final long IDLE_CHATTER_MIN_IDLE_MILLIS = Duration.ofMinutes(5).toMillis();
-    private static final javafx.util.Duration WEATHER_GREETING_BUBBLE_DURATION = javafx.util.Duration.seconds(45);
+    private static final int CAPTION_TAIL_MILLIS = 400;
 
     /**
      * 桌宠图片路径。
@@ -171,6 +171,7 @@ public class PetWindow extends JFrame {
      * 它不负责聊天输入，只显示可露希尔自己的短台词。
      */
     private PetSpeechBubbleWindow speechBubbleWindow;
+    private Timer captionTimer;
     private final Supplier<BalanceService> accountConnections;
     private PetAccountMenus accountMenus;
     private app.resetwatch.ResetWatch resetWatch;
@@ -563,6 +564,7 @@ public class PetWindow extends JFrame {
 
     private void showSpeechBubble(String text, javafx.util.Duration autoHideDelay) {
         if (disposing) return;
+        cancelCaptionTimer();
         registerDesktopActivity();
 
         if (workbenchDocked && workbenchWindow != null) {
@@ -580,6 +582,45 @@ public class PetWindow extends JFrame {
         }
 
         speechBubbleWindow.showNextTo(getBounds(), text, autoHideDelay);
+    }
+
+    /** The playback future includes the last audio frame. Only its own caption may be dismissed. */
+    private CompletableFuture<Void> showSpokenCaption(String text, Supplier<CompletableFuture<Void>> speak) {
+        showSpeechBubble(text, javafx.util.Duration.INDEFINITE);
+        int readingMillis = Math.clamp(text.codePointCount(0, text.length()) * 180, 5000, 15000);
+        Timer timer = new Timer(readingMillis, event -> {
+            if (event.getSource() == captionTimer) hideSpeechBubble();
+        });
+        timer.setRepeats(false);
+        captionTimer = timer;
+        if (speechController == null) {
+            timer.start();
+            return CompletableFuture.completedFuture(null);
+        }
+
+        // Muted and skipped requests also return a successful future, but do not start speech.
+        long previous = speechController.speechRequestVersion();
+        CompletableFuture<Void> playback;
+        try {
+            playback = speak.get();
+        } catch (RuntimeException error) {
+            timer.start();
+            throw error;
+        }
+        boolean requested = speechController.speechRequestVersion() != previous;
+        playback.whenComplete((value, error) -> SwingUtilities.invokeLater(() -> {
+            if (captionTimer != timer) return;
+            if (requested && (error == null || playback.isCancelled())) timer.setInitialDelay(CAPTION_TAIL_MILLIS);
+            timer.start();
+        }));
+        return playback;
+    }
+
+    private void cancelCaptionTimer() {
+        if (captionTimer != null) {
+            captionTimer.stop();
+            captionTimer = null;
+        }
     }
 
     private void speakSpeechBubble(String text) {
@@ -613,8 +654,7 @@ public class PetWindow extends JFrame {
     }
 
     private CompletableFuture<Void> showResetWatchMessage(String text) {
-        showSpeechBubble(text, javafx.util.Duration.seconds(18));
-        return speechController == null ? CompletableFuture.completedFuture(null) : speechController.speakFullTextAsync(text);
+        return showSpokenCaption(text, () -> speechController.speakFullTextAsync(text));
     }
 
     private void openResetWatchSettings() {
@@ -1057,8 +1097,7 @@ public class PetWindow extends JFrame {
             if (disposing || petAnimationPanel == null || !(isShowing() || workbenchDocked)) { finished.complete(""); return; }
             String message = error == null && text != null && !text.isBlank() ? text : "博士，我来啦。";
             try {
-                showSpeechBubble(message, WEATHER_GREETING_BUBBLE_DURATION);
-                CompletableFuture<Void> spoken = speechController == null ? CompletableFuture.completedFuture(null) : speechController.speakStartupGreetingIfIdle(message);
+                CompletableFuture<Void> spoken = showSpokenCaption(message, () -> speechController.speakStartupGreetingIfIdle(message));
                 spoken.whenComplete((value, failure) -> finished.complete(message));
             } catch (RuntimeException failure) { finished.complete(message); }
         }));
@@ -1327,6 +1366,7 @@ public class PetWindow extends JFrame {
     }
 
     private void hideSpeechBubble() {
+        cancelCaptionTimer();
         if (workbenchWindow != null) workbenchWindow.hidePetBubble();
         if (speechBubbleWindow != null) {
             speechBubbleWindow.hide();
@@ -1342,6 +1382,7 @@ public class PetWindow extends JFrame {
     public void dispose() {
         if (disposing) return;
         disposing = true;
+        cancelCaptionTimer();
         startup.close();
         pendingWorkbenchOpen = false;
         if (resetWatchWindow != null) resetWatchWindow.dispose();

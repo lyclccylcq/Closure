@@ -66,6 +66,9 @@ class StartupGreetingWindowTest {
             owner.setVisible(true); begin(owner); return owner;
         });
         swing(() -> null); assertEquals(1, spoken.size());
+        awaitBubble(quiet, "晚上好，博士！天气还没查到，先不乱报。早点休息呀。");
+        assertTrue(bubbleVisible(quiet), "Muted greeting must stay readable");
+        awaitHidden(quiet, 8000);
         swing(() -> { set(quiet, "startupWeatherGreetingFuture", late); muted.setAutoSpeakEnabled(true); begin(quiet); quiet.dispose(); return null; });
         late.complete("关闭后不得朗读。"); swing(() -> null); assertEquals(1, spoken.size()); muted.close();
         System.out.println("CLOSURE_STARTUP_GREETING_NATIVE_PASS oneGreeting=true time=true localWeather=true noPlace=true warmupFailure=true mute=true disposed=true petOnly=true");
@@ -74,6 +77,7 @@ class StartupGreetingWindowTest {
     @Test void hostedResetWaitsForActualGreetingCompletionAndThenThreeSeconds() throws Exception {
         var spoken = new CopyOnWriteArrayList<String>();
         var warmup = new CompletableFuture<Void>(); var weather = new CompletableFuture<String>(); var audio = new CompletableFuture<Void>();
+        var announcement = new CompletableFuture<Void>();
         var stops = new java.util.concurrent.atomic.AtomicInteger();
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
                 new VoiceProfile("synthetic", temp.resolve("unused.wav"), "合成", "zh")), message -> {}, true);
@@ -81,7 +85,7 @@ class StartupGreetingWindowTest {
                 java.util.function.Consumer.class, boolean.class, boolean.class); constructor.setAccessible(true);
         var speech = constructor.newInstance(new AssistantSpeechService() {
             public CompletableFuture<Void> warmUp(VoiceProfile profile) { return warmup; }
-            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return text.startsWith("早上好") ? audio : CompletableFuture.completedFuture(null); }
+            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return text.startsWith("早上好") ? audio : announcement; }
             public void stop() { stops.incrementAndGet(); }
         }, profiles, true, (java.util.function.Consumer<String>) message -> {}, false, true);
         Instant now = Instant.now();
@@ -100,16 +104,33 @@ class StartupGreetingWindowTest {
             warmup.complete(null); await(() -> spoken.size() == 1); assertTrue(spoken.getFirst().startsWith("早上好"));
             Thread.sleep(120); swing(() -> null); assertEquals(1, spoken.size()); assertFalse(audio.isDone());
             awaitBubble(pet, spoken.getFirst());
+            assertTrue(bubbleVisible(pet));
             captureBubble(pet, "startup-greeting");
             int before = stops.get(); long finished = System.nanoTime(); audio.complete(null);
-            Thread.sleep(500); assertEquals(1, spoken.size()); assertEquals(before, stops.get());
+            awaitHidden(pet, 1800);
+            assertEquals(1, spoken.size()); assertEquals(before, stops.get());
             await(() -> spoken.size() == 2);
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - finished) >= 2900);
             assertTrue(spoken.getLast().contains("Tibo 预计最晚")); assertTrue(spoken.getLast().length() < 40); assertFalse(spoken.getLast().contains(notice.summary()));
             awaitBubble(pet, spoken.getLast());
+            assertTrue(bubbleVisible(pet));
             captureBubble(pet, "startup-reset");
+            announcement.complete(null);
+            awaitHidden(pet, 1800);
+            System.out.println("CLOSURE_DESKTOP_CAPTIONS_PASS greetingHidden=true resetHidden=true");
             System.out.println("CLOSURE_GREETING_RESET_ORDER_PASS hosted=true realGreetingCompletion=true threeSecondGap=true greetingTextFirst=true conciseDate=true oneReset=true");
         } finally { swing(() -> { pet.dispose(); return null; }); watch.close(); speech.close(); }
+    }
+    private static boolean bubbleVisible(PetWindow pet) throws Exception {
+        return ChatWindowLifecycleTest.fx(() -> {
+            Object bubble = field(pet, "speechBubbleWindow");
+            return bubble != null && field(bubble, "stage") instanceof javafx.stage.Stage stage && stage.isShowing();
+        });
+    }
+    private static void awaitHidden(PetWindow pet, int limitMillis) throws Exception {
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMillis);
+        while (bubbleVisible(pet) && System.nanoTime() < until) Thread.sleep(20);
+        assertFalse(bubbleVisible(pet), "Caption outlived its playback or reading interval");
     }
     private static String bubbleText(PetWindow pet) throws Exception {
         return ChatWindowLifecycleTest.fx(() -> {
