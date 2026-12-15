@@ -427,6 +427,21 @@ def reset_bridge_only_edit(before, after):
 WORKBENCH = "src/main/java/app/ui/chat/WorkbenchWindow.java"
 ACCOUNT = "src/main/java/app/ui/account/AccountQueries.java"
 PET = "src/main/java/app/ui/PetWindow.java"
+VIEW = "src/main/java/app/ui/chat/WorkbenchView.java"
+
+
+def monitor_entry_change(path, before, after):
+    """Compare only the Tibo menu text and the existing notification bridge."""
+    if path == VIEW:
+        return (before.replace('shortcut("workbench-reset-watch", "额度重置提醒",',
+                               'shortcut("workbench-reset-watch", "Tibo 动态",')
+                      .replace('"账户、会话与额度提醒"', '"账户、会话与 Tibo 动态"') == after and before != after)
+    if path != PET:
+        return False
+    renamed = before.replace('resetItem = new JMenuItem("额度重置提醒…")', 'resetItem = new JMenuItem("Tibo 动态…")')
+    return renamed != before and (renamed == after or reset_bridge_only_edit(renamed, after))
+
+
 # The startup fixture already checks the menu label. These other windows use
 # that same label to navigate, for diagnostics or as example project content.
 NAME_EXAMPLES = {
@@ -500,6 +515,9 @@ def java_scopes(root, paths, base, head):
         if comments_only(before, after):
             overrides[path] = set()
             reasons[path] = "Only comments or blank lines changed."
+        elif monitor_entry_change(path, before, after):
+            overrides[path] = {"reset-watch-window"} if path == PET else {"settings-menu"}
+            reasons[path] = "Only the Tibo monitor entry and its notification bridge can differ."
         elif path == PET:
             owned = pet_notification_regions(before, after)
             if owned:

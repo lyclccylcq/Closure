@@ -164,7 +164,7 @@ final class WorkbenchView extends BorderPane {
         Button settings = new Button("设置／管理", WorkbenchTheme.settingsIcon());
         settings.setId("workbench-settings"); settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE); settings.setAlignment(Pos.CENTER_LEFT);
-        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话与额度提醒"));
+        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话与 Tibo 动态"));
         settings.setOnAction(event -> {
             if(conversations==null){openSettings.run();return;}
             settingsMenu.toggle(settings);
@@ -174,7 +174,7 @@ final class WorkbenchView extends BorderPane {
         if (conversations != null) {
             navigation.getChildren().addAll(
                     shortcut("workbench-memory", "会话与记忆", "memory", this::openMemory),
-                    shortcut("workbench-reset-watch", "额度重置提醒", "reset-watch", () -> openResetWatch.run()));
+                    shortcut("workbench-reset-watch", "Tibo 动态", "reset-watch", () -> openResetWatch.run()));
             var more = WorkbenchTheme.more();
             more.setId("workbench-more");
             more.setMouseTransparent(true);

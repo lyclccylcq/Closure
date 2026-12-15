@@ -87,6 +87,18 @@ class DisplayScopeTests(unittest.TestCase):
         self.assertCountEqual(targets, ["-Dtest=app.MainStartupWindowTest"] +
                               ["-Dtest=" + c + "#" + m for c, m in checks.NAME_METHODS.items()])
 
+    def test_tibo_labels_and_bridge_are_isolated_but_unrelated_changes_keep_the_full_owner(self):
+        pet = (checks.ROOT / checks.PET).read_text()
+        view = (checks.ROOT / checks.VIEW).read_text()
+        before = pet.replace("Tibo 动态", "额度重置提醒").replace("resetWatch.onDigest(", "resetWatch.onNotice(")
+        original = view.replace("与 Tibo 动态", "与额度提醒").replace("Tibo 动态", "额度重置提醒")
+        scope = self.scope({checks.PET: (before, pet), checks.VIEW: (original, view)})
+        self.assertEqual(scope["native"], ["ResetWatchWindowTest", "WorkbenchSettingsMenuTest"])
+        self.assertFalse(scope["startup"])
+        mixed = self.scope({checks.PET: (before, pet + "other();"), checks.VIEW: (original, view + "other();")})
+        self.assertTrue(mixed["startup"])
+        self.assertIn("WorkbenchWindowTest", mixed["native"])
+
     def test_comment_proof_keeps_literals_and_rejects_ambiguous_java(self):
         only = self.scope({checks.PET: ('log("https://a"); // old', 'log("https://a"); // new')})
         self.assertEqual(only["groups"], [])
@@ -147,7 +159,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
         scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
-        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest"])
+        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest", "app.resetwatch.TiboDigestTest"])
         self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
         self.assertFalse(scope["startup"])
         self.assertFalse(any(".billing." in name or ".voice." in name for name in scope["java"]))

@@ -41,7 +41,7 @@ class ResetMessagesTest {
         }
     }
     @Test void emptyResultsAreHonestAndYearBoundaryUsesTheTargetDay() {
-        assertEquals("博士，还没查到重置日期。", ResetMessages.manual(null, clock, ResetMessages.State.UNCHANGED, false));
+        assertEquals("博士，最近还没查到 Tibo 的重要动态。", ResetMessages.manual(null, clock, ResetMessages.State.UNCHANGED, false));
         assertEquals("博士，这次没查成功。", ResetMessages.manual(null, clock, ResetMessages.State.FAILED, false));
         var post = notice("10001", Kind.PREVIEW, Instant.parse("2026-12-31T10:00:00Z"));
         var value = new Notice(post.id(), post.kind(), post.at(), post.summary(), post.url(), Instant.parse("2026-12-31T23:00:00Z"));
