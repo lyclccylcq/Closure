@@ -114,6 +114,45 @@ class TiboDigestTest {
         }
     }
 
+    @Test void resetOnlyUpgradeKeepsLaunchCutoffReceiptsPreviewReplayAndPause() throws Exception {
+        var time = new Time();
+        Path path = temp.resolve("reset-only");
+        String legacy = "version=1\nenabled=true\nseeded=true\nseen.count=1\nseen.0=50001:RESET\n";
+        Files.writeString(path, legacy);
+        var seen = notice("50001", Kind.RESET, NOW);
+        var boundary = notice("50002", Kind.MODEL, NOW.minusSeconds(86400));
+        var older = notice("50003", Kind.TECH, NOW.minusSeconds(86401));
+        var pending = pending("50004", NOW.minusSeconds(90000), NOW.plusSeconds(3600));
+        var fresh = notice("50005", Kind.USAGE, NOW.minusSeconds(5));
+        var data = List.of(seen, boundary, older, pending, fresh);
+        var deliveries = new ArrayList<List<Notice>>();
+        try (var h = new Harness(path, time)) {
+            h.watch.onDigest(deliveries::add);
+            h.data.set(data); h.start();
+            assertEquals(List.of(List.of(pending, fresh, boundary)), deliveries);
+            assertEquals(5, h.watch.status().recent().size());
+            assertTrue(report(h).text().contains("技术更新"), "Older highlights remain in manual reports");
+        }
+        time.advance(61);
+        try (var h = new Harness(path, time)) {
+            h.watch.onDigest(deliveries::add);
+            h.data.set(data); h.start();
+            assertEquals(2, deliveries.size());
+            assertEquals(List.of(pending), deliveries.getLast());
+        }
+        time.advance(3600);
+        try (var h = new Harness(path, time)) {
+            h.data.set(data); h.start();
+            assertTrue(h.announcements.isEmpty(), "No startup recap after the preview expires");
+        }
+        Path paused = temp.resolve("paused");
+        Files.writeString(paused, legacy.replace("enabled=true", "enabled=false"));
+        try (var h = new Harness(paused, time)) {
+            h.data.set(data); h.start();
+            assertFalse(h.watch.enabled()); assertEquals(0, h.calls.get()); assertTrue(h.announcements.isEmpty());
+        }
+    }
+
     @Test void aBurstOfUsageRepliesCannotBuryTheResetAnnouncement() {
         List<Notice> posts = new ArrayList<>();
         for (int i = 0; i < 7; i++) posts.add(notice("4100" + i, Kind.USAGE, NOW.minusSeconds(i)));
