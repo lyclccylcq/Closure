@@ -634,23 +634,40 @@ public class PetWindow extends JFrame {
     }
 
     private void initResetWatch() {
+        initResetWatch(startupSmoke ? null : app.githubbrief.GitHubBrief.userDefault());
+    }
+
+    private void initResetWatch(app.githubbrief.GitHubBrief briefing) {
         if (resetWatch == null) resetWatch = app.resetwatch.ResetWatch.userDefault();
         CompletableFuture<?> greeting = startupWeatherGreetingFuture == null ? CompletableFuture.completedFuture(null) : startupWeatherGreetingFuture;
         resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch, greeting,
-                startupWeatherGreetingFuture == null ? java.time.Duration.ZERO : app.resetwatch.ResetAnnouncements.STARTUP_PAUSE, report -> {
+                startupWeatherGreetingFuture == null ? java.time.Duration.ZERO : app.resetwatch.ResetAnnouncements.STARTUP_PAUSE, briefing, report -> {
             var completed = new CompletableFuture<Void>();
             SwingUtilities.invokeLater(() -> {
                 if (disposing || completed.isCancelled()) { completed.cancel(false); return; }
                 try {
+                    long version = speechController == null ? 0 : speechController.speechRequestVersion();
                     CompletableFuture<Void> speaking = showResetWatchMessage(report.text());
                     completed.whenComplete((value, error) -> { if (completed.isCancelled()) speaking.cancel(true); });
-                    speaking.whenComplete((value, error) -> { if (error == null) completed.complete(null); else completed.completeExceptionally(error); });
+                    boolean silent = speechController == null || version == speechController.speechRequestVersion();
+                    speaking.whenComplete((value, error) -> {
+                        Runnable finish = () -> {
+                            if (error == null) completed.complete(null);
+                            else completed.completeExceptionally(error);
+                        };
+                        // Leave time to read a text-only reset before GitHub replaces the bubble.
+                        if (briefing != null && report.notice() != null && (silent || error != null)
+                                && (briefing.status().busy() || briefing.status().queued())) {
+                            long delay = Math.clamp(report.text().codePointCount(0, report.text().length()) * 180, 5000, 15000);
+                            CompletableFuture.delayedExecutor(delay, java.util.concurrent.TimeUnit.MILLISECONDS).execute(finish);
+                        } else finish.run();
+                    });
                 } catch (RuntimeException error) { completed.completeExceptionally(error); }
             });
             return completed;
         });
         resetWatch.onDigest(resetWatchWindow::announce);
-        resetWatch.start();
+        resetWatchWindow.start(resetWatch.start());
     }
 
     private CompletableFuture<Void> showResetWatchMessage(String text) {
@@ -1176,7 +1193,7 @@ public class PetWindow extends JFrame {
         popupMenu.addSeparator();
         popupMenu.add(accountMenus.managementItem());
         popupMenu.add(accountMenus.queryMenu());
-        JMenuItem resetItem = new JMenuItem("Tibo 动态…"); resetItem.setName("pet-reset-watch"); resetItem.setFont(menuFont);
+        JMenuItem resetItem = new JMenuItem("GitHub 与重置…"); resetItem.setName("pet-reset-watch"); resetItem.setFont(menuFont);
         resetItem.addActionListener(event -> openResetWatchSettings()); popupMenu.add(resetItem);
         popupMenu.addSeparator();
 

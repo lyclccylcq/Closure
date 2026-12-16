@@ -87,17 +87,25 @@ class DisplayScopeTests(unittest.TestCase):
         self.assertCountEqual(targets, ["-Dtest=app.MainStartupWindowTest"] +
                               ["-Dtest=" + c + "#" + m for c, m in checks.NAME_METHODS.items()])
 
-    def test_tibo_labels_and_bridge_are_isolated_but_unrelated_changes_keep_the_full_owner(self):
+    def test_github_and_reset_labels_and_bridge_are_isolated_but_unrelated_changes_keep_the_full_owner(self):
         pet = (checks.ROOT / checks.PET).read_text()
         view = (checks.ROOT / checks.VIEW).read_text()
-        before = pet.replace("Tibo 动态", "额度重置提醒").replace("resetWatch.onDigest(", "resetWatch.onNotice(")
-        original = view.replace("与 Tibo 动态", "与额度提醒").replace("Tibo 动态", "额度重置提醒")
+        before = pet.replace("GitHub 与重置", "Tibo 动态").replace("resetWatch.onDigest(", "resetWatch.onNotice(")
+        original = view.replace("账户、会话、GitHub 与重置", "账户、会话与 Tibo 动态").replace("GitHub 与重置", "Tibo 动态")
         scope = self.scope({checks.PET: (before, pet), checks.VIEW: (original, view)})
         self.assertEqual(scope["native"], ["ResetWatchWindowTest", "WorkbenchSettingsMenuTest"])
         self.assertFalse(scope["startup"])
         mixed = self.scope({checks.PET: (before, pet + "other();"), checks.VIEW: (original, view + "other();")})
         self.assertTrue(mixed["startup"])
         self.assertIn("WorkbenchWindowTest", mixed["native"])
+
+    def test_github_brief_uses_parser_policy_and_ordered_native_windows(self):
+        for path in ["githubbrief/GitHubBrief.java", "githubbrief/GitHubFeed.java", "ui/resetwatch/GitHubPane.java"]:
+            scope = checks.select(["src/main/java/app/" + path])
+            self.assertEqual(scope["native"], ["ResetWatchWindowTest", "StartupGreetingWindowTest"])
+            self.assertEqual(scope["java"], ["app.githubbrief.GitHubBriefTest", "app.githubbrief.GitHubFeedTest"])
+            self.assertTrue(scope["build"])
+            self.assertFalse(scope["startup"])
 
     def test_comment_proof_keeps_literals_and_rejects_ambiguous_java(self):
         only = self.scope({checks.PET: ('log("https://a"); // old', 'log("https://a"); // new')})

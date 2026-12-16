@@ -1,5 +1,7 @@
 package app.ui.chat;
 
+import app.githubbrief.GitHubBrief;
+import app.githubbrief.GitHubFeed.*;
 import app.service.AssistantSpeechService;
 import app.service.ChatSpeechController;
 import app.ui.PetWindow;
@@ -77,7 +79,7 @@ class StartupGreetingWindowTest {
     @Test void hostedResetWaitsForActualGreetingCompletionAndThenThreeSeconds() throws Exception {
         var spoken = new CopyOnWriteArrayList<String>();
         var warmup = new CompletableFuture<Void>(); var weather = new CompletableFuture<String>(); var audio = new CompletableFuture<Void>();
-        var announcement = new CompletableFuture<Void>();
+        var announcement = new CompletableFuture<Void>(); var newsAudio = new CompletableFuture<Void>();
         var stops = new java.util.concurrent.atomic.AtomicInteger();
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
                 new VoiceProfile("synthetic", temp.resolve("unused.wav"), "合成", "zh")), message -> {}, true);
@@ -85,7 +87,7 @@ class StartupGreetingWindowTest {
                 java.util.function.Consumer.class, boolean.class, boolean.class); constructor.setAccessible(true);
         var speech = constructor.newInstance(new AssistantSpeechService() {
             public CompletableFuture<Void> warmUp(VoiceProfile profile) { return warmup; }
-            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return text.startsWith("早上好") ? audio : announcement; }
+            public CompletableFuture<Void> speak(String text, VoiceProfile profile) { spoken.add(text); return text.startsWith("早上好") ? audio : text.contains("GitHub") ? newsAudio : announcement; }
             public void stop() { stops.incrementAndGet(); }
         }, profiles, true, (java.util.function.Consumer<String>) message -> {}, false, true);
         Instant now = Instant.now();
@@ -93,10 +95,13 @@ class StartupGreetingWindowTest {
                 "合成原文，不应整段朗读。", java.net.URI.create("https://x.com/thsottiaux/status/10001"), now.plusSeconds(86400));
         var watch = new app.resetwatch.ResetWatch(temp.resolve("watch.properties"),
                 () -> new app.resetwatch.ResetFeed.Snapshot(Instant.now(), List.of(notice)), Clock.systemUTC());
+        var edition = new Edition(Origin.TRENDING, List.of(new Project("org/Atom", "AI", "Java", 150),
+                new Project("org/Bee", "CLI", "Go", 59), new Project("org/Cloud", "Game", "Rust", 301)));
+        var brief = new GitHubBrief(temp.resolve("news.properties"), () -> edition, Clock.systemDefaultZone());
         PetWindow pet = swing(() -> {
             var owner = PetWindow.startupSmokeWindow(); set(owner, "speechController", speech);
             set(owner, "startupWeatherGreetingFuture", weather); owner.setVisible(true); begin(owner);
-            set(owner, "resetWatch", watch); var init = PetWindow.class.getDeclaredMethod("initResetWatch"); init.setAccessible(true); init.invoke(owner); return owner;
+            set(owner, "resetWatch", watch); var init = PetWindow.class.getDeclaredMethod("initResetWatch", GitHubBrief.class); init.setAccessible(true); init.invoke(owner, brief); return owner;
         });
         try {
             await(() -> watch.status().checkedAt() != null); assertTrue(spoken.isEmpty());
@@ -115,11 +120,21 @@ class StartupGreetingWindowTest {
             awaitBubble(pet, spoken.getLast());
             assertTrue(bubbleVisible(pet));
             captureBubble(pet, "startup-reset");
+            await(() -> brief.status().queued()); assertEquals(2, spoken.size());
+            assertNull(brief.status().delivered());
             announcement.complete(null);
+            await(() -> spoken.size() == 3);
+            assertEquals(edition.speech(), spoken.getLast()); assertNull(brief.status().delivered());
+            awaitBubble(pet, spoken.getLast());
+            assertTrue(bubbleVisible(pet)); captureBubble(pet, "startup-github");
+            newsAudio.complete(null);
+            await(() -> brief.status().delivered() != null);
+            assertEquals(3, spoken.size());
+            System.out.println("CLOSURE_GITHUB_ORDER_PASS weather=true reset=true github=true receiptAfterPlayback=true");
             awaitHidden(pet, 1800);
             System.out.println("CLOSURE_DESKTOP_CAPTIONS_PASS greetingHidden=true resetHidden=true");
             System.out.println("CLOSURE_GREETING_RESET_ORDER_PASS hosted=true realGreetingCompletion=true threeSecondGap=true greetingTextFirst=true conciseDate=true oneReset=true");
-        } finally { swing(() -> { pet.dispose(); return null; }); watch.close(); speech.close(); }
+        } finally { swing(() -> { pet.dispose(); return null; }); brief.close(); watch.close(); speech.close(); }
     }
     private static boolean bubbleVisible(PetWindow pet) throws Exception {
         return ChatWindowLifecycleTest.fx(() -> {

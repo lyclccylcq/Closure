@@ -44,6 +44,7 @@ GROUPS = {
     "bundled-voice": (["app/voice/Bundled*Test.java", "app/voice/FishAudioClientTest.java", "app/voice/FishAudioConfigTest.java", "app/service/ChatSpeechControllerTest.java"], [], []),
     "reset-feed": (["app/resetwatch/ResetFeedTest.java"], [], []),
     "course-ai-import": (["app/reminder/AiCourseScheduleImportConverterTest.java"], [], []),
+    "github-brief": (["app/githubbrief/*Test.java"], [], ["ResetWatchWindowTest", "StartupGreetingWindowTest"]),
     "reset-watch": (["app/resetwatch/*Test.java"], [], ["ResetWatchWindowTest"]),
     "reset-watch-window": ([], [], ["ResetWatchWindowTest"]),
     "reset-watch-fixture": ([], [], []),
@@ -238,6 +239,8 @@ def groups_for(path, dependency_delta=None):
         return {"reset-watch-window", "speech-bubble", "workbench-surface"}, []
     if path.startswith("src/test/java/app/resetwatch/") and path.endswith("Test.java"):
         return {"reset-watch-fixture"}, []
+    if "/githubbrief/" in path or path.endswith("/ui/resetwatch/GitHubPane.java"):
+        return {"github-brief"}, []
     if "/resetwatch/" in path:
         return {"reset-watch-window" if "/ui/" in path else "reset-watch"}, []
     if Path(path).name == "StartupGreetingWindowTest.java":
@@ -373,7 +376,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(direct_tests or groups & {"platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
+                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),
@@ -431,14 +434,14 @@ VIEW = "src/main/java/app/ui/chat/WorkbenchView.java"
 
 
 def monitor_entry_change(path, before, after):
-    """Compare only the Tibo menu text and the existing notification bridge."""
+    """Compare only the GitHub and reset menu text and the existing notification bridge."""
     if path == VIEW:
-        return (before.replace('shortcut("workbench-reset-watch", "额度重置提醒",',
-                               'shortcut("workbench-reset-watch", "Tibo 动态",')
-                      .replace('"账户、会话与额度提醒"', '"账户、会话与 Tibo 动态"') == after and before != after)
+        return (before.replace('shortcut("workbench-reset-watch", "Tibo 动态",',
+                               'shortcut("workbench-reset-watch", "GitHub 与重置",')
+                      .replace('"账户、会话与 Tibo 动态"', '"账户、会话、GitHub 与重置"') == after and before != after)
     if path != PET:
         return False
-    renamed = before.replace('resetItem = new JMenuItem("额度重置提醒…")', 'resetItem = new JMenuItem("Tibo 动态…")')
+    renamed = before.replace('resetItem = new JMenuItem("Tibo 动态…")', 'resetItem = new JMenuItem("GitHub 与重置…")')
     return renamed != before and (renamed == after or reset_bridge_only_edit(renamed, after))
 
 
@@ -517,7 +520,7 @@ def java_scopes(root, paths, base, head):
             reasons[path] = "Only comments or blank lines changed."
         elif monitor_entry_change(path, before, after):
             overrides[path] = {"reset-watch-window"} if path == PET else {"settings-menu"}
-            reasons[path] = "Only the Tibo monitor entry and its notification bridge can differ."
+            reasons[path] = "Only the GitHub and reset entry and its notification bridge can differ."
         elif path == PET:
             owned = pet_notification_regions(before, after)
             if owned:

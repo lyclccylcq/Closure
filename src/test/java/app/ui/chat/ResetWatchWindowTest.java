@@ -1,6 +1,8 @@
 package app.ui.chat;
 
 import app.billing.*;
+import app.githubbrief.GitHubBrief;
+import app.githubbrief.GitHubFeed.*;
 import app.character.CharacterActivityListener;
 import app.memory.Conversations;
 import app.resetwatch.*;
@@ -46,6 +48,13 @@ class ResetWatchWindowTest {
             batch.addAll(extras.get());
             return new ResetFeed.Snapshot(clock.instant(), batch);
         }, clock);
+        var edition = new Edition(Origin.TRENDING, List.of(
+                new Project("studio/Frame", "Create short videos from storyboards with a local AI video editor.", "TypeScript", 1281),
+                new Project("toolkit/Relay", "A compact command line tool for testing local services.", "Rust", 407),
+                new Project("cloud/Atlas", "Explore an interactive map of the night sky.", "Python", 295)));
+        var fetches = new AtomicInteger();
+        var cache = temp.resolve("brief.properties"); Files.writeString(cache, "enabled=false\n");
+        var brief = new GitHubBrief(cache, () -> { fetches.incrementAndGet(); return edition; }, clock);
         var registry = new Conversations(temp.resolve("conversations"), () -> null);
         var spoken = new LinkedBlockingQueue<String>(); var failNextSpeech = new AtomicBoolean();
         var nextPlayback = new AtomicReference<CompletableFuture<Void>>();
@@ -65,19 +74,45 @@ class ResetWatchWindowTest {
         WorkbenchWindow workbench = edt(() -> new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE));
         PetWindow pet = edt(() -> {
             var window = PetWindow.startupSmokeWindow(() -> workbench,
-                    () -> CompletableFuture.completedFuture(new BalanceReport("Synthetic", List.of(new BalanceReport.Line("账户", BigDecimal.TEN, "USD", false)), "", clock.instant())), watch);
+                    () -> CompletableFuture.completedFuture(new BalanceReport("Synthetic", List.of(new BalanceReport.Line("账户", BigDecimal.TEN, "USD", false)), "", clock.instant())));
             var field = PetWindow.class.getDeclaredField("speechController"); field.setAccessible(true); field.set(window, speech);
-            window.setVisible(true); return window;
+            var monitor = PetWindow.class.getDeclaredField("resetWatch"); monitor.setAccessible(true); monitor.set(window, watch);
+            var init = PetWindow.class.getDeclaredMethod("initResetWatch", GitHubBrief.class); init.setAccessible(true);
+            window.setVisible(true); init.invoke(window, brief); return window;
         });
         try {
             await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
             edt(() -> {
                 var field = PetWindow.class.getDeclaredField("popupMenu"); field.setAccessible(true); var menu = (JPopupMenu) field.get(pet);
                 JMenuItem entry = Arrays.stream(menu.getComponents()).filter(c -> c instanceof JMenuItem item && "pet-reset-watch".equals(item.getName())).map(c -> (JMenuItem) c).findFirst().orElseThrow();
-                assertEquals("Tibo 动态…", entry.getText());
+                assertEquals("GitHub 与重置…", entry.getText());
                 entry.doClick(); return null;
             });
-            await(() -> settings() != null); fx(() -> { settings().hide(); return null; });
+            await(() -> settings() != null && settings().getScene().lookup("#github-refresh") instanceof Button b && !b.isDisabled());
+            fx(() -> {
+                assertFalse(((CheckBox) settings().getScene().lookup("#github-enabled")).isSelected());
+                ((Button) settings().getScene().lookup("#github-refresh")).fire(); return null;
+            });
+            await(() -> settings().getScene().lookup("#github-project-3") != null);
+            assertEquals(1, fetches.get()); assertTrue(spoken.isEmpty());
+            fx(() -> {
+                var page = settings().getScene().getRoot();
+                assertEquals("https://github.com/studio/Frame", ((Hyperlink) page.lookup("#github-project-1")).getTooltip().getText());
+                assertTrue(((Label) page.lookup("#github-stars-1")).getText().contains("当日 +1281"));
+                assertTrue(((Label) page.lookup("#github-description-1")).getText().contains("storyboards"));
+                assertNull(page.lookup("#github-project-4"));
+                ((CheckBox) page.lookup("#github-enabled")).fire(); return null;
+            });
+            await(() -> brief.status().enabled() && ((Label) settings().getScene().lookup("#github-status")).getText().contains("每天"));
+            assertTrue(watch.enabled());
+            fx(() -> {
+                var page = settings().getScene().getRoot(); capture(page, "github-settings");
+                ((Button) page.lookup("#github-play")).fire(); return null;
+            });
+            assertEquals(edition.speech(), spoken.poll(3, TimeUnit.SECONDS)); assertEquals(1, fetches.get());
+            assertNull(brief.status().delivered());
+            fx(() -> { settings().hide(); return null; });
+            System.out.println("CLOSURE_GITHUB_WINDOW_PASS links=true threeProjects=true refresh=true manualPlayback=true independentToggle=true");
             var desktopAudio = new CompletableFuture<Void>();
             nextPlayback.set(desktopAudio);
             clock.advance(); current.set(notice("10002", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
@@ -118,9 +153,11 @@ class ResetWatchWindowTest {
             fx(() -> {
                 ((Button) root(workbench).lookup("#workbench-settings")).fire();
                 var menu = javafx.stage.Window.getWindows().stream().filter(w -> w instanceof ContextMenu && w.isShowing()).map(w -> (ContextMenu) w).findFirst().orElseThrow();
-                assertEquals("Tibo 动态", menu.getItems().get(2).getText()); menu.getItems().get(2).fire(); return null;
+                assertEquals("GitHub 与重置", menu.getItems().get(2).getText()); menu.getItems().get(2).fire(); return null;
             });
-            await(() -> settings() != null && settings().getScene().lookup("#reset-watch-post") != null);
+            await(() -> settings() != null && settings().getScene().lookup("#github-project-1") != null);
+            fx(() -> { ((Button) settings().getScene().lookup("#reset-tab")).fire(); return null; });
+            await(() -> settings().getScene().lookup("#reset-watch-post") != null);
             clock.advance(); current.set(new ResetFeed.Notice("10004", ResetFeed.Kind.PREVIEW, clock.instant(),
                     "合成未来重置预告。", URI.create("https://x.com/thsottiaux/status/10004"), clock.instant().plusSeconds(21600)));
             fx(() -> {
@@ -178,39 +215,37 @@ class ResetWatchWindowTest {
             assertEquals(5, calls.get(), "A cached explicit report should not retry the source or failed speech");
             fx(() -> { capture(settings().getScene().getRoot(), "reset-voice-error"); return null; });
             clock.advance();
-            extras.set(List.of(
-                    new ResetFeed.Notice("10005", ResetFeed.Kind.MODEL, clock.instant().minusSeconds(15),
-                            "GPT-8 mini 已在 Codex 上线，支持更长的代码审查任务。", URI.create("https://x.com/thsottiaux/status/10005")),
-                    new ResetFeed.Notice("10006", ResetFeed.Kind.TECH, clock.instant().minusSeconds(25),
-                            "Codex CLI 新增并行工具调用，多个独立任务可以同时运行。", URI.create("https://x.com/thsottiaux/status/10006"))));
+            extras.set(List.of(notice("10005", clock.instant().minusSeconds(15)),
+                    new ResetFeed.Notice("10006", ResetFeed.Kind.BANKED_AVAILABLE, clock.instant().minusSeconds(25),
+                            "合成补给。", URI.create("https://x.com/thsottiaux/status/10006"))));
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
             String digest = spoken.poll(3, TimeUnit.SECONDS);
-            assertNotNull(digest);
-            assertTrue(digest.contains("GPT-8 mini") && digest.contains("技术更新"));
+            assertNotNull(digest); assertTrue(digest.contains("2条额度重置消息")); assertTrue(digest.contains("公告额度重置"));
             assertNull(spoken.poll(120, TimeUnit.MILLISECONDS));
             await(() -> settings().getScene().lookup("#reset-watch-post-3") != null);
             fx(() -> {
                 var page = settings().getScene().getRoot();
-                assertTrue(text(page).contains("并行工具调用"));
-                assertTrue(text(page).contains("GPT-8 mini"));
+                assertTrue(text(page).contains("额度补给已上线"));
+                assertTrue(text(page).contains("重置预告"));
+                assertNull(page.lookup("#tibo-filter-model"));
                 assertTrue(page.lookup("#reset-watch-source").isVisible());
-                capture(page, "tibo-digest");
-                Map.of("tech", "10006", "model", "10005", "quota", "10004").forEach((topic, id) -> {
-                    ((Button) page.lookup("#tibo-filter-" + topic)).fire();
-                    assertNull(page.lookup("#reset-watch-post-2"));
-                    var link = (Hyperlink) page.lookup("#reset-watch-post");
+                capture(page, "reset-digest");
+                Map.of("", "10004", "-2", "10005", "-3", "10006").forEach((suffix, id) -> {
+                    var link = (Hyperlink) page.lookup("#reset-watch-post" + suffix);
                     assertEquals("https://x.com/thsottiaux/status/" + id, link.getTooltip().getText());
                 });
+                ((Button) page.lookup("#github-tab")).fire();
+                assertTrue(((CheckBox) page.lookup("#github-enabled")).isSelected());
                 return null;
             });
             edt(() -> { workbench.setVisible(false); return null; }); await(() -> settings() == null);
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
             System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true bubbleCreditHidden=true settingsCreditPreserved=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true speechFailureVisible=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
-        } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); watch.close(); registry.close(); speech.close(); }
+        } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); brief.close(); watch.close(); registry.close(); speech.close(); }
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }
     private static Parent root(WorkbenchWindow window) { return ((JFXPanel) window.getContentPane()).getScene().getRoot(); }
-    private static javafx.stage.Stage settings() { return javafx.stage.Window.getWindows().stream().filter(w -> w instanceof javafx.stage.Stage s && w.isShowing() && "Tibo 动态".equals(s.getTitle())).map(w -> (javafx.stage.Stage) w).findFirst().orElse(null); }
+    private static javafx.stage.Stage settings() { return javafx.stage.Window.getWindows().stream().filter(w -> w instanceof javafx.stage.Stage s && w.isShowing() && "GitHub 与重置".equals(s.getTitle())).map(w -> (javafx.stage.Stage) w).findFirst().orElse(null); }
     private static javafx.stage.Stage desktopBubble() { return javafx.stage.Window.getWindows().stream().filter(w -> w instanceof javafx.stage.Stage && w.isShowing() && w.getScene().lookup("#reset-watch-source") != null && w.getScene().lookup("#reset-watch-settings") == null).map(w -> (javafx.stage.Stage) w).findFirst().orElse(null); }
     private static String text(javafx.scene.Node node) { StringBuilder result = new StringBuilder(); if (node instanceof Labeled label) result.append(label.getText()); if (node instanceof Parent parent) for (var child : parent.getChildrenUnmodifiable()) result.append(text(child)); return result.toString(); }
     private static void capture(Parent root, String name) throws Exception { root.applyCss(); root.layout(); Path folder = Path.of("target/reset-watch"); Files.createDirectories(folder); ImageIO.write(SwingFXUtils.fromFXImage(root.snapshot(null, null), null), "png", folder.resolve(name + ".png").toFile()); }

@@ -2,7 +2,7 @@ package app.ui.resetwatch;
 
 import app.resetwatch.*;
 import app.resetwatch.ResetFeed.Notice;
-import app.resetwatch.ResetFeed.Topic;
+import app.githubbrief.GitHubBrief;
 import app.ui.UiFonts;
 import javafx.application.Platform;
 import javafx.embed.swing.JFXPanel;
@@ -27,10 +27,9 @@ public final class ResetWatchWindow {
     private CheckBox enabled;
     private Label status, checked, report;
     private Button check;
-    private HBox filters;
+    private final GitHubBrief briefing;
     private VBox cards;
     private ScrollPane scroll;
-    private Topic selected;
     private List<Notice> items;
     private boolean updating;
     private volatile boolean disposed, initialized;
@@ -40,11 +39,21 @@ public final class ResetWatchWindow {
     public ResetWatchWindow(ResetWatch watch) { this(watch, CompletableFuture.completedFuture(null), Duration.ZERO, report -> CompletableFuture.completedFuture(null)); }
     public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause,
             java.util.function.Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
+        this(watch, greeting, pause, null, deliver);
+    }
+    public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause, GitHubBrief briefing,
+            java.util.function.Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
+        this.briefing = briefing;
         this.watch = java.util.Objects.requireNonNull(watch);
         announcements = new ResetAnnouncements(greeting, pause, deliver, error -> {
             voiceStatus = "语音未播出，请检查语音设置。";
             if (initialized) Platform.runLater(() -> { if (!disposed && stage != null) status.setText(voiceStatus); });
         });
+    }
+
+    public void start(CompletableFuture<Void> resetReady) {
+        if (briefing != null) briefing.start(resetReady, (text, allowed) ->
+                announcements.enqueue(new ResetWatch.ManualReport(watch.status(), text, null), allowed));
     }
 
     public void announce(List<Notice> news) {
@@ -78,7 +87,7 @@ public final class ResetWatchWindow {
         });
     }
 
-    private static Label label(String id, String text, String color, int size) {
+    static Label label(String id, String text, String color, int size) {
         var value = new Label(text);
         value.setId(id);
         value.setStyle("-fx-text-fill: " + color + "; -fx-font-size: " + size + "px;");
@@ -88,7 +97,7 @@ public final class ResetWatchWindow {
         value.setMaxWidth(Double.MAX_VALUE);
         return value;
     }
-    private static HBox row(javafx.scene.Node left, javafx.scene.Node right) {
+    static HBox row(javafx.scene.Node left, javafx.scene.Node right) {
         var gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         var line = new HBox(8, left, gap, right);
@@ -97,9 +106,9 @@ public final class ResetWatchWindow {
     }
 
     private void create() {
-        stage = new Stage(); stage.setTitle("Tibo 动态"); stage.setAlwaysOnTop(true);
-        stage.setWidth(560); stage.setHeight(610); stage.setMinWidth(456); stage.setMinHeight(490);
-        var title = label("reset-watch-title", "Tibo 动态", "#faf7ff", 21);
+        stage = new Stage(); stage.setTitle("GitHub 与重置"); stage.setAlwaysOnTop(true);
+        stage.setWidth(560); stage.setHeight(640); stage.setMinWidth(456); stage.setMinHeight(490);
+        var title = label("reset-watch-title", "Codex 额度重置", "#faf7ff", 17);
         title.setStyle(title.getStyle() + "-fx-font-weight: bold;");
         var account = label("reset-watch-handle", "@thsottiaux", "#b4a9c9", 13);
         var heading = new HBox(10, title, account);
@@ -107,8 +116,7 @@ public final class ResetWatchWindow {
         enabled = new CheckBox("自动监控"); enabled.setId("reset-watch-enabled");
         enabled.setStyle("-fx-text-fill: #eeeaf4; -fx-mark-color: #54328b;");
         enabled.setOnAction(event -> { if (!updating) operation(watch.setEnabled(enabled.isSelected())); });
-        var explanation = label("reset-watch-explanation", "近 7 天精选 · 启动时检查，之后每 12 小时一次", "#beb6cf", 12);
-        filters = new HBox(6);
+        var explanation = label("reset-watch-explanation", "近 7 天的重置消息与有效预告 · 启动时检查，之后每 12 小时一次", "#beb6cf", 12);
         cards = new VBox(9); cards.setFillWidth(true); cards.setPadding(new Insets(0, 4, 0, 0));
         scroll = new ScrollPane(cards);
         scroll.setId("reset-watch-feed"); scroll.setFitToWidth(true);
@@ -123,36 +131,40 @@ public final class ResetWatchWindow {
         check = new Button("手动检查并播报"); check.setId("reset-watch-check"); check.setOnAction(event -> manualCheck());
         check.setStyle("-fx-background-color: #c7b6fa; -fx-text-fill: #24183e; -fx-background-radius: 8; -fx-padding: 8 14; -fx-cursor: hand;");
         var footer = row(new VBox(1, checked, ResetLinks.credit()), check);
-        var page = new VBox(11, row(heading, enabled), explanation, filters, scroll, report, status, footer);
-        page.setId("reset-watch-settings"); page.setPadding(new Insets(18, 20, 17, 20));
+        var resets = new VBox(11, row(heading, enabled), explanation, scroll, report, status, footer);
+        resets.setId("reset-watch-settings");
+        VBox.setVgrow(resets, Priority.ALWAYS);
+        var page = new VBox(15, resets);
+        if (briefing != null) {
+            var github = new GitHubPane(briefing);
+            VBox.setVgrow(github, Priority.ALWAYS);
+            var newsTab = new Button("GitHub 速报");
+            var resetTab = new Button("额度重置");
+            newsTab.setId("github-tab"); resetTab.setId("reset-tab");
+            var tabs = new HBox(5, newsTab, resetTab);
+            newsTab.setOnAction(event -> select(page, github, newsTab, resetTab));
+            resetTab.setOnAction(event -> select(page, resets, resetTab, newsTab));
+            page.getChildren().setAll(tabs, github);
+            select(page, github, newsTab, resetTab);
+        }
+        page.setPadding(new Insets(18, 20, 17, 20));
         page.setStyle(UiFonts.fxStyle("-fx-background-color: #201e2b; -fx-font-size: 13px;"));
         stage.setScene(new Scene(page));
         stage.setOnHidden(event -> { revision++; unsubscribe.run(); unsubscribe = () -> {}; report.setVisible(false); });
     }
 
-    private Button filter(Topic topic) {
-        long count = items.stream().filter(item -> topic == null || item.kind().topic() == topic).count();
-        var button = new Button((topic == null ? "全部" : topic.label) + "  " + count);
-        button.setId("tibo-filter-" + (topic == null ? "all" : topic.name().toLowerCase(java.util.Locale.ROOT)));
-        button.setStyle("-fx-cursor: hand; -fx-background-radius: 7; -fx-padding: 6 10; -fx-font-size: 12px;"
-                + (selected == topic ? "-fx-background-color: #52436d; -fx-text-fill: #f2eaff;"
-                                     : "-fx-background-color: #2b293a; -fx-text-fill: #beb7d0;"));
-        button.setOnAction(event -> { selected = topic; render(); });
-        return button;
+    private void select(VBox page, VBox content, Button active, Button other) {
+        String style = "-fx-background-radius: 8; -fx-padding: 7 15; -fx-font-weight: bold; -fx-cursor: hand;";
+        active.setStyle(style + "-fx-background-color: #52436d; -fx-text-fill: #f2eaff;");
+        other.setStyle(style + "-fx-background-color: #2b293a; -fx-text-fill: #beb7d0;");
+        if (page.getChildren().get(1) != content) page.getChildren().set(1, content);
     }
 
     private void render() {
-        filters.getChildren().setAll(filter(null));
-        for (Topic topic : Topic.values()) filters.getChildren().add(filter(topic));
         cards.getChildren().clear();
         int index = 0;
         for (var notice : items) {
-            if (selected != null && selected != notice.kind().topic()) continue;
-            String color = switch (notice.kind().topic()) {
-                case MODEL -> "#d2bcff";
-                case TECH -> "#8cded5";
-                case QUOTA -> "#f5cd98";
-            };
+            String color = notice.resetAt() == null ? "#d2bcff" : "#f5cd98";
             String suffix = index++ == 0 ? "" : "-" + index;
             var kind = label("reset-watch-latest" + suffix, notice.kind().label, color, 12);
             kind.setStyle(kind.getStyle() + "-fx-font-weight: bold;");
@@ -173,7 +185,7 @@ public final class ResetWatchWindow {
             cards.getChildren().add(card);
         }
         if (index == 0) {
-            var empty = label("tibo-empty", items.isEmpty() ? "近 7 天还没有收录重要动态。" : "近 7 天没有这类动态。", "#bcb5d2", 13);
+            var empty = label("tibo-empty", "近 7 天没有重置消息，也没有待生效的预告。", "#bcb5d2", 13);
             empty.setPadding(new Insets(28, 12, 28, 12)); empty.setAlignment(Pos.CENTER);
             cards.getChildren().add(empty);
         }
@@ -213,5 +225,5 @@ public final class ResetWatchWindow {
     }
     private static String time(Instant value) { return value.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MM-dd HH:mm")); }
     public void hide() { if (!initialized) return; Platform.runLater(() -> { if (stage != null) stage.hide(); }); }
-    public void dispose() { disposed = true; announcements.close(); if (!initialized) return; Platform.runLater(() -> { revision++; unsubscribe.run(); if (stage != null) stage.close(); }); }
+    public void dispose() { disposed = true; if (briefing != null) briefing.close(); announcements.close(); if (!initialized) return; Platform.runLater(() -> { revision++; unsubscribe.run(); if (stage != null) stage.close(); }); }
 }

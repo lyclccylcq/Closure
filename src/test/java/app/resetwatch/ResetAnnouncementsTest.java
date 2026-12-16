@@ -27,15 +27,18 @@ class ResetAnnouncementsTest {
         try (var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO, report -> {
             delivered.add(report.text()); return delivered.size() == 1 ? firstAudio : CompletableFuture.completedFuture(null);
         }, error -> fail(error), scheduler)) {
-            queue.submit(message("第一次"), () -> true); queue.submit(message("第二次"), () -> true); scheduler.runReady();
+            var first = queue.enqueue(message("第一次"), () -> true);
+            var second = queue.enqueue(message("第二次"), () -> true); scheduler.runReady();
+            assertFalse(first.isDone()); assertFalse(second.isDone());
             assertEquals(List.of("第一次"), delivered); firstAudio.complete(null); scheduler.runReady(); assertEquals(List.of("第一次", "第二次"), delivered);
+            assertNull(first.get(1, TimeUnit.SECONDS)); assertNull(second.get(1, TimeUnit.SECONDS));
         }
     }
     @Test void pausedAutomaticEntryDropsWhileManualEntryCanStillReport() throws Exception {
         var time = new Time(); var scheduler = new Scheduler(time); var greeting = new CompletableFuture<Void>(); var enabled = new AtomicBoolean(true); var delivered = new ArrayList<String>();
         try (var queue = new ResetAnnouncements(greeting, Duration.ZERO, report -> { delivered.add(report.text()); return CompletableFuture.completedFuture(null); }, error -> fail(error), scheduler)) {
-            queue.submit(message("自动"), enabled::get); queue.submit(message("手动"), () -> true); scheduler.runReady();
-            enabled.set(false); greeting.complete(null); scheduler.runReady(); assertEquals(List.of("手动"), delivered);
+            var skipped = queue.enqueue(message("自动"), enabled::get); queue.submit(message("手动"), () -> true); scheduler.runReady();
+            enabled.set(false); greeting.complete(null); scheduler.runReady(); assertEquals(List.of("手动"), delivered); assertTrue(skipped.isCancelled());
         }
     }
     @Test void errorsAreSurfacedOnceAndDoNotBlockFollowingRequests() throws Exception {
@@ -58,7 +61,9 @@ class ResetAnnouncementsTest {
     @Test void closeCancelsOnlyItsCurrentDeliveryAndDropsQueuedReports() throws Exception {
         var time = new Time(); var scheduler = new Scheduler(time); var audio = new CompletableFuture<Void>(); var delivered = new ArrayList<String>(); var errors = new ArrayList<Throwable>();
         var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO, report -> { delivered.add(report.text()); return audio; }, errors::add, scheduler);
-        queue.submit(message("当前"), () -> true); queue.submit(message("不得播出"), () -> true); scheduler.runReady(); queue.close();
+        var playing = queue.enqueue(message("当前"), () -> true); var pending = queue.enqueue(message("不得播出"), () -> true);
+        scheduler.runReady(); queue.close();
+        assertTrue(playing.isCancelled()); assertTrue(pending.isCancelled());
         assertTrue(audio.isCancelled()); assertEquals(List.of("当前"), delivered); assertTrue(errors.isEmpty());
     }
 }

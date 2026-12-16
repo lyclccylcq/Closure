@@ -129,12 +129,32 @@ class ResetWatchPolicyTest {
         var preview = pending("10001", time.instant(), time.instant().plusSeconds(21600));
         try (var h = new Harness(path, time)) { h.data.set(List.of(preview)); h.start(); }
         try (var h = new Harness(path, time)) {
-            h.data.set(List.of(preview)); h.start(); assertEquals(0, h.calls.get());
-            h.advance(59); assertEquals(0, h.calls.get()); h.advance(1);
+            h.data.set(List.of(preview));
+            var first = h.watch.start().thenApply(done -> List.copyOf(h.announcements));
+            h.start(); assertEquals(0, h.calls.get()); assertFalse(first.isDone());
+            h.advance(59); assertEquals(0, h.calls.get()); assertFalse(first.isDone()); h.advance(1);
+            assertEquals(List.of(preview), first.get(1, TimeUnit.SECONDS));
             assertEquals(1, h.calls.get()); assertEquals(List.of(preview), h.announcements);
             assertEquals(time.instant().plusSeconds(TWELVE_HOURS), h.watch.status().nextCheck());
         }
     }
+    @Test void pausedOfflineAndLongRateLimitAllReleaseNextBriefing() throws Exception {
+        var time = new Time();
+        for (String state : List.of("offline", "limited", "paused")) {
+            Path path = temp.resolve(state);
+            try (var first = new Harness(path, time)) {
+                if ("paused".equals(state)) first.enable(false);
+                else if ("limited".equals(state)) first.failure.set(new FeedException("wait", Duration.ofHours(4)));
+                else first.failure.set(new IOException());
+                first.start(); assertTrue(first.watch.start().isDone());
+            }
+            if ("offline".equals(state)) continue;
+            try (var retry = new Harness(path, time)) {
+                retry.start(); assertTrue(retry.watch.start().isDone()); assertEquals(0, retry.calls.get());
+            }
+        }
+    }
+
     @Test void manualChecksPreserveAutomaticDeadlineAndPausedState() throws Exception {
         try (var h = new Harness(temp.resolve("manual"), new Time())) {
             h.start(); var due = h.watch.status().nextCheck();

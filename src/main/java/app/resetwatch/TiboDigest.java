@@ -5,33 +5,21 @@ import java.time.Instant;
 import java.util.*;
 import static app.resetwatch.ResetFeed.*;
 
-/** A small rolling window, separate from the durable receipt log. */
+/** The server can withdraw a preview. Only current structured records enter a refreshed digest. */
 final class TiboDigest {
-    static final Duration WINDOW = Duration.ofDays(7);
-    private static final int PER_TOPIC = 4;
-    static final int CAPACITY = Topic.values().length * PER_TOPIC;
+    static final int CAPACITY = 12; // Maximum stored by the former three-topic cache.
     private TiboDigest() { }
 
-    static List<Notice> recent(List<Notice> previous, List<Notice> fetched, Instant now) {
-        // Keep rotated posts, never replay a withdrawn preview.
+    static List<Notice> recent(List<Notice> records, Instant now) {
         var byPost = new LinkedHashMap<String, Notice>();
-        for (var old : previous) if (old.kind().post()) byPost.put(old.postId(), old);
-        for (var item : fetched) {
+        for (Notice item : records) {
             if (item.at().isAfter(now.plusSeconds(300))) continue;
-            if (item.kind() == Kind.PREVIEW && item.resetAt() != null && !item.pendingAt(now)) continue;
+            if (item.resetAt() != null && !item.pendingAt(now)) continue;
+            if (!item.pendingAt(now) && item.at().isBefore(now.minus(Duration.ofDays(7)))) continue;
             byPost.put(item.postId(), item);
         }
-        var sorted = byPost.values().stream()
-                .filter(n -> n.pendingAt(now) || !n.at().isBefore(now.minus(WINDOW)))
+        return byPost.values().stream()
                 .sorted(Comparator.comparing((Notice n) -> n.pendingAt(now)).thenComparing(Notice::at).reversed())
-                .toList();
-        var counts = new EnumMap<Topic, Integer>(Topic.class);
-        var result = new ArrayList<Notice>();
-        int usage = 0;
-        for (var item : sorted) {
-            if (item.kind() == Kind.USAGE && ++usage > 2) continue;
-            if (counts.merge(item.kind().topic(), 1, Integer::sum) <= PER_TOPIC) result.add(item);
-        }
-        return List.copyOf(result);
+                .limit(4).toList();
     }
 }
