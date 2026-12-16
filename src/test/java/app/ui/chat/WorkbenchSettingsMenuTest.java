@@ -57,8 +57,8 @@ class WorkbenchSettingsMenuTest {
                 fx(() -> {
                     assertTrue(root(workbench).lookup("#workbench-more").isMouseTransparent());
                     Button shortcut = (Button) root(workbench).lookup("#workbench-reset-watch");
-                    assertEquals("Tibo 动态", shortcut.getText());
-                    assertTrue(settings(workbench).getTooltip().getText().contains("Tibo 动态"));
+                    assertEquals("GitHub 与重置", shortcut.getText());
+                    assertTrue(settings(workbench).getTooltip().getText().contains("GitHub 与重置"));
                     shortcut.fire();
                     return null;
                 });
@@ -70,7 +70,7 @@ class WorkbenchSettingsMenuTest {
                 ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
                 fx(() -> {
                     assertEquals(3, menu.getItems().size());
-                    assertEquals("Tibo 动态", menu.getItems().get(2).getText());
+                    assertEquals("GitHub 与重置", menu.getItems().get(2).getText());
                     assertEquals("workbench-reset-watch-menu", menu.getItems().get(2).getId());
                     assertEquals("API 账户管理", menu.getItems().get(0).getText());
                     assertEquals("会话与记忆", menu.getItems().get(1).getText());

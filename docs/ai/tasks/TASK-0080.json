@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0080",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "Add daily GitHub highlights and keep Codex alerts focused on resets",
+  "objective": "Limit the Tibo monitor to quota resets. Introduce three recent GitHub projects on the first daily launch after weather and any reset, with AI and developer tools prioritized and other popular projects represented.",
+  "architecture": [
+    "Codex direct implementation on an isolated main checkout under the existing CI and merge authorization. Keep the structured reset feed, deadline validation, polling, pause and receipt settings. Ignore legacy non-reset posts on upgrade.",
+    "Fetch public GitHub Trending on a background thread. If unavailable, label a separate GitHub REST selection of recently created repositories ranked by total stars. Bound network time and payloads. Use local rules and typed metadata for short Chinese speech, with linked descriptions available for reading.",
+    "Share the existing desktop and Lambda alert entry and serialized speech queue. Gate the first daily briefing on weather and startup reset resolution. Keep a separate daily preference, local date, bounded cache, refresh and manual playback.",
+    "Update the exact test mapping for the new feature and menu texts with conservative fallback. Verify native UI and playback using fixtures. Deliver the verified merge through the current desktop launcher, retaining its runtime and rollback option."
+  ],
+  "non_goals": [
+    "No authenticated GitHub activity in the product, external summarization, new subscription, real voice in checks, auto-installation of projects, personal quota queries, extra scheduled services or modification of private configuration."
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/resetwatch/ResetFeed.java",
+    "src/main/java/app/resetwatch/ResetWatch.java",
+    "src/main/java/app/resetwatch/ResetAnnouncements.java",
+    "src/main/java/app/resetwatch/ResetMessages.java",
+    "src/main/java/app/resetwatch/TiboPosts.java",
+    "src/main/java/app/resetwatch/TiboDigest.java",
+    "src/main/java/app/githubbrief/*.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/main/java/app/ui/resetwatch/GitHubPane.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
+    "src/test/java/app/resetwatch/TiboDigestTest.java",
+    "src/test/java/app/resetwatch/ResetMessagesTest.java",
+    "src/test/java/app/resetwatch/ResetWatchPolicyTest.java",
+    "src/test/java/app/resetwatch/ResetAnnouncementsTest.java",
+    "src/test/java/app/githubbrief/*Test.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java",
+    "src/test/java/app/resetwatch/ResetWatchManualReportTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "Only confirmed, forecast and banked quota reset events remain. Existing preferences and reset receipts survive the upgrade. The 24 hour rule, active forecast replay and 12 hour checks remain.",
+      "verification": "Use a mixed prior cache, synthetic public rows, restart and virtual-time fixtures plus the native reset controls."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Provide three distinct recent GitHub highlights, favoring AI and developer tools while retaining general interest. Clearly distinguish daily star gains, recent totals and cached information. Validate public repository links and never read arbitrary remote text aloud.",
+      "verification": "Inspect both public formats, use fixtures for malformed, untrusted and partial results, ordering, timeouts, fallback and availability."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Speak one daily briefing on first launch in local time, after the greeting and any eligible reset. Do not overlap, acknowledge a failed attempt as delivered or repeatedly announce the same day. Handle paused monitors, muted speech, offline use and disposal.",
+      "verification": "Exercise queue and clock behavior, day boundaries, failure and restart, independent preferences and a controlled native greeting, reset and GitHub sequence."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "Make both topics easy to reach from desktop and Lambda. Allow manual browsing, refresh and replay. Show meaningful project labels, source links, timing and states. Keep bounded captions.",
+      "verification": "Check the exact affected plan, guide, native controls and captures, run scoped tests and packaging. Verify merged CI, local installation and isolated startup on delivery."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "GitHub may change its public page or limit unauthenticated requests. Local topic matching can miss nuanced projects. Voice availability depends on the configured service. No live model or speech synthesis in verification."
+  ],
+  "rollback": "Revert this PR as a unit or use the desktop installer rollback. Reset preferences remain compatible and GitHub has independent local state.",
+  "review_budget": {
+    "max_diff_bytes": 190000
+  }
+}

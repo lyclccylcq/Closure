@@ -38,6 +38,7 @@ public final class ResetWatch implements AutoCloseable {
     private ScheduledFuture<?> timer;
     private Instant lastAttempt = Instant.EPOCH, notBefore = Instant.EPOCH;
     private Instant automaticDue;
+    private final CompletableFuture<Void> startupChecked = new CompletableFuture<>();
 
     public static ResetWatch userDefault() {
         var feed = new ResetFeed();
@@ -63,12 +64,14 @@ public final class ResetWatch implements AutoCloseable {
     public Runnable subscribe(Consumer<Status> listener) {
         listeners.add(listener); listener.accept(status); return () -> listeners.remove(listener);
     }
-    public void start() {
+    /** Completes after the initial reset (if any) enters the shared speech queue. */
+    public CompletableFuture<Void> start() {
         if (!closed.get() && started.compareAndSet(false, true)) submit(() -> {
-            try { load(); if (enabledGate.get()) poll(Cause.STARTUP); }
-            catch (Exception error) { publish(false, false, null, "提醒设置读取失败，未开始监控；可在设置中重试。"); }
+            try { load(); if (enabledGate.get()) poll(Cause.STARTUP); else startupChecked.complete(null); }
+            catch (Exception error) { startupChecked.complete(null); publish(false, false, null, "提醒设置读取失败，未开始监控；可在设置中重试。"); }
             return status;
         });
+        return startupChecked.copy();
     }
     public CompletableFuture<Status> setEnabled(boolean enabled) {
         long revision = controls.incrementAndGet(); enabledGate.set(enabled);
@@ -80,6 +83,7 @@ public final class ResetWatch implements AutoCloseable {
                 save(next); state = next;
                 if (timer != null) timer.cancel(false);
                 automaticDue = null;
+                startupChecked.complete(null);
                 publish(enabled, false, null, enabled ? "监控已开启，每 12 小时检查一次。" : "监控已暂停。");
                 if (enabled) schedule(Duration.ZERO, Cause.ENABLE);
                 return status;
@@ -114,7 +118,7 @@ public final class ResetWatch implements AutoCloseable {
         });
     }
     private List<Notice> visible() {
-        return state == null ? List.of() : TiboDigest.recent(List.of(), state.recent, clock.instant());
+        return state == null ? List.of() : TiboDigest.recent(state.recent, clock.instant());
     }
     private static boolean fresh(Notice item, Instant now) {
         return !item.at().isBefore(now.minus(Duration.ofHours(24))) || item.pendingAt(now);
@@ -131,14 +135,16 @@ public final class ResetWatch implements AutoCloseable {
         Instant now = clock.instant();
         Instant allowed = notBefore.isAfter(lastAttempt.plusSeconds(60)) ? notBefore : lastAttempt.plusSeconds(60);
         if (now.isBefore(allowed)) {
-            if (!manual) schedule(Duration.between(now, allowed), cause); // Preserve a deferred launch check's identity.
+            if (!manual) schedule(Duration.between(now, allowed), cause);
+            // Wait through a quick restart, but never hold another service for a prolonged rate limit.
+            if (cause == Cause.STARTUP && allowed.isAfter(now.plusSeconds(60))) startupChecked.complete(null);
             publish(enabledGate.get(), false, nextAutomatic(), cause == Cause.REPORT
                     ? "刚检查过或消息源要求等待，本次使用已保存的记录通报。"
                     : "刚检查过或消息源要求等待，稍后再检查；不会重复请求或播报。");
             return status;
         }
         long revision = controls.get(); lastAttempt = now; notBefore = now.plusSeconds(60);
-        publish(enabledGate.get(), true, nextAutomatic(), "正在检查 Tibo 的最新动态…");
+        publish(enabledGate.get(), true, nextAutomatic(), "正在检查额度重置消息…");
         Duration nextDelay = INTERVAL;
         try {
             save(state); // Persist the request fence before touching the public server.
@@ -148,7 +154,7 @@ public final class ResetWatch implements AutoCloseable {
                 throw new IOException("消息源数据已过期。");
             if (snapshot.retryAfter() != null) notBefore = now.plus(snapshot.retryAfter());
             LinkedHashSet<String> receipts = new LinkedHashSet<>(state.seen);
-            List<Notice> recent = TiboDigest.recent(state.recent, snapshot.notices(), now);
+            List<Notice> recent = TiboDigest.recent(snapshot.notices(), now);
             var alerts = new ArrayList<Notice>();
             for (Notice notice : recent) {
                 boolean unseen = !receipts.contains(notice.key());
@@ -170,7 +176,7 @@ public final class ResetWatch implements AutoCloseable {
                     : enabledGate.get() ? "检查完成，后续每 12 小时检查一次。" : "检查完成，自动监控仍暂停。");
             if (cause != Cause.REPORT && !alerts.isEmpty() && !closed.get() && enabledGate.get() && revision == controls.get()) {
                 try { notification.accept(List.copyOf(alerts)); }
-                catch (RuntimeException error) { publish(true, false, nextAutomatic(), "新消息已记录，请在 Tibo 动态中查看。"); }
+                catch (RuntimeException error) { publish(true, false, nextAutomatic(), "新消息已记录，请在额度重置中查看。"); }
             }
         } catch (Exception error) {
             if (closed.get() || (!manual && !enabledGate.get()) || revision != controls.get()) return status;
@@ -181,6 +187,8 @@ public final class ResetWatch implements AutoCloseable {
             publish(enabledGate.get(), false, nextAutomatic(), enabledGate.get()
                     ? "检查失败，保留上次记录。下次自动检查在 12 小时后或限流结束后。"
                     : "检查失败，保留上次记录。自动监控仍暂停。");
+        } finally {
+            if (cause == Cause.STARTUP) startupChecked.complete(null);
         }
         return status;
     }
@@ -235,14 +243,20 @@ public final class ResetWatch implements AutoCloseable {
             if (properties.containsKey("digest.count")) {
                 int size = Integer.parseInt(properties.getProperty("digest.count"));
                 if (size < 0 || size > TiboDigest.CAPACITY) throw new IllegalArgumentException();
-                for (int i = 0; i < size; i++) records.add(Objects.requireNonNull(readNotice(properties, "digest." + i + ".")));
+                for (int i = 0; i < size; i++) {
+                    String prefix = "digest." + i + ".";
+                    // Older releases also cached model, engineering and usage posts.
+                    if (Set.of("MODEL", "TECH", "USAGE").contains(properties.getProperty(prefix + "kind", ""))) continue;
+                    records.add(Objects.requireNonNull(readNotice(properties, prefix)));
+                }
             } else if (latest != null) records.add(latest);
-            List<Notice> recent = TiboDigest.recent(List.of(), records, clock.instant());
+            List<Notice> recent = TiboDigest.recent(records, clock.instant());
             latest = recent.isEmpty() ? null : recent.getFirst();
             return new State(enabled, seeded, List.copyOf(seen), checked, latest, history != null ? history : latest, recent);
         } catch (RuntimeException error) { throw new IOException("提醒记录格式无法识别，原文件已保留。"); }
     }
     private static Notice readNotice(Properties values, String prefix) {
+        if (Set.of("MODEL", "TECH", "USAGE").contains(values.getProperty(prefix + "kind", ""))) return null;
         return values.containsKey(prefix + "id") ? new Notice(values.getProperty(prefix + "id"), Kind.valueOf(values.getProperty(prefix + "kind")),
                 Instant.parse(values.getProperty(prefix + "at")), values.getProperty(prefix + "summary"), java.net.URI.create(values.getProperty(prefix + "url")),
                 values.containsKey(prefix + "reset_at") ? Instant.parse(values.getProperty(prefix + "reset_at")) : null) : null;
@@ -265,8 +279,8 @@ public final class ResetWatch implements AutoCloseable {
         for (int i = 0; i < next.seen.size(); i++) values.setProperty("seen." + i, next.seen.get(i));
         if (next.checkedAt != null) values.setProperty("checked", next.checkedAt.toString());
         // Keep the legacy fields readable to reset-only versions of Closure.
-        if (next.latest != null && !next.latest.kind().post()) putNotice(values, "last.", next.latest);
-        if (next.history != null && !next.history.kind().post()) putNotice(values, "history.", next.history);
+        putNotice(values, "last.", next.latest);
+        putNotice(values, "history.", next.history);
         values.setProperty("digest.count", "" + next.recent.size());
         for (int i = 0; i < next.recent.size(); i++) putNotice(values, "digest." + i + ".", next.recent.get(i));
         Path parent = path.getParent(); boolean created = !Files.exists(parent, LinkOption.NOFOLLOW_LINKS);
@@ -282,7 +296,7 @@ public final class ResetWatch implements AutoCloseable {
     }
     @Override public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        enabledGate.set(false); controls.incrementAndGet(); worker.shutdownNow();
+        enabledGate.set(false); controls.incrementAndGet(); startupChecked.cancel(false); worker.shutdownNow();
         for (var operation : operations) operation.cancel(false);
         listeners.clear(); notification = notice -> {};
         try { connection.close(); } catch (Exception ignored) { }
