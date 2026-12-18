@@ -82,6 +82,13 @@ class WorkbenchArtWindowTest {
                     Path output = Files.createDirectories(Path.of("target/workbench-art"));
                     ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),
                             "png", output.resolve("workbench-conversation.png").toFile());
+                    var summary = (ToggleButton) view.lookup("#workbench-toggle-summary");
+                    double width = editor.getWidth();
+                    summary.fire();
+                    ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),
+                            "png", output.resolve("workbench-summary.png").toFile());
+                    assertEquals(width, editor.getWidth(), .5);
+                    summary.fire();
                     var sidebar = (ToggleButton) view.lookup("#workbench-toggle-navigation");
                     sidebar.fire();
                     var quick = (Button) view.lookup("#workbench-quick-add");

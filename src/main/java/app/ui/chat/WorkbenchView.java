@@ -379,35 +379,38 @@ final class WorkbenchView extends BorderPane {
     void setSettingsAction(Runnable action) { openSettings = Objects.requireNonNull(action); }
 
     void showPetFrame(BufferedImage image, Runnable interact) {
-        if (petDock == null) {
-            petDock = new WorkbenchPetDock(interact);
-            // A project can already be open when the first desktop frame arrives.
-            panels.getItems().remove(project);
-            project.useCompactLayout();
-            dockedSummary.setContent(project);
-            dockedSummary.setFitToWidth(true);
-            dockedSummary.setFitToHeight(true);
-            dockedSummary.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-            dockedSummary.getStyleClass().add("workbench-docked-summary");
-            abovePet.setAlignment(Pos.TOP_RIGHT);
-            abovePet.setMinSize(0, 0);
-            abovePet.setPrefHeight(0);
-            if (showSummary.isSelected()) abovePet.getChildren().add(dockedSummary);
-            VBox.setVgrow(abovePet, Priority.ALWAYS);
-
-            VBox column = new VBox(abovePet, petDock);
-            column.setAlignment(Pos.BOTTOM_RIGHT);
-            column.getStyleClass().add("workbench-companion-column");
-            dockedSummary.maxHeightProperty().bind(column.heightProperty().multiply(.54));
-            SplitPane.setResizableWithParent(column, false);
-            panels.getStyleClass().add("workbench-docked");
-            panels.getItems().add(column);
-            // Start at the existing dock's minimum width. Only a divider drag widens it.
-            panels.setDividerPositions(1);
-            Session selected = sessions.getSelectionModel().getSelectedItem();
-            if (selected != null) selected.chat.useDockedCompanion();
-        }
+        if (petDock == null) attachPetDock(interact);
         petDock.showFrame(image);
+    }
+
+    private void attachPetDock(Runnable interact) {
+        petDock = new WorkbenchPetDock(interact);
+        // A project can already be open when the first desktop frame arrives.
+        panels.getItems().remove(project);
+        project.useCompactLayout();
+        // At minimum height a notice above the model can temporarily shorten the summary.
+        dockedSummary.setContent(project);
+        dockedSummary.setFitToWidth(true);
+        dockedSummary.setFitToHeight(true);
+        dockedSummary.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        dockedSummary.getStyleClass().add("workbench-docked-summary");
+        abovePet.setAlignment(Pos.TOP_RIGHT);
+        abovePet.setMinSize(0, 0);
+        abovePet.setPrefHeight(0);
+        if (showSummary.isSelected()) abovePet.getChildren().add(dockedSummary);
+        VBox.setVgrow(abovePet, Priority.ALWAYS);
+
+        VBox column = new VBox(8, abovePet, petDock);
+        column.setAlignment(Pos.BOTTOM_RIGHT);
+        column.getStyleClass().add("workbench-companion-column");
+        dockedSummary.maxHeightProperty().bind(column.heightProperty().multiply(.54));
+        SplitPane.setResizableWithParent(column, false);
+        panels.getStyleClass().add("workbench-docked");
+        panels.getItems().add(column);
+        // Start at the existing dock's minimum width. Only a divider drag widens it.
+        panels.setDividerPositions(1);
+        Session selected = sessions.getSelectionModel().getSelectedItem();
+        if (selected != null) selected.chat.useDockedCompanion();
     }
 
     void showPetBubble(String text, javafx.util.Duration duration) {

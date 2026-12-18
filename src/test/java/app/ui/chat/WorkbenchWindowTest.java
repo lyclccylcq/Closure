@@ -299,6 +299,9 @@ class WorkbenchWindowTest {
             assertTrue(preview().getText().contains("刷新后的注释。"));
             assertFalse(preview().isEditable());
             assertTrue(files().getHeight() >= 54 && preview().getHeight() >= 52);
+            var container = (javafx.scene.control.ScrollPane) view().lookup(".workbench-docked-summary");
+            assertTrue(container.getContent().getLayoutBounds().getHeight() <= container.getViewportBounds().getHeight() + 1,
+                    "At minimum size the list and preview should fit before a notice appears");
             var model = view().lookup("#workbench-mascot");
             var position = model.localToScene(model.getBoundsInLocal());
             view().showResetNotice("博士，项目改动已经更新。".repeat(20), javafx.util.Duration.seconds(15));
@@ -320,6 +323,11 @@ class WorkbenchWindowTest {
             double fraction = summary.getLayoutBounds().getHeight() / column.getLayoutBounds().getHeight();
             assertTrue(fraction >= .45 && fraction <= .56, "Populated summary should use about half the column");
             assertSame(summary, column.lookup("#workbench-summary-pane"));
+            for (String selector : List.of("#workbench-summary-totals", ".workbench-added", ".workbench-removed")) {
+                var label = (Label) summary.lookup(selector);
+                assertEquals(label.getText(), ((javafx.scene.text.Text) label.lookup(".text")).getText(),
+                        "The narrow column must show the change counts");
+            }
             return null;
         });
 
