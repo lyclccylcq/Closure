@@ -126,9 +126,6 @@
     -fx-border-color: #ffbfd8;
 }
 
-.workbench-conversation {
-    -fx-background-color: linear-gradient(to bottom right, #101319, #14171e 65%, #1a1d26), -closure-lines;
-}
 .workbench-chat, .workbench-welcome { -fx-background-color: transparent; }
 
 .workbench-welcome-name {
@@ -196,10 +193,36 @@
     -fx-padding: 0;
 }
 
+.workbench-panels {
+    -fx-background-color: linear-gradient(to bottom right, #101319, #14171e 65%, #1a1d26), -closure-lines;
+}
+
 .workbench-panels > .split-pane-divider,
 .workbench-browser > .split-pane-divider {
     -fx-padding: 0 2 0 0;
     -fx-background-color: #3e2957;
+}
+
+.workbench-docked > .split-pane-divider {
+    -fx-background-color: transparent;
+}
+.workbench-docked > .split-pane-divider:hover {
+    -fx-background-color: #594775;
+}
+
+.workbench-docked-summary, .workbench-docked-summary > .viewport {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+.workbench-docked-summary .workbench-project {
+    -fx-padding: 8;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-border-color: #3f3355;
+}
+.workbench-docked-summary .workbench-preview-pane {
+    -fx-padding: 5 0 0 0;
+    -fx-spacing: 4;
 }
 
 .workbench-browser:vertical > .split-pane-divider {

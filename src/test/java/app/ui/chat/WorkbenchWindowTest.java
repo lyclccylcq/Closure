@@ -289,6 +289,40 @@ class WorkbenchWindowTest {
             return null;
         });
 
+        // The first live frame can arrive after a project and its diff are already open.
+        var frame = app.character.animation.sprite.SpriteModel.local().frame("idle", 0);
+        swing(() -> { window.showPetFrame(frame); return null; });
+        await(() -> view().lookup("#workbench-pet-dock") != null && preview() != null);
+        fx(() -> {
+            capture("workbench-docked-narrow");
+            assertEquals(3, files().getItems().size());
+            assertTrue(preview().getText().contains("刷新后的注释。"));
+            assertFalse(preview().isEditable());
+            assertTrue(files().getHeight() >= 54 && preview().getHeight() >= 52);
+            var model = view().lookup("#workbench-mascot");
+            var position = model.localToScene(model.getBoundsInLocal());
+            view().showResetNotice("博士，项目改动已经更新。".repeat(20), javafx.util.Duration.seconds(15));
+            capture("workbench-docked-notice");
+            var summary = view().lookup(".workbench-docked-summary");
+            var dock = view().lookup("#workbench-pet-dock");
+            assertTrue(summary.localToScene(summary.getLayoutBounds()).getMaxY()
+                    <= dock.localToScene(dock.getLayoutBounds()).getMinY());
+            assertEquals(position, model.localToScene(model.getBoundsInLocal()));
+            view().hidePetBubble();
+            return null;
+        });
+        swing(() -> { window.setSize(1260, 780); return null; });
+        await(() -> view().getWidth() >= 1259);
+        fx(() -> {
+            capture("workbench-docked-preview");
+            var summary = view().lookup("#workbench-summary-pane");
+            var column = view().lookup(".workbench-companion-column");
+            double fraction = summary.getLayoutBounds().getHeight() / column.getLayoutBounds().getHeight();
+            assertTrue(fraction >= .45 && fraction <= .56, "Populated summary should use about half the column");
+            assertSame(summary, column.lookup("#workbench-summary-pane"));
+            return null;
+        });
+
         send("刚才先检查什么？");
         var next = fx(clients::getFirst).take();
         assertEquals(4, next.request().getMessages().size());

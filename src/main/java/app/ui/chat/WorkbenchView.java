@@ -16,6 +16,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.OverrunStyle;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
@@ -46,7 +47,10 @@ final class WorkbenchView extends BorderPane {
     private final ListView<Session> sessions = new ListView<>();
     private final BorderPane conversation = new BorderPane();
     private final Label conversationTitle = new Label();
-    private final SplitPane content = new SplitPane();
+    private final BorderPane content = new BorderPane();
+    private final SplitPane panels = new SplitPane();
+    private final StackPane abovePet = new StackPane();
+    private final ScrollPane dockedSummary = new ScrollPane();
     private final ToggleButton showSummary = new ToggleButton("摘要", WorkbenchTheme.glyph("changes"));
     private double summaryWidth = 306;
     private WorkbenchPetDock petDock;
@@ -133,10 +137,7 @@ final class WorkbenchView extends BorderPane {
             }
         });
         sessions.getSelectionModel().selectedItemProperty().addListener((property, oldValue, selected) -> {
-            if (oldValue != null) {
-                oldValue.chat.setSpeechActive(false);
-                if (petDock != null) oldValue.chat.setCompanion(null);
-            }
+            if (oldValue != null) oldValue.chat.setSpeechActive(false);
             conversationTitle.textProperty().unbind();
             if (selected == null) {
                 conversationTitle.setText("");
@@ -145,7 +146,7 @@ final class WorkbenchView extends BorderPane {
                 if(conversations!=null&&selected.service.persistent())conversations.active(selected.service.conversationId());
                 conversationTitle.textProperty().bind(selected.title);
                 conversation.setCenter(selected.chat);
-                if (petDock != null) selected.chat.setCompanion(petDock);
+                if (petDock != null) selected.chat.useDockedCompanion();
                 selected.chat.setSpeechActive(isVisible() && destination == null);
                 selected.chat.scrollToLatestMessage();
             }
@@ -188,7 +189,7 @@ final class WorkbenchView extends BorderPane {
         navigation.getChildren().addAll(components, WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settingsRow);
         navigation.setId("workbench-navigation");
-        // At 900 px leave room for the changes pane, the companion and a usable draft.
+        // Keep the editor usable beside the right column at the minimum window width.
         navigation.prefWidthProperty().bind(Bindings.min(246, Bindings.max(200, widthProperty().subtract(700))));
         navigation.setMinWidth(0);
         navigation.getStyleClass().add("workbench-navigation");
@@ -230,13 +231,14 @@ final class WorkbenchView extends BorderPane {
         HBox toolbar = new HBox(11, showNavigation, conversationTitle, quickAdd, showSummary);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("workbench-toolbar");
-        conversation.setTop(toolbar);
+        content.setTop(toolbar);
 
         project.setId("workbench-summary-pane");
         project.setMinWidth(245);
         SplitPane.setResizableWithParent(project, false);
-        content.getStyleClass().add("workbench-panels");
-        content.getItems().add(conversation);
+        panels.getStyleClass().add("workbench-panels");
+        panels.getItems().add(conversation);
+        content.setCenter(panels);
         setCenter(content);
         if(conversations==null)newSession();else refreshSessions();
     }
@@ -252,15 +254,18 @@ final class WorkbenchView extends BorderPane {
     }
 
     private void setSummaryVisible(boolean visible) {
-        if (visible) {
-            content.getItems().add(project);
-            project.refresh();
-            double available = content.getWidth();
-            content.setDividerPositions(available > 0 ? 1 - summaryWidth / available : 0.65);
+        if (petDock != null) {
+            if (visible) abovePet.getChildren().add(dockedSummary);
+            else abovePet.getChildren().remove(dockedSummary);
+        } else if (visible) {
+            panels.getItems().add(project);
+            double available = panels.getWidth();
+            panels.setDividerPositions(available > 0 ? 1 - summaryWidth / available : 0.65);
         } else {
             if (project.getWidth() > 0) summaryWidth = project.getWidth();
-            content.getItems().remove(project);
+            panels.getItems().remove(project);
         }
+        if (visible) project.refresh();
     }
 
     private boolean openComponent(ComponentPane next) {
@@ -375,11 +380,32 @@ final class WorkbenchView extends BorderPane {
 
     void showPetFrame(BufferedImage image, Runnable interact) {
         if (petDock == null) {
-            // Leave room for the editor beside the fixed-width companion at minimum window size.
-            conversation.setMinWidth(440);
             petDock = new WorkbenchPetDock(interact);
+            // A project can already be open when the first desktop frame arrives.
+            panels.getItems().remove(project);
+            project.useCompactLayout();
+            dockedSummary.setContent(project);
+            dockedSummary.setFitToWidth(true);
+            dockedSummary.setFitToHeight(true);
+            dockedSummary.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+            dockedSummary.getStyleClass().add("workbench-docked-summary");
+            abovePet.setAlignment(Pos.TOP_RIGHT);
+            abovePet.setMinSize(0, 0);
+            abovePet.setPrefHeight(0);
+            if (showSummary.isSelected()) abovePet.getChildren().add(dockedSummary);
+            VBox.setVgrow(abovePet, Priority.ALWAYS);
+
+            VBox column = new VBox(abovePet, petDock);
+            column.setAlignment(Pos.BOTTOM_RIGHT);
+            column.getStyleClass().add("workbench-companion-column");
+            dockedSummary.maxHeightProperty().bind(column.heightProperty().multiply(.54));
+            SplitPane.setResizableWithParent(column, false);
+            panels.getStyleClass().add("workbench-docked");
+            panels.getItems().add(column);
+            // Start at the existing dock's minimum width. Only a divider drag widens it.
+            panels.setDividerPositions(1);
             Session selected = sessions.getSelectionModel().getSelectedItem();
-            if (selected != null) selected.chat.setCompanion(petDock);
+            if (selected != null) selected.chat.useDockedCompanion();
         }
         petDock.showFrame(image);
     }

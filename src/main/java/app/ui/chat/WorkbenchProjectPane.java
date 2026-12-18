@@ -2,6 +2,7 @@ package app.ui.chat;
 
 import app.ui.UiFonts;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.geometry.Orientation;
@@ -15,6 +16,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
@@ -32,6 +34,7 @@ final class WorkbenchProjectPane extends VBox {
     private final Label previewTitle = new Label("差异预览");
     private final ListView<ProjectChanges.Change> files = new ListView<>();
     private final TextArea preview = new TextArea();
+    private final SplitPane browser = new SplitPane();
     private final Button refresh = new Button("刷新", WorkbenchTheme.refreshIcon());
     private final ReadOnlyObjectWrapper<Path> root = new ReadOnlyObjectWrapper<>();
     private final Consumer<Consumer<Path>> chooseProject;
@@ -86,9 +89,24 @@ final class WorkbenchProjectPane extends VBox {
         previewHeading.setAlignment(Pos.CENTER_LEFT);
         VBox detail = new VBox(8, previewHeading, preview);
         detail.getStyleClass().add("workbench-preview-pane");
-        SplitPane browser = new SplitPane(files, detail); browser.setOrientation(Orientation.VERTICAL); browser.setDividerPositions(.38); browser.getStyleClass().add("workbench-browser"); VBox.setVgrow(browser, Priority.ALWAYS);
+        browser.getItems().addAll(files, detail); browser.setOrientation(Orientation.VERTICAL); browser.setDividerPositions(.38); browser.getStyleClass().add("workbench-browser"); VBox.setVgrow(browser, Priority.ALWAYS);
         getChildren().addAll(heading, project, totals, status, browser);
     }
+    void useCompactLayout() {
+        setMinWidth(0);
+        setSpacing(5);
+        files.setMinHeight(54);
+        preview.setMinHeight(52);
+        // Empty projects need a status, not two unused scrolling surfaces.
+        browser.visibleProperty().bind(Bindings.isNotEmpty(files.getItems()));
+        maxHeightProperty().bind(Bindings.when(browser.visibleProperty()).then(Double.MAX_VALUE).otherwise(Region.USE_PREF_SIZE));
+        browser.managedProperty().bind(browser.visibleProperty());
+        totals.visibleProperty().bind(browser.visibleProperty());
+        totals.managedProperty().bind(totals.visibleProperty());
+        status.visibleProperty().bind(browser.visibleProperty().not().or(refresh.disabledProperty()));
+        status.managedProperty().bind(status.visibleProperty());
+    }
+
     ReadOnlyObjectProperty<Path> directory() { return root.getReadOnlyProperty(); }
     void chooseDirectory() { chooseProject.accept(this::openProject); }
     void openProject(Path directory) {
