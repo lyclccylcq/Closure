@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0083",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "力扣中国站练习陪伴、确认后分级提示与桌宠联动",
+  "objective": "先交付设计需求文档，再逐步实现 Chrome 单题观察、低打扰询问和受限思路提示。博士亲自完成解题，不输出代码或完整解法。",
+  "architecture": [
+    "用户已要求形成设计文档后开始逐步实现。Codex direct implementation in an isolated origin/main worker. Use the scoped test policy and authorized review, PR, CI, merge and delivery flow.",
+    "显式开启 Chrome MV3 当前题页、Native Messaging 与本机私有套接字。活动与结果类别留在本机，保留手动求助。拒绝非练习场景、其他标签和过期消息。",
+    "桌宠入口与独立临时状态，模型只在确认之后选择提示主题和片段位置。本地四级短句，语音遵守静音与取消。"
+  ],
+  "non_goals": [
+    "不采集完整题库和页面、后台源码、键盘文本、凭据或访问私有 API。不自动修改、运行或提交代码。不用于比赛或面试，不接入个人长期记忆。",
+    "不安装或开启用户浏览器扩展，不调用真实 AI 或 TTS，不以离线测试宣称网站兼容及个人体验已验收。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/leetcode-coach.md",
+    "docs/user-guide.md",
+    "browser/leetcode/*",
+    "scripts/leetcode_bridge.py",
+    "scripts/tests/test_leetcode_bridge.py",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/coach/*.java",
+    "src/test/java/app/coach/*.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/coach/*.java",
+    "src/test/java/app/ui/coach/*.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "文档先于实现，包含双计划、授权范围、降级、验收、安装和移除方式。",
+      "verification": "检查历史、设计文档和使用指南。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "单题活动仅在显式开启后经用户私有连接传输，只传有限状态。普通页白名单、前后台、换题、断开和重复结果可验证。",
+      "verification": "合成页面和扩展消息测试，使用临时目录测试主机安装、来源、帧边界和本机套接字。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "反复失败且中间修改后才在停顿时询问，不以空闲判定，区分运行和提交，遵守拒绝、冷却、免打扰与清理。",
+      "verification": "可控时间和状态机覆盖编辑、等待、静默、迟到、通过和切页。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "桌宠右键可开启陪练、主动求助或接受询问，预览确认后才发出独立请求，保留手动和离线入口，退出停止本题提示。",
+      "verification": "原生窗口使用测试替身验证菜单、预览、请求、关闭和取消，核验离线启动。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "提示只按次深入至四级，限定主题和可选行号，阻止模型原文、代码与完整答案展示或朗读，过期响应不可覆盖新进度。",
+      "verification": "模拟模型检查请求最小化、非法响应、片段位置范围、级别与取消。"
+    },
+    {
+      "id": "AC-6",
+      "requirement": "相关映射、构建、CI 与合并后的交付检查覆盖本次修改。",
+      "verification": "审查精确 base/head 计划、变更路径、单元与运行证据，检查合并树与启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "页面布局或语言改变会使部分自动事件无法识别。模型可能选错主题。真实服务、浏览器授权与实际网站仅在用户主动使用后评估。"
+  ],
+  "rollback": "停止本题，移除浏览器扩展和用户级转发程序，回退此 PR 或切换到前一桌面发行版本。无需数据库迁移。",
+  "review_budget": {
+    "max_diff_bytes": 150000
+  }
+}
