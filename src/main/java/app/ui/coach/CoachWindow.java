@@ -1,0 +1,423 @@
+package app.ui.coach;
+
+import app.chat.model.AssistantReply;
+import app.coach.CoachBridge;
+import app.coach.Hint;
+import app.coach.HintSession;
+import app.coach.Practice;
+import app.service.ChatSpeechController;
+import app.ui.UiFonts;
+import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import java.awt.*;
+import java.awt.event.*;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import static app.coach.Practice.Event.*;
+
+/** A private scratchpad, intentionally separate from Lambda and its memory store. Swing EDT only. */
+public final class CoachWindow extends JDialog {
+    private static final Color BASE = new Color(0x151729), PANEL = new Color(0x21243a),
+            TEXT = new Color(0xf0f4ff), DIM = new Color(0xb7bfdc), ACCENT = new Color(0x79e2ed);
+    private static final String QUESTION = "博士，要不要一起看看卡在哪儿了？";
+    private final JFrame pet;
+    private final Supplier<ChatSpeechController> voice;
+    private final BooleanSupplier free;
+    private final HintSession session;
+    private final Path folder;
+    private final Timer monitor = new Timer(500, e -> poll(now()));
+    private final JWindow offer;
+    private final JLabel status = label("手动模式", ACCENT, 13);
+    private final JLabel topic = label("本次材料", TEXT, 15);
+    private final JLabel progress = label("提示", ACCENT, 13);
+    private final JTextArea goal = input("goal", 3);
+    private final JTextArea code = input("snippet", 6);
+    private final JTextArea hint = input("hint", 3);
+    private final JRadioButton idea = option("idea", "找思路"), debug = option("debug", "找疏漏");
+    private final JButton link = button("link", "连接浏览器", false, this::toggle);
+    private final JButton submit = button("confirm", "确认发送并提示", true, this::confirm);
+    private final JButton next = button("next", "再提示一步", false, this::next);
+    private final JButton cancel = button("cancel", "停止", false, this::resetHint);
+    private final JCheckBox aloud = new JCheckBox("朗读短提示");
+    private final JPanel snippet = column();
+    private ChatSpeechController.SpeechSession speaker;
+    private CoachBridge bridge;
+    private Practice practice;
+    private Hint card;
+    private int level;
+    private String slug = "";
+    private long asked, lastSeen;
+    private boolean hidden, pending;
+
+    public CoachWindow(JFrame pet, Supplier<ChatSpeechController> voice, BooleanSupplier free) {
+        this(pet, voice, free, new HintSession(SwingUtilities::invokeLater),
+                Path.of(System.getProperty("user.home"), ".closure-coach"));
+    }
+
+    CoachWindow(JFrame pet, Supplier<ChatSpeechController> voice, BooleanSupplier free,
+                HintSession session, Path folder) {
+        super((Frame)null, "可露 · 力扣陪练", false);
+        this.pet = pet;
+        this.voice = voice;
+        this.free = free;
+        this.session = session;
+        this.folder = folder;
+        setName("coach");
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        offer = new JWindow(pet);
+        offer.setName("coach-offer");
+        offer.setFocusableWindowState(false);
+        offer.setAutoRequestFocus(false);
+        offer.setAlwaysOnTop(true);
+        var ask = column();
+        ask.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ACCENT),
+                BorderFactory.createEmptyBorder(12, 14, 12, 14)));
+        ask.add(row(label(QUESTION, TEXT, 15)));
+        ask.add(row(button("review", "帮我看看", true, () -> { dismiss(false); open(); }),
+                button("later", "我再想想", false, () -> dismiss(false)),
+                button("mute", "这题先别提醒", false, () -> dismiss(true))));
+        offer.setContentPane(ask);
+        offer.pack();
+
+        var choices = new ButtonGroup();
+        choices.add(idea);
+        choices.add(debug);
+        idea.setSelected(true);
+        idea.addActionListener(e -> mode());
+        debug.addActionListener(e -> mode());
+        aloud.setForeground(DIM);
+        aloud.setOpaque(false);
+        aloud.setSelected(true);
+        aloud.setFont(font(12));
+        aloud.addActionListener(e -> { if (!aloud.isSelected()) stopVoice(); });
+        hint.setEditable(false);
+        hint.setForeground(TEXT);
+        var body = column();
+        body.setBorder(BorderFactory.createEmptyBorder(12, 18, 14, 18));
+        body.add(row(label("力扣陪练", TEXT, 20), Box.createHorizontalGlue(), aloud, link));
+        body.add(row(status));
+        body.add(row(label("仅限日常练习。扩展只传题目标识和活动状态，不读取代码。", DIM, 12)));
+        body.add(Box.createVerticalStrut(8));
+        body.add(row(topic));
+        body.add(row(idea, debug));
+        body.add(row(label("目标、限制或自测现象", DIM, 13)));
+        body.add(scroll(goal));
+        snippet.add(row(label("粘贴相关片段　行号以这里为准", DIM, 13)));
+        snippet.add(scroll(code));
+        snippet.setVisible(false);
+        body.add(snippet);
+        body.add(row(label("只将本题标识和上方所选材料发给已配置的模型。请先移除隐私和密钥。", DIM, 12)));
+        body.add(row(submit, button("local", "本地提示", false, () -> {
+            resetHint();
+            present(new Hint.Material("", "", "", debug.isSelected()).general(), -1);
+        }), Box.createHorizontalGlue(), cancel));
+        body.add(Box.createVerticalStrut(6));
+        body.add(row(progress, Box.createHorizontalGlue(), next));
+        body.add(scroll(hint));
+        body.add(row(label("关窗结束并清空材料。收起后可从桌宠右键菜单返回。", DIM, 12),
+                Box.createHorizontalGlue(), button("hide", "收起", false, this::hidePanel)));
+        var viewport = new JScrollPane(body);
+        viewport.setBorder(null);
+        viewport.getVerticalScrollBar().setUnitIncrement(18);
+        viewport.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        setContentPane(viewport);
+        setMinimumSize(new Dimension(540, 440));
+        setSize(574, Math.min(714, GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height - 40));
+        setLocationRelativeTo(null);
+        var invalidate = new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { resetHint(); }
+            public void removeUpdate(DocumentEvent e) { resetHint(); }
+            public void changedUpdate(DocumentEvent e) { resetHint(); }
+        };
+        goal.getDocument().addDocumentListener(invalidate);
+        code.getDocument().addDocumentListener(invalidate);
+        resetHint();
+    }
+
+    public boolean practicing() { return practice != null && !hidden; }
+
+    public void open() {
+        if (offer.isVisible()) dismiss(false);
+        setVisible(true);
+        toFront();
+    }
+
+    private void hidePanel() {
+        resetHint();
+        setVisible(false);
+    }
+
+    private void mode() {
+        resetHint();
+        snippet.setVisible(debug.isSelected());
+        if (idea.isSelected()) code.setText("");
+        revalidate();
+    }
+
+    private void toggle() {
+        if (bridge != null) {
+            disconnect();
+            return;
+        }
+        status.setText("正在打开本机连接…");
+        link.setText("关闭连接");
+        var connection = new CoachBridge[1];
+        connection[0] = new CoachBridge(folder,
+                event -> SwingUtilities.invokeLater(() -> {
+                    if (bridge == connection[0]) onSignal(event, now());
+                }),
+                listening -> SwingUtilities.invokeLater(() -> {
+                    if (bridge != connection[0]) return;
+                    if (!listening) disconnect();
+                    status.setText(listening ? "请在 Chrome 的普通练习页点击扩展，开启本题" :
+                            "连接不可用，请检查其他实例。仍可手动求助");
+                }));
+        bridge = connection[0];
+        bridge.start();
+    }
+
+    private void disconnect() {
+        var old = bridge;
+        bridge = null;
+        if (old != null) old.close();
+        link.setText("连接浏览器");
+        clearProblem("手动模式");
+    }
+
+    void onSignal(Practice.Signal signal, long time) {
+        var event = signal.event();
+        if (event == START) {
+            clearProblem("已连接");
+            slug = signal.problem();
+            topic.setText("当前题目  ·  " + slug);
+            topic.setToolTipText(slug);
+            practice = new Practice();
+            monitor.start();
+        }
+        if (practice == null || !signal.problem().equals(slug)) return;
+        lastSeen = time;
+        if (event == TICK) return;
+        practice.accept(event, time);
+        if (practice.completed()) {
+            clearProblem(event == ACCEPTED ? "提交通过，已清空本题" : "本题连接结束，已清空材料");
+            return;
+        }
+        if (event == ACTIVE || event == START) hidden = false;
+        if (event == HIDDEN) hidden = true;
+        if (event == EDIT || event == RUN || event == SUBMIT || event == HIDDEN) {
+            resetHint();
+            if (event == EDIT) code.setText("");
+        }
+        if (!practice.offered() && offer.isVisible()) {
+            offer.setVisible(false);
+            stopVoice();
+        }
+        status.setText(practice.status() + (practice.muted() ? "  ·  本题不再主动询问" : ""));
+    }
+
+    void poll(long time) {
+        if (practice == null) return;
+        if (time - lastSeen > 8_000) {
+            disconnect();
+            status.setText("页面已失去响应，请重新连接");
+            return;
+        }
+        if (offer.isVisible() && time - asked >= 15_000) dismiss(false);
+        if (practice.offer(time, !isFocused() && !pending && pet.isShowing() && free.getAsBoolean())) {
+            asked = time;
+            Rectangle area = pet.getGraphicsConfiguration().getBounds();
+            int x = Math.max(area.x, Math.min(pet.getX(), area.x + area.width - offer.getWidth()));
+            int y = pet.getY() - offer.getHeight() - 6;
+            if (y < area.y) y = pet.getY() + pet.getHeight() + 6;
+            offer.setLocation(x, Math.min(y, area.y + area.height - offer.getHeight()));
+            offer.setVisible(true);
+            speak(QUESTION, version());
+        }
+    }
+
+    private void dismiss(boolean mute) {
+        if (practice != null) {
+            practice.dismiss(now(), mute);
+            status.setText(mute ? "本题不再主动询问" : "陪练中  ·  先留时间给你");
+        }
+        offer.setVisible(false);
+        stopVoice();
+    }
+
+    private void clearProblem(String message) {
+        monitor.stop();
+        practice = null;
+        slug = "";
+        hidden = false;
+        offer.setVisible(false);
+        goal.setText("");
+        code.setText("");
+        topic.setText("本次材料");
+        topic.setToolTipText(null);
+        status.setText(message);
+        resetHint();
+    }
+
+    private void confirm() {
+        if (pending) return;
+        resetHint();
+        if (hidden) {
+            hint.setText("请先回到当前练习页，或关闭浏览器连接后手动求助。");
+            return;
+        }
+        String detail = goal.getText().strip();
+        String fragment = debug.isSelected() ? code.getText() : "";
+        if (debug.isSelected() ? fragment.isBlank() : detail.isEmpty() && slug.isEmpty()) {
+            hint.setText(debug.isSelected() ? "请先放入你想复查的代码片段。" : "用一句话告诉我题目想求什么。");
+            return;
+        }
+        Hint.Material material;
+        try { material = new Hint.Material(slug, detail, fragment, debug.isSelected()); }
+        catch (IllegalArgumentException longText) {
+            hint.setText("目标最多 2000 个字符，片段最多 12000 个字符。只保留相关部分就好。");
+            return;
+        }
+        if (practice != null) practice.dismiss(now(), false);
+        pending = true;
+        submit.setEnabled(false);
+        cancel.setEnabled(true);
+        hint.setText("正在看这一步…");
+        long expected = version();
+        session.confirm(material, reply -> present(reply, expected));
+    }
+
+    private void present(Hint value, long expected) {
+        pending = false;
+        card = value;
+        level = 1;
+        submit.setEnabled(true);
+        cancel.setEnabled(true);
+        showLevel(expected);
+    }
+
+    private void next() {
+        if (card != null && level < Hint.LEVELS) {
+            level++;
+            showLevel(version());
+        }
+    }
+
+    private void showLevel(long expected) {
+        String text = card.text(level);
+        progress.setText((card.local() ? "通用提示 · 未分析代码" : "本题提示") + "    " + level + " / " + Hint.LEVELS);
+        hint.setText(text);
+        next.setEnabled(level < Hint.LEVELS);
+        if (expected >= 0 && isShowing()) speak(text, expected);
+    }
+
+    private void resetHint() {
+        session.cancel();
+        pending = false;
+        stopVoice();
+        card = null;
+        next.setEnabled(false);
+        cancel.setEnabled(false);
+        submit.setEnabled(true);
+        progress.setText("提示");
+        hint.setText("一次只看一条线索。需要更多时，再点「再提示一步」。");
+    }
+
+    private long version() {
+        var controller = voice.get();
+        return controller == null ? -1 : controller.speechRequestVersion();
+    }
+
+    private void speak(String text, long expected) {
+        var controller = voice.get();
+        if (controller == null || expected < 0 || !aloud.isSelected() || !free.getAsBoolean()) return;
+        if (speaker == null) speaker = controller.createSession();
+        speaker.speakIfUnchanged(new AssistantReply(text, text, null), expected);
+    }
+
+    private void stopVoice() { if (speaker != null) speaker.stop(); }
+
+    @Override public void dispose() {
+        disconnect();
+        session.close();
+        offer.dispose();
+        super.dispose();
+    }
+
+    private static long now() { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()); }
+    private static Font font(int size) { return UiFonts.preferredSwingFont(Font.PLAIN, size); }
+
+    private static JPanel column() {
+        var box = new JPanel();
+        box.setBackground(BASE);
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+        box.setAlignmentX(LEFT_ALIGNMENT);
+        return box;
+    }
+
+    private static JPanel row(Component... items) {
+        var bar = new JPanel();
+        bar.setOpaque(false);
+        bar.setLayout(new BoxLayout(bar, BoxLayout.X_AXIS));
+        bar.setAlignmentX(LEFT_ALIGNMENT);
+        bar.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 0));
+        for (Component item : items) {
+            if (bar.getComponentCount() > 0) bar.add(Box.createHorizontalStrut(8));
+            bar.add(item);
+        }
+        bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, bar.getPreferredSize().height));
+        return bar;
+    }
+
+    private static JLabel label(String text, Color color, int size) {
+        var label = new JLabel(text);
+        label.setFont(font(size));
+        label.setForeground(color);
+        return label;
+    }
+
+    private static JTextArea input(String name, int rows) {
+        var input = new JTextArea(rows, 1);
+        input.setName(name);
+        input.setFont(font(14));
+        input.setWrapStyleWord(false);
+        input.setLineWrap(true);
+        input.setBackground(PANEL);
+        input.setForeground(TEXT);
+        input.setCaretColor(ACCENT);
+        input.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        return input;
+    }
+
+    private static JScrollPane scroll(JTextArea text) {
+        var scroll = new JScrollPane(text);
+        scroll.setBorder(BorderFactory.createLineBorder(new Color(0x393d59)));
+        scroll.setAlignmentX(LEFT_ALIGNMENT);
+        scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, scroll.getPreferredSize().height + 18));
+        return scroll;
+    }
+
+    private static JRadioButton option(String name, String text) {
+        var option = new JRadioButton(text);
+        option.setName(name);
+        option.setOpaque(false);
+        option.setForeground(TEXT);
+        option.setFont(font(14));
+        return option;
+    }
+
+    private static JButton button(String name, String title, boolean primary, Runnable action) {
+        var button = new JButton(title);
+        button.setName(name);
+        button.setFont(font(13));
+        button.setOpaque(true);
+        button.setContentAreaFilled(false);
+        button.setBackground(primary ? ACCENT : new Color(0x333654));
+        button.setForeground(primary ? BASE : TEXT);
+        button.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+        button.addActionListener(e -> action.run());
+        return button;
+    }
+}
