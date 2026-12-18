@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0081",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Reserve a component section in Lambda for Logos, Evolve management and the résumé assistant",
+  "objective": "Give the three personal tools a first-class, collapsible place in the Closure sidebar with independent destinations and a reliable way back to the current conversation.",
+  "architecture": [
+    "Codex direct implementation in an isolated main worktree under the authorized Closure delivery policy. Reuse the existing JavaFX workbench, palette, platform clients and activity controls.",
+    "Render a named component section with three registered entries. Create their panes on demand, share selection and back behavior and preserve existing transient login and draft state.",
+    "Offer an explicit bridge to the separately installed macOS résumé assistant. Check known local bundle locations and identity in the background. Only open or reveal the application after a click.",
+    "Run the scoped selector, unit, build and native checks before review. Publish a draft, verify both CI runs, merge the reviewed commit, and verify main, delivery and the installed launcher."
+  ],
+  "non_goals": [
+    "No PDF access, account lookup, job site changes or uploads, new hosted service, arbitrary third-party extensions, changes to the three external projects, new chat tools or automatic launch of other apps."
+  ],
+  "allowed_paths": [
+    "docs/user-guide.md",
+    "README.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchComponents.java",
+    "src/main/java/app/ui/chat/ComponentPane.java",
+    "src/main/java/app/ui/chat/PlatformPane.java",
+    "src/main/java/app/ui/chat/ResumeAssistantPane.java",
+    "src/main/java/app/platform/ResumeAssistant.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/chat/PlatformPaneTest.java",
+    "src/test/java/app/platform/ResumeAssistantTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "A dedicated collapsible section in Lambda provides visible and keyboard-accessible Logos, Evolve 管理 and 简历助手 entries. It leaves room for conversations and the bottom settings action at the supported minimum size.",
+      "verification": "Exercise the real JavaFX sidebar, inspect normal and compact captures and test collapse, restore and selection."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "Each entry owns a reusable central view. Switching or returning preserves the current conversation, unsent text and summary. Logos and Evolve still handle separate login and confirmed management operations.",
+      "verification": "Exercise existing synthetic platform connections, confirmation, expiry, switching and return, plus native chat and layout regressions."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "The résumé component clearly distinguishes the local application. A user can explicitly open it or show it in Finder. Missing, unsupported or failed launches have usable states. No résumé or login information is accessed by Closure.",
+      "verification": "Test bundle validation and explicit actions using fixtures. Verify the installed bundle identity locally without starting it. Test the pane with a synthetic launcher and check stale callbacks."
+    },
+    {
+      "id": "AC-4",
+      "requirement": "The guide, test selection and delivery accurately cover the component area and existing entry points.",
+      "verification": "Verify exact affected tests, packaging, the merged tree, main CI and an offline launch of the installed desktop release."
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "The companion app is installed separately on macOS. If it moves beyond the supported locations, users must put it in Applications. Only synthetic account operations and launcher actions run during checks."
+  ],
+  "rollback": "Revert this PR together or use the previous desktop release. Existing platform and chat storage needs no migration.",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

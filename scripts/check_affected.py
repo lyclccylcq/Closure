@@ -229,7 +229,9 @@ def groups_for(path, dependency_delta=None):
         return {"startup"}, []
     if path == "src/main/java/app/util/JsonReader.java":
         return {"platforms", "reset-feed"}, []
-    if path.startswith(("src/main/java/app/platform/", "src/test/java/app/platform/")) or Path(path).name in {"PlatformPane.java", "PlatformPaneTest.java"}:
+    if path.startswith(("src/main/java/app/platform/", "src/test/java/app/platform/")) or Path(path).name in {
+            "PlatformPane.java", "PlatformPaneTest.java", "WorkbenchComponents.java",
+            "ComponentPane.java", "ResumeAssistantPane.java"}:
         return {"platforms"}, []
     if Path(path).name == "ResetFeed.java":
         return {"reset-feed"}, []
