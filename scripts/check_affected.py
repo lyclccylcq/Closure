@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = {
+    "CoachWindowTest": "nativeCoachTest",
     "PlatformPaneTest": "nativePlatformTest",
     "BundledResourcesWindowTest": "nativeBundledResourcesTest",
     "ResetWatchWindowTest": "nativeResetWatchTest",
@@ -39,6 +40,8 @@ NATIVE = {
     "MacOsKeychainNativeTest": "nativeKeychainTest",
 }
 GROUPS = {
+    "coach": (["app/coach/*Test.java"], [], ["CoachWindowTest"]),
+    "leetcode-bridge": ([], ["test_leetcode_bridge"], []),
     "platforms": (["app/platform/*Test.java"], [], ["PlatformPaneTest"]),
     "bundled-art": (["app/assets/BundledAssetsTest.java", "app/character/animation/sprite/SpriteModelTest.java", "app/ui/chat/WorkbenchAssetsTest.java"], [], ["BundledResourcesWindowTest"]),
     "bundled-voice": (["app/voice/Bundled*Test.java", "app/voice/FishAudioClientTest.java", "app/voice/FishAudioConfigTest.java", "app/service/ChatSpeechControllerTest.java"], [], []),
@@ -185,6 +188,11 @@ def groups_for(path, dependency_delta=None):
         return set(), []
     if path.startswith("scripts/tests/test_") and path.endswith(".py"):
         return set(), [Path(path).stem]
+    if path.startswith("browser/leetcode/") or path == "scripts/leetcode_bridge.py":
+        return {"leetcode-bridge"}, []
+    if path.startswith(("src/main/java/app/coach/", "src/main/java/app/ui/coach/",
+                        "src/test/java/app/coach/", "src/test/java/app/ui/coach/")):
+        return {"coach"}, []
     if path == "scripts/import_workbench_assets.py":
         return {"theme-import", "workbench-art"}, []
     if path == "scripts/check_affected.py":
@@ -377,7 +385,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     return {"groups": sorted(groups), "paths": sorted(set(paths)), "reasons": reasons,
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
-            "build": bool(direct_tests or groups & {"platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
+            "build": bool(direct_tests or groups & {"coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
                                     "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
