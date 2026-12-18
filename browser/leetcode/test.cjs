@@ -65,6 +65,8 @@ function observer() {
       closest: selector => selector.includes("tabpanel") || inEditor}
   }}]);
   click("运行"); result("通过");
+  callback([{type: "characterData", addedNodes: [], target: {nodeType: 3,
+    parentElement: {closest: () => true}, get nodeValue() {throw new Error("read code");}}}]);
   assert.deepEqual(port.messages, ["ACTIVE", "EDIT", "RUN"]);
   result("判题中..."); result("通过", true); result("解答错误"); result("解答错误");
   click("Run"); result("Running"); result("Accepted");

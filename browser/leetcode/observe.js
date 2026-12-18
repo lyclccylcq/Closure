@@ -11,6 +11,7 @@
   const options = {capture: true, signal: abort.signal};
   const editor = ".monaco-editor,.cm-editor,.CodeMirror,[data-e2e-locator='code-editor']";
   const panel = "[data-e2e-locator*='result'],[data-cy*='result'],[role='tabpanel'],[aria-live],[data-e2e-locator*='submission']";
+  const unrelated = editor + ",pre,code,textarea,[contenteditable],[hidden],[aria-hidden=true]";
 
   function stop() {
     abort.abort();
@@ -58,27 +59,27 @@
   function click(event) {
     if (!event.isTrusted || !visibility()) return;
     const button = event.target.closest?.("button,[role=button]");
-    if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") return;
+    if (!button || button.closest(unrelated) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
     const locator = button.getAttribute("data-e2e-locator");
     const name = button.getAttribute("aria-label") || button.getAttribute("title") ||
       (button.childElementCount < 5 ? button.textContent.trim() : "");
     const run = locator === "console-run-button" || /^(运行|执行代码|Run|Run Code)$/.test(name);
     const submit = locator === "console-submit-button" || /^(提交|提交解答|Submit)$/.test(name);
-    if (run === submit || button.closest(editor)) return;
+    if (run === submit) return;
     flush();
     observer.takeRecords();
     const kind = submit ? "SUBMIT" : "RUN";
     submitted = submit;
-    request = {kind, started: performance.now(), busy: false};
+    request = {kind, button, started: performance.now(), busy: false};
     send(kind);
   }
 
   function inspect(node) {
     if (!request || node.nodeType !== Node.TEXT_NODE) return;
-    const label = verdict(node.nodeValue);
     const parent = node.parentElement;
-    if (!label || !parent || parent.closest(editor + ",pre,code,textarea,[hidden],[aria-hidden=true]") ||
-        !parent.closest(panel) || !parent.getClientRects().length) return;
+    if (!parent || parent.closest(unrelated) || !parent.closest(panel)) return;
+    const label = verdict(node.nodeValue);
+    if (!label || !parent.getClientRects().length) return;
     if (label === "WAIT") {
       request.busy = true;
       return;
@@ -94,11 +95,17 @@
     if (!request || !visibility()) return;
     let budget = 500;
     for (const record of records) {
+      if (!request) return;
+      if (record.type === "attributes") {
+        if (record.target === request.button && (record.target.disabled ||
+            record.target.getAttribute("aria-busy") === "true")) request.busy = true;
+        continue;
+      }
       if (record.type === "characterData") inspect(record.target);
       for (const root of record.addedNodes) {
         if (!request || --budget < 0) return;
         if (root.nodeType === Node.TEXT_NODE) inspect(root);
-        else if (root.nodeType === Node.ELEMENT_NODE && !root.closest(editor)) {
+        else if (root.nodeType === Node.ELEMENT_NODE && !root.closest(unrelated)) {
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           while (request && budget-- > 0 && walker.nextNode()) inspect(walker.currentNode);
         }
@@ -113,7 +120,8 @@
     port.onMessage.addListener(expected => {
       if (timer || expected !== slug || problem(location.href) !== slug) return stop();
       observer = new MutationObserver(changes);
-      observer.observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+      observer.observe(document.documentElement, {childList: true, subtree: true, characterData: true,
+        attributeFilter: ["disabled", "aria-busy"]});
       document.addEventListener("input", edit, options);
       document.addEventListener("click", click, options);
       document.addEventListener("visibilitychange", visibility, options);

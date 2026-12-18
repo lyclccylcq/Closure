@@ -303,7 +303,7 @@ public final class CoachWindow extends JDialog {
     private void next() {
         if (card != null && level < Hint.LEVELS) {
             level++;
-            showLevel(version());
+            showLevel(card.local() ? -1 : version());
         }
     }
 
@@ -312,7 +312,7 @@ public final class CoachWindow extends JDialog {
         progress.setText((card.local() ? "通用提示 · 未分析代码" : "本题提示") + "    " + level + " / " + Hint.LEVELS);
         hint.setText(text);
         next.setEnabled(level < Hint.LEVELS);
-        if (expected >= 0 && isShowing()) speak(text, expected);
+        if (!card.local() && expected >= 0 && isShowing()) speak(text, expected);
     }
 
     private void resetHint() {
