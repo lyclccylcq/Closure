@@ -22,7 +22,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.layout.Pane;
-import javafx.scene.layout.Priority;
 import javafx.util.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -39,7 +38,6 @@ final class ChatView extends BorderPane {
     private final VBox messageBox;
     private final ScrollPane scrollPane;
     private final ChatInputBar composer;
-    private BorderPane chatColumn=this;
     private final ChatActivity characterActivity;
     private final Consumer<String> onUserMessage;
     private boolean speechActive;
@@ -47,7 +45,7 @@ final class ChatView extends BorderPane {
     private final Set<StreamingContentRenderer> renderers=new HashSet<>();
     private volatile boolean disposed;
     private volatile long viewEpoch;
-    private Node companion;
+    private boolean docked;
     private Runnable releaseStore=()->{};
     private final Set<String> ownReferences=new HashSet<>(),shownReferences=new HashSet<>();
     private long restoreRevision,draftStamp;
@@ -69,9 +67,9 @@ final class ChatView extends BorderPane {
         scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
         messageBox.heightProperty().addListener((observable,oldHeight,newHeight) -> scrollToLatestMessage());
-        chatColumn.setCenter(scrollPane);
+        setCenter(scrollPane);
         composer=new ChatInputBar(this::handleUserMessage,this::cancelReplies);
-        chatColumn.setBottom(composer);
+        setBottom(composer);
         scrollPane.getStyleClass().add("workbench-messages");
         messageBox.setMinWidth(0);
         messageBox.getStyleClass().add("workbench-transcript");
@@ -111,59 +109,38 @@ final class ChatView extends BorderPane {
             if(draft){restoringDraft=true;composer.text(snapshot.session().draft());restoringDraft=false;}
             if(snapshot.exchanges().isEmpty()){
                 showEmptyWorkbench();
-            }else{chatColumn.setCenter(scrollPane);showComposer();}
+            }else{setCenter(scrollPane);showComposer();}
         }));
     }
     private void showStored(app.memory.ConversationStore.Exchange exchange){
         if(!shownReferences.add(exchange.id())){var bubble=storedBubbles.get(exchange.id());if(bubble!=null)bubble.setContent(exchange.state().equals("completed")?exchange.display():MemoryWindow.state(exchange.state()));return;}
-        if(chatColumn.getCenter()!=scrollPane){chatColumn.setCenter(scrollPane);showComposer();}
+        if(getCenter()!=scrollPane){setCenter(scrollPane);showComposer();}
         addMessage(new ChatMessage(MessageRole.USER,exchange.user()));
         storedBubbles.put(exchange.id(),addMessage(new ChatMessage(MessageRole.CLOSURE,exchange.state().equals("completed")?exchange.display():MemoryWindow.state(exchange.state()))));
     }
 
     private void showEmptyWorkbench(){
-        chatColumn.setBottom(null);
+        setBottom(null);
         detach(composer);
-        VBox start=new VBox(12,WorkbenchTheme.welcome(companion == null),composer);
+        VBox start=new VBox(12,WorkbenchTheme.welcome(!docked),composer);
         start.setAlignment(Pos.CENTER);
         start.setMaxHeight(Region.USE_PREF_SIZE);
-        start.setMaxWidth(companion == null ? 900 : Double.MAX_VALUE);
+        start.setMaxWidth(docked ? Double.MAX_VALUE : 900);
         StackPane welcome=new StackPane(start);
         welcome.getStyleClass().add("workbench-welcome");
-        chatColumn.setCenter(welcome);
+        setCenter(welcome);
     }
 
-    void setCompanion(Node node) {
-        setRight(null);
-        if (companion != null) detach(companion);
-        companion = node;
-        if (companion != null) {
-            if (chatColumn == this) {
-                // Reserve the right column only while a desktop companion is attached.
-                Node content = getCenter(), input = getBottom();
-                setCenter(null); setBottom(null);
-                getStyleClass().remove("workbench-chat-column");
-                chatColumn = new BorderPane();
-                chatColumn.setMinWidth(0);
-                chatColumn.getStyleClass().add("workbench-chat-column");
-                chatColumn.setCenter(content); chatColumn.setBottom(input);
-                setCenter(chatColumn);
-            }
-            detach(companion);
-            Region space = new Region();
-            VBox.setVgrow(space, Priority.ALWAYS);
-            VBox column = new VBox(space, companion);
-            column.setAlignment(Pos.BOTTOM_RIGHT);
-            column.getStyleClass().add("workbench-companion-column");
-            setRight(column);
-        }
-        if (chatColumn.getCenter() != scrollPane) showEmptyWorkbench(); else showComposer();
+    void useDockedCompanion() {
+        if (docked) return;
+        docked = true;
+        if (getCenter() != scrollPane) showEmptyWorkbench();
     }
 
     private void showComposer() {
-        chatColumn.setBottom(null);
+        setBottom(null);
         detach(composer);
-        chatColumn.setBottom(composer);
+        setBottom(composer);
     }
 
     private static void detach(Node node) {
@@ -172,8 +149,8 @@ final class ChatView extends BorderPane {
 
     private void handleUserMessage(String userText){
         if(disposed) return;
-        if(chatColumn.getCenter()!=scrollPane){
-            chatColumn.setCenter(scrollPane);
+        if(getCenter()!=scrollPane){
+            setCenter(scrollPane);
             showComposer();
             composer.focusInput();
         }

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0082",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Share Lambda's right column between the change summary and the live companion",
+  "objective": "Opening the change summary in a docked conversation keeps the chat and editor at their existing width. Show the summary near the top of the same column and keep the live companion anchored at the bottom right.",
+  "architecture": [
+    "Codex direct implementation in an isolated checkout of origin/main under the authorized Closure review, CI, merge and runnable delivery policy.",
+    "Reuse the existing JavaFX project controls, conversation, live dock and renderer. Give the summary about half the column height and keep large content within scrollable controls.",
+    "Keep the standalone project view usable when a live desktop frame is absent. Preserve project refresh, read-only previews, conversation switching and manual width adjustment."
+  ],
+  "non_goals": [
+    "No character asset, animation, account, speech, project scanning, conversation storage, service or configuration changes."
+  ],
+  "allowed_paths": [
+    "docs/user-guide.md",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchProjectPane.java",
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "With a live companion, opening or closing the summary does not allocate another column or narrow the transcript and composer. The summary occupies the upper part of the right column and the same model remains at the same position and size.",
+      "verification": "Compare actual scene bounds before and after toggles, check identity and review JavaFX snapshots at normal and compact sizes."
+    },
+    {
+      "id": "AC-2",
+      "requirement": "The summary, project selection, file list and read-only diff remain usable. Long content and a transient companion bubble stay clear of the model and editing controls, including at minimum size.",
+      "verification": "Check the empty state and a populated Git fixture, resize the workbench, exercise the bubble and verify layout along with the affected project tests."
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Switching sessions keeps the shared dock, summary, draft and interactions. A summary opened before docking still works. Update the layout guide and deliver the tested desktop build.",
+      "verification": "Exercise session changes, early summary opening, companion interaction, ordinary undocked project behavior and the scoped contract, build and native checks. Verify the merged tree and installed offline launcher."
+    }
+  ],
+  "checks": [
+    {"id": "CHECK-1", "command": "python3 scripts/check_affected.py contract", "required": true},
+    {"id": "CHECK-2", "command": "python3 scripts/check_affected.py unit", "required": true},
+    {"id": "CHECK-3", "command": "python3 scripts/check_affected.py runtime", "required": true}
+  ],
+  "risks": [
+    "Compact diff previews may need scrolling. Verify long labels, minimum height and transient messages with real JavaFX layout. Offline checks use local fixtures."
+  ],
+  "rollback": "Revert the layout PR or switch back to the previous desktop release. No data migration is required.",
+  "review_budget": {"max_diff_bytes": 100000}
+}

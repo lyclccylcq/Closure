@@ -168,7 +168,13 @@ class PetWorkbenchDockTest {
                 ((MessageBubble) assistant().getParent().getParent()).setContent(LONG_REPLY);
                 return null;
             });
-            fx(() -> { assertLongTranscript(); capture("dock-conversation"); return null; });
+            fx(() -> {
+                assertLongTranscript(); capture("dock-conversation");
+                toggleSummaryWithoutMovingChat();
+                capture("dock-summary");
+                toggleSummaryWithoutMovingChat();
+                return null;
+            });
             swing(() -> { workbench.setSize(1470, 880); return null; });
             await(() -> fx(() -> Math.abs(view().getWidth() - 1470) < 2));
             fx(() -> { assertLongTranscript(); capture("dock-wide"); return null; });
@@ -176,7 +182,7 @@ class PetWorkbenchDockTest {
             await(() -> fx(() -> Math.abs(view().getWidth() - 1040) < 2));
             fx(() -> {
                 assertLongTranscript(); capture("dock-conversation-compact");
-                ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
+                toggleSummaryWithoutMovingChat();
                 return null;
             });
             fx(() -> {
@@ -186,7 +192,6 @@ class PetWorkbenchDockTest {
             });
             fx(() -> {
                 assertLongTranscript(); capture("dock-panels");
-                ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
                 ((ToggleButton) view().lookup("#workbench-toggle-navigation")).fire();
                 return null;
             });
@@ -206,6 +211,9 @@ class PetWorkbenchDockTest {
             assertEquals(0, accountQueries.get());
             fx(() -> {
                 assertEquals("保留未发送草稿", editor().getText()); assertDockLayout();
+                assertNotNull(view().lookup("#workbench-summary-pane"));
+                toggleSummaryWithoutMovingChat();
+                assertEquals("保留未发送草稿", editor().getText());
                 mascot().fireEvent(new javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
                         50, 60, 50, 60, MouseButton.PRIMARY, 1, false, false, false, false,
                         false, false, false, false, false, true, new PickResult(mascot(), 50, 60)));
@@ -269,17 +277,41 @@ class PetWorkbenchDockTest {
         }
     }
 
+    private void toggleSummaryWithoutMovingChat() {
+        assertDockLayout();
+        var model = mascot();
+        Bounds position = bounds(model);
+        Bounds composer = bounds(view().lookup(".workbench-composer-surface"));
+        var toggle = (ToggleButton) view().lookup("#workbench-toggle-summary");
+        toggle.fire();
+        assertDockLayout();
+        assertSame(model, mascot());
+        assertEquals(position, bounds(model), "The model stays anchored at its original size");
+        assertEquals(composer, bounds(view().lookup(".workbench-composer-surface")));
+        if (toggle.isSelected()) {
+            Bounds summary = bounds(view().lookup("#workbench-summary-pane"));
+            Bounds column = bounds(view().lookup(".workbench-companion-column"));
+            assertTrue(summary.getMinX() >= column.getMinX() && summary.getMaxX() <= column.getMaxX());
+            assertTrue(summary.getMaxY() <= column.getMinY() + column.getHeight() * .56);
+            assertTrue(summary.getHeight() > 70);
+            assertFalse(view().lookup(".workbench-browser").isManaged(), "Empty projects hide the file and diff panes");
+        } else {
+            assertNull(view().lookup("#workbench-summary-pane"));
+        }
+    }
+
     private void assertDockLayout() {
         view().applyCss(); view().layout();
         Node dock = view().lookup("#workbench-pet-dock");
         Bounds corner = dock.localToScene(dock.getBoundsInLocal());
         Region column = (Region) view().lookup(".workbench-companion-column");
         Bounds reserved = column.localToScene(column.getBoundsInLocal());
-        Bounds chat = column.getParent().localToScene(column.getParent().getBoundsInLocal());
+        Bounds chat = bounds(view().lookup(".workbench-panels"));
         Bounds surface = bounds(view().lookup(".workbench-composer-surface"));
         assertEquals(chat.getMinY(), reserved.getMinY(), 1, "Right column starts above the conversation");
         assertEquals(chat.getMaxY(), reserved.getMaxY(), 1, "Right column reaches the bottom");
-        assertTrue(corner.getMinY() - reserved.getMinY() > 100, "Leave the space above the model empty");
+        assertTrue(corner.getMinY() - reserved.getMinY() > 100, "Leave space above the model for the summary");
+        assertTrue(surface.getMaxX() >= reserved.getMinX() - 30, "No extra column between chat and companion");
         assertEquals(2, column.getChildrenUnmodifiable().size());
         assertTrue(column.getChildrenUnmodifiable().getFirst() instanceof Region);
         assertTrue(surface.getMaxX() <= reserved.getMinX() - 20, "Composer stays in its own column");

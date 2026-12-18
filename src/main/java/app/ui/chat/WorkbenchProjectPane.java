@@ -2,6 +2,7 @@ package app.ui.chat;
 
 import app.ui.UiFonts;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.geometry.Orientation;
@@ -10,11 +11,13 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
@@ -32,6 +35,7 @@ final class WorkbenchProjectPane extends VBox {
     private final Label previewTitle = new Label("差异预览");
     private final ListView<ProjectChanges.Change> files = new ListView<>();
     private final TextArea preview = new TextArea();
+    private final SplitPane browser = new SplitPane();
     private final Button refresh = new Button("刷新", WorkbenchTheme.refreshIcon());
     private final ReadOnlyObjectWrapper<Path> root = new ReadOnlyObjectWrapper<>();
     private final Consumer<Consumer<Path>> chooseProject;
@@ -52,7 +56,7 @@ final class WorkbenchProjectPane extends VBox {
         HBox project = new HBox(6, location, choose);
         project.setAlignment(Pos.CENTER_LEFT);
         project.getStyleClass().add("workbench-project-card");
-        choose.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        choose.setMinWidth(Region.USE_PREF_SIZE);
         totals.setId("workbench-summary-totals"); totals.getStyleClass().add("workbench-path"); totals.setWrapText(true);
         status.setId("workbench-summary-status"); status.getStyleClass().add("workbench-path"); status.setWrapText(true);
         files.setId("workbench-changes-list"); files.setAccessibleText("项目改动文件"); files.getStyleClass().add("workbench-change-list");
@@ -62,11 +66,14 @@ final class WorkbenchProjectPane extends VBox {
                 super.updateItem(change, empty); setText(null);
                 if (empty || change == null) { setGraphic(null); setTooltip(null); return; }
                 Label path = new Label(displayName(change.path())); path.setMinWidth(0); path.setMaxWidth(Double.MAX_VALUE); path.getStyleClass().add("workbench-change-name");
+                path.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
                 Label state = new Label(change.state()); state.getStyleClass().add("workbench-change-state");
                 VBox name = new VBox(3, path, state); name.setMinWidth(0); HBox.setHgrow(name, Priority.ALWAYS);
                 HBox row = new HBox(7, WorkbenchTheme.glyph("file"), name); row.setAlignment(Pos.CENTER_LEFT);
                 if (change.knownLines()) {
                     Label plus = new Label("+" + change.count().added()), minus = new Label("−" + change.count().removed());
+                    plus.setMinWidth(Region.USE_PREF_SIZE);
+                    minus.setMinWidth(Region.USE_PREF_SIZE);
                     plus.getStyleClass().add("workbench-added"); minus.getStyleClass().add("workbench-removed"); row.getChildren().addAll(plus, minus);
                 } else { Label unknown = new Label(change.untracked() ? "新增" : "二进制"); unknown.getStyleClass().add("workbench-change-state"); row.getChildren().add(unknown); }
                 setGraphic(row); setTooltip(new Tooltip(change.previousPath() == null ? change.path() : change.previousPath() + " → " + change.path()));
@@ -80,15 +87,33 @@ final class WorkbenchProjectPane extends VBox {
         Label readOnly = new Label("只读", WorkbenchTheme.accent("read-only"));
         readOnly.setId("workbench-read-only");
         readOnly.getStyleClass().add("workbench-path");
-        readOnly.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        readOnly.setMinWidth(Region.USE_PREF_SIZE);
         HBox.setHgrow(previewTitle, Priority.ALWAYS);
         HBox previewHeading = new HBox(6, previewTitle, readOnly);
         previewHeading.setAlignment(Pos.CENTER_LEFT);
         VBox detail = new VBox(8, previewHeading, preview);
         detail.getStyleClass().add("workbench-preview-pane");
-        SplitPane browser = new SplitPane(files, detail); browser.setOrientation(Orientation.VERTICAL); browser.setDividerPositions(.38); browser.getStyleClass().add("workbench-browser"); VBox.setVgrow(browser, Priority.ALWAYS);
+        browser.getItems().addAll(files, detail); browser.setOrientation(Orientation.VERTICAL); browser.setDividerPositions(.38); browser.getStyleClass().add("workbench-browser"); VBox.setVgrow(browser, Priority.ALWAYS);
         getChildren().addAll(heading, project, totals, status, browser);
     }
+    void useCompactLayout() {
+        setMinWidth(0);
+        setSpacing(5);
+        totals.setMinHeight(Region.USE_PREF_SIZE);
+        status.setMinHeight(Region.USE_PREF_SIZE);
+        previewTitle.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
+        files.setMinHeight(54);
+        preview.setMinHeight(52);
+        // Reserve the list and preview only when there are changes to inspect.
+        browser.visibleProperty().bind(Bindings.isNotEmpty(files.getItems()));
+        maxHeightProperty().bind(Bindings.when(browser.visibleProperty()).then(Double.MAX_VALUE).otherwise(Region.USE_PREF_SIZE));
+        browser.managedProperty().bind(browser.visibleProperty());
+        totals.visibleProperty().bind(browser.visibleProperty());
+        totals.managedProperty().bind(totals.visibleProperty());
+        status.visibleProperty().bind(browser.visibleProperty().not().or(refresh.disabledProperty()));
+        status.managedProperty().bind(status.visibleProperty());
+    }
+
     ReadOnlyObjectProperty<Path> directory() { return root.getReadOnlyProperty(); }
     void chooseDirectory() { chooseProject.accept(this::openProject); }
     void openProject(Path directory) {
@@ -109,8 +134,8 @@ final class WorkbenchProjectPane extends VBox {
                     if (closed || revision != projectRevision) return;
                     snapshot = result; root.set(result.directory()); location.setText(fileName(result.directory())); location.setTooltip(new Tooltip(result.directory().toString()));
                     refresh.setDisable(false);
-                    totals.setText(result.changes().size() + " 个改动文件 · +" + result.added() + " −" + result.removed()
-                            + (result.unknown() == 0 ? "" : " · " + result.unknown() + " 项暂无行统计"));
+                    totals.setText(result.changes().size() + " 个文件 · +" + result.added() + " −" + result.removed()
+                            + (result.unknown() == 0 ? "" : " · " + result.unknown() + " 项未统计"));
                     status.setText(result.message()); updating = true; files.getItems().setAll(result.changes());
                     ProjectChanges.Change selection = result.changes().stream().filter(c -> c.path().equals(retained)).findFirst().orElse(result.changes().isEmpty() ? null : result.changes().getFirst());
                     if (selection != null) files.getSelectionModel().select(selection);
