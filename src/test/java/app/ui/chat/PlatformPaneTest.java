@@ -2,6 +2,8 @@ package app.ui.chat;
 
 import app.character.CharacterActivityListener;
 import app.memory.Conversations;
+import app.platform.ResumeAssistant.Action;
+import app.platform.ResumeAssistant.Result;
 import com.sun.net.httpserver.HttpServer;
 import javafx.embed.swing.JFXPanel;
 import javafx.embed.swing.SwingFXUtils;
@@ -14,11 +16,14 @@ import javax.imageio.ImageIO;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static app.platform.PlatformClientTest.*;
 import static app.ui.chat.ChatWindowLifecycleTest.fx;
@@ -95,16 +100,19 @@ class PlatformPaneTest {
                 input.setText("保留这条草稿");
                 ((ToggleButton) view().lookup("#workbench-toggle-summary")).fire();
                 assertNotNull(view().lookup("#workbench-memory"));
-                assertTrue(view().lookup("#workbench-sessions").getBoundsInParent().getHeight() >= 40);
-                assertTrue(button("workbench-logos").getWidth() > 70);
-                assertTrue(button("workbench-evolve").getWidth() > 70);
+                checkComponents();
+                return input;
+            });
+            await(() -> !((Label) view().lookup("#resume-status")).getText().equals("检测中"));
+            fx(() -> {
+                snapshot("components-resume");
                 button("workbench-evolve").fire();
                 snapshot("platform-login");
                 assertEquals(0, calls.get());
                 connect("test-training");
                 assertTrue(field("secret").getText().isEmpty());
                 button("workbench-logos").fire();
-                return input;
+                return null;
             });
             allowFirstRead.countDown();
             fx(() -> {
@@ -197,6 +205,107 @@ class PlatformPaneTest {
         field("server").setText(origin);
         field("secret").setText(password);
         button("platform-connect").fire();
+    }
+
+    private void checkComponents() throws Exception {
+        snapshot("components-compact");
+        var toggle = (ToggleButton) view().lookup("#workbench-components-toggle");
+        var list = view().lookup("#workbench-component-items");
+        var sessions = view().lookup("#workbench-sessions");
+        double height = sessions.getBoundsInParent().getHeight();
+        assertTrue(height >= 42);
+        var settings = button("workbench-settings");
+        assertTrue(settings.localToScene(settings.getLayoutBounds()).getMaxY() <= view().getHeight());
+        assertTrue(toggle.isSelected() && toggle.isFocusTraversable());
+        double bottom = 0;
+        for (String key : List.of("logos", "evolve", "resume")) {
+            var item = button("workbench-" + key);
+            assertTrue(item.getWidth() > 150 && item.isFocusTraversable());
+            assertNotNull(item.getGraphic());
+            assertEquals(item.getText(), ((javafx.scene.text.Text) item.lookup(".text")).getText());
+            assertTrue(item.getLayoutY() >= bottom);
+            bottom = item.getLayoutY() + item.getHeight();
+        }
+        button("workbench-resume").fire();
+        var page = view().lookup("#resume-pane");
+        assertNotNull(page);
+        assertTrue(button("workbench-resume").getStyleClass().contains("component-current"));
+        toggle.fire();
+        snapshot("components-folded");
+        assertFalse(list.isVisible() || list.isManaged());
+        assertTrue(sessions.getBoundsInParent().getHeight() > height + 60);
+        assertSame(page, view().getCenter());
+        toggle.fire();
+        assertTrue(list.isVisible() && list.isManaged());
+        button("platform-back").fire();
+        assertFalse(button("workbench-resume").getStyleClass().contains("component-current"));
+        assertNotNull(view().lookup("#workbench-editor"));
+        button("workbench-resume").fire();
+        assertSame(page, view().getCenter());
+    }
+
+    @Test void assistantOnlyActsOnClickAndIgnoresOldResults() throws Exception {
+        swing(JFXPanel::new);
+        var calls = new CopyOnWriteArrayList<Action>();
+        var first = new AtomicReference<Thread>();
+        var release = new CountDownLatch(1);
+        var response = new AtomicReference<>(Result.MISSING);
+        var pane = fx(() -> {
+            var page = new ResumeAssistantPane(() -> {}, action -> {
+                calls.add(action);
+                if (first.compareAndSet(null, Thread.currentThread())) {
+                    try { release.await(5, TimeUnit.SECONDS); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    return Result.READY;
+                }
+                return response.get();
+            });
+            page.enter();
+            return page;
+        });
+        await(() -> first.get() != null);
+        fx(() -> { pane.leave(); pane.enter(); return null; });
+        var status = fx(() -> (Label) pane.lookup("#resume-status"));
+        await(() -> status.getText().equals("未找到"));
+        release.countDown();
+        first.get().join(3000);
+        assertFalse(first.get().isAlive());
+        var open = fx(() -> (Button) pane.lookup("#platform-resume-open"));
+        var retry = fx(() -> (Button) pane.lookup("#platform-resume-retry"));
+        fx(() -> {
+            assertEquals("未找到", status.getText());
+            assertTrue(retry.isVisible());
+            assertFalse(open.isManaged());
+            response.set(Result.READY);
+            retry.fire();
+            return null;
+        });
+        await(() -> open.isVisible() && !open.isDisabled());
+        fx(() -> {
+            assertEquals(List.of(Action.INSPECT, Action.INSPECT, Action.INSPECT), calls);
+            response.set(Result.REVEALED);
+            ((Button) pane.lookup("#platform-resume-reveal")).fire();
+            assertTrue(open.isDisabled());
+            return null;
+        });
+        await(() -> !open.isDisabled());
+        fx(() -> {
+            assertEquals(Action.REVEAL, calls.getLast());
+            response.set(Result.FAILED);
+            open.fire();
+            open.fire();
+            return null;
+        });
+        await(() -> retry.isVisible() && !retry.isDisabled());
+        fx(() -> {
+            assertEquals(5, calls.size());
+            assertEquals(Action.OPEN, calls.getLast());
+            response.set(Result.UNSUPPORTED);
+            retry.fire();
+            return null;
+        });
+        await(() -> status.getText().equals("仅限 macOS") && !open.isVisible() && !retry.isVisible());
+        fx(() -> { pane.dispose(); return null; });
     }
 
     private void snapshot(String name) throws Exception {

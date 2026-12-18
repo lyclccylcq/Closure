@@ -34,10 +34,8 @@ final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
     private HandoffPane handoff;
-    private PlatformPane evolve;
-    private PlatformPane logos;
-    private PlatformPane destination;
-    private Button currentEntry;
+    private final WorkbenchComponents components;
+    private ComponentPane destination;
     private final WorkbenchSettingsMenu settingsMenu;
     private long sessionRevision;
     private boolean closed;
@@ -155,7 +153,10 @@ final class WorkbenchView extends BorderPane {
         visibleProperty().addListener((property, oldValue, visible) -> {
             Session selected = sessions.getSelectionModel().getSelectedItem();
             if (selected != null) selected.chat.setSpeechActive(visible && handoff == null && destination == null);
-            if (!visible && destination != null) destination.leave();
+            if (destination != null && !closed) {
+                if (visible) destination.enter();
+                else destination.leave();
+            }
             if (!visible) settingsMenu.hide();
             if(!visible&&memoryWindow!=null)memoryWindow.close();
             if (visible && conversations != null && handoff == null) refreshSessions();
@@ -169,7 +170,8 @@ final class WorkbenchView extends BorderPane {
             if(conversations==null){openSettings.run();return;}
             settingsMenu.toggle(settings);
         });
-        VBox navigation = new VBox(6, identity, add);
+        VBox navigation = new VBox(identity, add);
+        navigation.spacingProperty().bind(Bindings.when(heightProperty().lessThan(625)).then(3).otherwise(6));
         StackPane settingsRow = new StackPane(settings);
         if (conversations != null) {
             navigation.getChildren().addAll(
@@ -182,9 +184,8 @@ final class WorkbenchView extends BorderPane {
             StackPane.setMargin(more, new Insets(0, 12, 0, 0));
             settingsRow.getChildren().add(more);
         }
-        HBox platforms = new HBox(6, entry("Evolve", "evolve", true), entry("Logos", "logos", false));
-        platforms.getStyleClass().add("platform-links");
-        navigation.getChildren().addAll(platforms, WorkbenchTheme.heading("项目"), folder,
+        components = new WorkbenchComponents(this::openComponent, this::returnToChat);
+        navigation.getChildren().addAll(components, WorkbenchTheme.heading("项目"), folder,
                 WorkbenchTheme.heading("会话"), sessions, settingsRow);
         navigation.setId("workbench-navigation");
         // At 900 px leave room for the changes pane, the companion and a usable draft.
@@ -262,39 +263,26 @@ final class WorkbenchView extends BorderPane {
         }
     }
 
-    private Button entry(String title, String icon, boolean training) {
-        Button button = new Button(title, WorkbenchTheme.glyph(icon));
-        button.setId("workbench-" + icon);
-        button.setTooltip(new Tooltip(training ? "训练计划与管理" : "独立登录与学习进度"));
-        button.setMinWidth(0);
-        button.setPrefWidth(0);
-        button.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(button, Priority.ALWAYS);
-        button.setOnAction(event -> {
-            if (closed || handoff != null || currentEntry == button) return;
-            settingsMenu.hide();
-            if (memoryWindow != null) memoryWindow.close();
-            if (destination != null) destination.leave();
-            if (currentEntry != null) currentEntry.getStyleClass().remove("platform-current");
-            currentEntry = button;
-            currentEntry.getStyleClass().add("platform-current");
-            Session selected = sessions.getSelectionModel().getSelectedItem();
-            if (selected != null) selected.chat.setSpeechActive(false);
-            if (training && evolve == null) evolve = new PlatformPane(true, this::returnToChat);
-            if (!training && logos == null) logos = new PlatformPane(false, this::returnToChat);
-            destination = training ? evolve : logos;
-            setCenter(destination);
-            destination.enter();
-        });
-        return button;
+    private boolean openComponent(ComponentPane next) {
+        if (closed || handoff != null) return false;
+        settingsMenu.hide();
+        if (memoryWindow != null) memoryWindow.close();
+        if (destination != null) destination.leave();
+        else sessions.getStyleClass().add("component-open");
+        Session selected = sessions.getSelectionModel().getSelectedItem();
+        if (selected != null) selected.chat.setSpeechActive(false);
+        destination = next;
+        setCenter(destination);
+        destination.enter();
+        return true;
     }
 
     private void returnToChat() {
         if (destination == null) return;
         destination.leave();
         destination = null;
-        currentEntry.getStyleClass().remove("platform-current");
-        currentEntry = null;
+        components.clearSelection();
+        sessions.getStyleClass().remove("component-open");
         setCenter(content);
         Session selected = sessions.getSelectionModel().getSelectedItem();
         if (selected != null) selected.chat.setSpeechActive(isVisible());
@@ -407,8 +395,7 @@ final class WorkbenchView extends BorderPane {
     void close() {
         closed=true;
         if (handoff != null) handoff.dispose();
-        if (evolve != null) evolve.dispose();
-        if (logos != null) logos.dispose();
+        components.dispose();
         settingsMenu.hide();
         if (petDock != null) petDock.close();
         project.close();++sessionRevision;

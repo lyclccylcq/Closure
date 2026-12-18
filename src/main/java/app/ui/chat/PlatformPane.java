@@ -6,7 +6,6 @@ import app.platform.PlatformClient;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 
@@ -20,7 +19,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Each destination owns its form and session. All UI state stays on the FX thread. */
-final class PlatformPane extends BorderPane {
+final class PlatformPane extends ComponentPane {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M/d  E", Locale.CHINA);
     private final boolean training;
     private final TextField server = new TextField();
@@ -36,19 +35,11 @@ final class PlatformPane extends BorderPane {
     private boolean allLessons;
     private String query = "";
 
-    PlatformPane(boolean training, Runnable back) {
-        this.training = training;
-        String name = training ? "Evolve" : "Logos";
-        setId(training ? "evolve-pane" : "logos-pane");
-        getStyleClass().add("platform-pane");
-        Button exit = button("back", "返回会话", back);
-        Label title = label(name, "platform-name");
-        title.setGraphic(WorkbenchTheme.glyph(training ? "evolve" : "logos"));
-        HBox header = line(exit, title, spacer());
-        header.getStyleClass().add("workbench-toolbar");
+    PlatformPane(Tool tool, Runnable back) {
+        super(tool, back);
+        training = tool == Tool.EVOLVE;
         if (!training) header.getChildren().add(button("website", "打开 Logos 网站 ↗", this::browse));
         header.getChildren().add(account);
-        setTop(header);
         status.setId("platform-status");
         status.setWrapText(true);
         status.setMinHeight(Region.USE_PREF_SIZE);
@@ -82,16 +73,16 @@ final class PlatformPane extends BorderPane {
         signIn("");
     }
 
-    void enter() {
+    @Override void enter() {
         if (!busy && connected()) refresh();
     }
 
-    void leave() {
+    @Override void leave() {
         secret.clear();
         setBottom(null);
     }
 
-    void dispose() {
+    @Override void dispose() {
         closed = true;
         leave();
         if (logos != null) revoke(logos);
@@ -362,35 +353,9 @@ final class PlatformPane extends BorderPane {
         return box;
     }
 
-    private static Label label(String text, String style) {
-        Label label = new Label(text);
-        label.getStyleClass().add(style);
-        return label;
-    }
-
-    private static Region spacer() {
-        Region region = new Region();
-        HBox.setHgrow(region, Priority.ALWAYS);
-        return region;
-    }
-
     private static VBox field(String text, TextField input) {
         Label label = label(text, "platform-copy");
         label.setLabelFor(input);
         return new VBox(5, label, input);
-    }
-
-    private static HBox line(Node... nodes) {
-        var box = new HBox(12, nodes);
-        box.setAlignment(Pos.CENTER_LEFT);
-        return box;
-    }
-
-    private static Button button(String id, String title, Runnable action) {
-        Button button = new Button(title);
-        button.setId("platform-" + id);
-        button.setMinWidth(Region.USE_PREF_SIZE);
-        button.setOnAction(event -> action.run());
-        return button;
     }
 }

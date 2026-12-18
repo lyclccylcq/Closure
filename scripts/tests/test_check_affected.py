@@ -14,10 +14,13 @@ import check_affected as checks
 
 class PlatformScopeTests(unittest.TestCase):
     def test_connections_and_shared_response_limits(self):
-        for path in ("src/main/java/app/platform/Logos.java", "src/main/java/app/ui/chat/PlatformPane.java"):
+        for path in ("src/main/java/app/platform/Logos.java", "src/main/java/app/platform/ResumeAssistant.java",
+                     "src/main/java/app/ui/chat/PlatformPane.java", "src/main/java/app/ui/chat/ComponentPane.java",
+                     "src/main/java/app/ui/chat/WorkbenchComponents.java", "src/main/java/app/ui/chat/ResumeAssistantPane.java"):
             scope = checks.select([path])
             self.assertEqual(["platforms"], scope["groups"])
             self.assertIn("app.platform.PlatformClientTest", scope["java"])
+            self.assertIn("app.platform.ResumeAssistantTest", scope["java"])
             self.assertEqual(["PlatformPaneTest"], scope["native"])
             self.assertTrue(scope["build"])
             self.assertFalse(scope["startup"])
