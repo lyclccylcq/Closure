@@ -18,6 +18,7 @@ import app.reminder.WorkBreakReminder;
 import app.service.ChatSpeechController;
 import app.service.SpeechLifecycleListener;
 import app.ui.chat.WorkbenchWindow;
+import app.ui.coach.CoachWindow;
 import app.ui.pet.PetAnimationPanel;
 import app.ui.pet.PetMenuTheme;
 import app.ui.pet.TranslucentWindowPainter;
@@ -144,6 +145,7 @@ public class PetWindow extends JFrame {
 
     // 双击和菜单共用同一个延迟创建的 Lambda 窗口。
     private WorkbenchWindow workbenchWindow;
+    private CoachWindow coach;
     private final Supplier<WorkbenchWindow> workbenchFactory;
     private boolean workbenchDocked;
     private boolean disposing;
@@ -847,6 +849,7 @@ public class PetWindow extends JFrame {
     }
 
     private boolean isDesktopIdleForChatter() {
+        if (coach != null && coach.practicing()) return false;
         if (!isShowing()) {
             return false;
         }
@@ -1179,6 +1182,20 @@ public class PetWindow extends JFrame {
         exitItem.addActionListener(e -> exitApplication());
 
         popupMenu.add(workbenchItem);
+        JMenuItem practice = new JMenuItem("力扣陪练…");
+        practice.setFont(menuFont);
+        practice.setName("pet-coach");
+        practice.addActionListener(event -> {
+            if (coach == null || !coach.isDisplayable()) {
+                coach = new CoachWindow(this, () -> speechController, () -> {
+                    var pose = characterController == null ? CharacterState.IDLE : characterController.state();
+                    return !popupMenu.isShowing() && !workbenchDocked && (pose == CharacterState.IDLE
+                            || pose == CharacterState.WALKING || pose == CharacterState.SLEEPING);
+                });
+            }
+            coach.open();
+        });
+        popupMenu.add(practice);
         returnToDesktopItem = new JMenuItem("回到桌面");
         returnToDesktopItem.setFont(menuFont);
         returnToDesktopItem.setVisible(false);
@@ -1401,6 +1418,7 @@ public class PetWindow extends JFrame {
         disposing = true;
         cancelCaptionTimer();
         startup.close();
+        if (coach != null) coach.dispose();
         pendingWorkbenchOpen = false;
         if (resetWatchWindow != null) resetWatchWindow.dispose();
         if (resetWatch != null) resetWatch.close();

@@ -12,6 +12,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_affected as checks
 
 
+class CoachScopeTests(unittest.TestCase):
+    def test_coach_and_browser_have_independent_checks(self):
+        for path in ("src/main/java/app/coach/Practice.java", "src/main/java/app/ui/coach/CoachWindow.java"):
+            scope = checks.select([path])
+            self.assertEqual(["coach"], scope["groups"])
+            self.assertIn("app.coach.PracticeTest", scope["java"])
+            self.assertEqual(["CoachWindowTest"], scope["native"])
+            self.assertTrue(scope["build"])
+        for path in ("browser/leetcode/manifest.json", "scripts/leetcode_bridge.py"):
+            scope = checks.select([path])
+            self.assertEqual(["scripts.tests.test_leetcode_bridge"], scope["python"])
+            self.assertFalse(scope["build"])
+
+
 class PlatformScopeTests(unittest.TestCase):
     def test_connections_and_shared_response_limits(self):
         for path in ("src/main/java/app/platform/Logos.java", "src/main/java/app/platform/ResumeAssistant.java",
