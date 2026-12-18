@@ -30,6 +30,7 @@ public final class CoachWindow extends JDialog {
     private final Path folder;
     private final Timer monitor = new Timer(500, e -> poll(now()));
     private final JWindow offer;
+    private final Timer focusTransfer;
     private final JLabel status = label("手动模式", ACCENT, 13);
     private final JLabel topic = label("本次材料", TEXT, 15);
     private final JLabel progress = label("提示", ACCENT, 13);
@@ -68,6 +69,8 @@ public final class CoachWindow extends JDialog {
         setName("coach");
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         offer = new JWindow(pet);
+        focusTransfer = new Timer(650, e -> offer.setVisible(false));
+        focusTransfer.setRepeats(false);
         offer.setName("coach-offer");
         offer.setFocusableWindowState(false);
         offer.setAutoRequestFocus(false);
@@ -214,8 +217,11 @@ public final class CoachWindow extends JDialog {
             if (event == EDIT) code.setText("");
         }
         if (!practice.offered() && offer.isVisible()) {
-            offer.setVisible(false);
             stopVoice();
+            // Clicking a desktop button can blur Chrome before Swing delivers mouseReleased.
+            // BLUR already paused practice. Only the existing buttons get a brief grace period.
+            if (event == BLUR) focusTransfer.start();
+            else hideOffer();
         }
         status.setText(practice.status() + (practice.muted() ? "  ·  本题不再主动询问" : ""));
     }
@@ -245,8 +251,13 @@ public final class CoachWindow extends JDialog {
             practice.dismiss(now(), mute);
             status.setText(mute ? "本题不再主动询问" : "陪练中  ·  先留时间给你");
         }
-        offer.setVisible(false);
+        hideOffer();
         stopVoice();
+    }
+
+    private void hideOffer() {
+        focusTransfer.stop();
+        offer.setVisible(false);
     }
 
     private void clearProblem(String message) {
@@ -254,7 +265,7 @@ public final class CoachWindow extends JDialog {
         practice = null;
         slug = "";
         hidden = false;
-        offer.setVisible(false);
+        hideOffer();
         goal.setText("");
         code.setText("");
         topic.setText("本次材料");

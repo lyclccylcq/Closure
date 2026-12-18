@@ -95,7 +95,10 @@ class CoachWindowTest {
                 Window offer = Arrays.stream(owner.getOwnedWindows()).filter(Window::isShowing).findFirst().orElseThrow();
                 assertFalse(offer.getFocusableWindowState());
                 capture(offer, "coach-invite");
+                panel.onSignal(new Practice.Signal("exercise", BLUR), now + 1);
+                assertTrue(offer.isShowing(), "The click can reach Swing after Chrome loses focus");
                 component(offer, "review", JButton.class).doClick();
+                assertFalse(offer.isShowing());
                 assertTrue(panel.isShowing());
                 assertEquals(0, calls.get());
                 button("confirm").doClick();
@@ -119,6 +122,7 @@ class CoachWindowTest {
             var late = replies.poll(3, TimeUnit.SECONDS);
             assertNotNull(late);
             edt(() -> {
+                panel.onSignal(new Practice.Signal("exercise", ACTIVE), 1);
                 panel.onSignal(new Practice.Signal("exercise", EDIT), 1);
                 assertTrue(area("snippet").getText().isEmpty());
                 assertFalse(button("next").isEnabled());
@@ -133,6 +137,36 @@ class CoachWindowTest {
             assertFalse(button("next").isEnabled());
             return null;
         });
+    }
+
+    @Test void blurGraceExpiresAndNeverSurvivesPageChanges() throws Exception {
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(150, 280, 160, 100);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+            return null;
+        });
+        for (var revoke : new Practice.Event[]{HIDDEN, END, null}) {
+            Window offer = edt(() -> {
+                long t = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+                for (var event : new Practice.Event[]{START, EDIT, SUBMIT, WRONG, EDIT, SUBMIT, WRONG, EDIT, SUBMIT, WRONG}) {
+                    panel.onSignal(new Practice.Signal("demo", event), t);
+                }
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 20_100);
+                panel.poll(t + 20_100);
+                Window invite = Arrays.stream(owner.getOwnedWindows()).filter(Window::isShowing).findFirst().orElseThrow();
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 20_101);
+                assertTrue(invite.isShowing());
+                if (revoke != null) {
+                    panel.onSignal(new Practice.Signal("demo", revoke), t + 20_102);
+                    assertFalse(invite.isShowing());
+                }
+                return invite;
+            });
+            await(() -> !offer.isShowing());
+        }
     }
 
     private AbstractButton button(String name) { return component(panel, name, AbstractButton.class); }
