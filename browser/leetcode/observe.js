@@ -1,0 +1,140 @@
+// Programmatically injected in Chrome's isolated world, in the top frame only.
+(() => {
+  const {problem, verdict} = practiceRules;
+  const slug = problem(location.href);
+  if (!slug || window !== window.top) return null;
+
+  // Reinjection after disconnect must not accumulate listeners on a long-lived SPA.
+  globalThis.stopPractice?.();
+  let port, observer, timer, request, focus = "", edited = false, submitted = false;
+  const abort = new AbortController();
+  const options = {capture: true, signal: abort.signal};
+  const editor = ".monaco-editor,.cm-editor,.CodeMirror,[data-e2e-locator='code-editor']";
+  const panel = "[data-e2e-locator*='result'],[data-cy*='result'],[role='tabpanel'],[aria-live],[data-e2e-locator*='submission']";
+
+  function stop() {
+    abort.abort();
+    clearInterval(timer);
+    observer?.disconnect();
+    chrome.runtime.onConnect.removeListener(connect);
+    const channel = port;
+    port = null;
+    channel?.disconnect();
+    delete globalThis.stopPractice;
+  }
+  globalThis.stopPractice = stop;
+
+  function send(event) {
+    if (!port) return;
+    if (problem(location.href, submitted) !== slug) return stop();
+    try { port.postMessage(event); }
+    catch { stop(); }
+  }
+
+  function visibility() {
+    const state = document.hidden ? "HIDDEN" : document.hasFocus() ? "ACTIVE" : "BLUR";
+    if (state !== focus) {
+      focus = state;
+      if (state !== "ACTIVE") request = null;
+      send(state);
+    }
+    return state === "ACTIVE";
+  }
+
+  function edit(event) {
+    // Inspect only the editable container. Do not access event.data, keys, clipboard or the model.
+    if (!event.isTrusted || !event.target.closest?.(editor) || !visibility()) return;
+    edited = true;
+    request = null;
+  }
+
+  function flush() {
+    if (edited) {
+      edited = false;
+      send("EDIT");
+    }
+  }
+
+  function click(event) {
+    if (!event.isTrusted || !visibility()) return;
+    const button = event.target.closest?.("button,[role=button]");
+    if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") return;
+    const locator = button.getAttribute("data-e2e-locator");
+    const name = button.getAttribute("aria-label") || button.getAttribute("title") ||
+      (button.childElementCount < 5 ? button.textContent.trim() : "");
+    const run = locator === "console-run-button" || /^(运行|执行代码|Run|Run Code)$/.test(name);
+    const submit = locator === "console-submit-button" || /^(提交|提交解答|Submit)$/.test(name);
+    if (run === submit || button.closest(editor)) return;
+    flush();
+    observer.takeRecords();
+    const kind = submit ? "SUBMIT" : "RUN";
+    submitted = submit;
+    request = {kind, started: performance.now(), busy: false};
+    send(kind);
+  }
+
+  function inspect(node) {
+    if (!request || node.nodeType !== Node.TEXT_NODE) return;
+    const label = verdict(node.nodeValue);
+    const parent = node.parentElement;
+    if (!label || !parent || parent.closest(editor + ",pre,code,textarea,[hidden],[aria-hidden=true]") ||
+        !parent.closest(panel) || !parent.getClientRects().length) return;
+    if (label === "WAIT") {
+      request.busy = true;
+      return;
+    }
+    // A rerender of a previous verdict, without a fresh pending phase, is not a new failure.
+    if (!request.busy) return;
+    const result = label === "OK" ? (request.kind === "SUBMIT" ? "ACCEPTED" : "SAMPLE_OK") : label;
+    request = null;
+    send(result);
+  }
+
+  function changes(records) {
+    if (!request || !visibility()) return;
+    let budget = 500;
+    for (const record of records) {
+      if (record.type === "characterData") inspect(record.target);
+      for (const root of record.addedNodes) {
+        if (!request || --budget < 0) return;
+        if (root.nodeType === Node.TEXT_NODE) inspect(root);
+        else if (root.nodeType === Node.ELEMENT_NODE && !root.closest(editor)) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (request && budget-- > 0 && walker.nextNode()) inspect(walker.currentNode);
+        }
+      }
+    }
+  }
+
+  function connect(channel) {
+    if (port || channel.name !== "practice" || channel.sender?.id !== chrome.runtime.id) return;
+    port = channel;
+    port.onDisconnect.addListener(stop);
+    port.onMessage.addListener(expected => {
+      if (timer || expected !== slug || problem(location.href) !== slug) return stop();
+      observer = new MutationObserver(changes);
+      observer.observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+      document.addEventListener("input", edit, options);
+      document.addEventListener("click", click, options);
+      document.addEventListener("visibilitychange", visibility, options);
+      window.addEventListener("focus", visibility, options);
+      window.addEventListener("blur", visibility, options);
+      window.addEventListener("pagehide", stop, options);
+      let ticks = 0;
+      visibility();
+      timer = setInterval(() => {
+        if (problem(location.href, submitted) !== slug) return stop();
+        visibility();
+        flush();
+        if (request && performance.now() - request.started > 60_000) {
+          request = null;
+          send("UNKNOWN");
+        }
+        if (++ticks % 4 === 0) send("TICK");
+      }, 500);
+    });
+  }
+
+  chrome.runtime.onConnect.addListener(connect);
+  return slug;
+})();

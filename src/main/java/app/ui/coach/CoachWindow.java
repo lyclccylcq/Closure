@@ -11,7 +11,7 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
-import java.awt.event.*;
+import java.awt.event.KeyEvent;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -34,7 +34,7 @@ public final class CoachWindow extends JDialog {
     private final JLabel topic = label("本次材料", TEXT, 15);
     private final JLabel progress = label("提示", ACCENT, 13);
     private final JTextArea goal = input("goal", 3);
-    private final JTextArea code = input("snippet", 6);
+    private final JTextArea code = input("snippet", 5);
     private final JTextArea hint = input("hint", 3);
     private final JRadioButton idea = option("idea", "找思路"), debug = option("debug", "找疏漏");
     private final JButton link = button("link", "连接浏览器", false, this::toggle);
@@ -81,6 +81,8 @@ public final class CoachWindow extends JDialog {
                 button("mute", "这题先别提醒", false, () -> dismiss(true))));
         offer.setContentPane(ask);
         offer.pack();
+        getRootPane().registerKeyboardAction(e -> hidePanel(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
 
         var choices = new ButtonGroup();
         choices.add(idea);
@@ -125,7 +127,7 @@ public final class CoachWindow extends JDialog {
         viewport.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         setContentPane(viewport);
         setMinimumSize(new Dimension(540, 440));
-        setSize(574, Math.min(714, GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height - 40));
+        setSize(574, Math.min(704, GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height - 40));
         setLocationRelativeTo(null);
         var invalidate = new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { resetHint(); }
@@ -362,7 +364,7 @@ public final class CoachWindow extends JDialog {
         bar.setOpaque(false);
         bar.setLayout(new BoxLayout(bar, BoxLayout.X_AXIS));
         bar.setAlignmentX(LEFT_ALIGNMENT);
-        bar.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 0));
+        bar.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
         for (Component item : items) {
             if (bar.getComponentCount() > 0) bar.add(Box.createHorizontalStrut(8));
             bar.add(item);
@@ -395,7 +397,7 @@ public final class CoachWindow extends JDialog {
         var scroll = new JScrollPane(text);
         scroll.setBorder(BorderFactory.createLineBorder(new Color(0x393d59)));
         scroll.setAlignmentX(LEFT_ALIGNMENT);
-        scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, scroll.getPreferredSize().height + 18));
+        scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, scroll.getPreferredSize().height + 6));
         return scroll;
     }
 
@@ -409,10 +411,30 @@ public final class CoachWindow extends JDialog {
     }
 
     private static JButton button(String name, String title, boolean primary, Runnable action) {
-        var button = new JButton(title);
+        var button = new JButton(title) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    var model = getModel();
+                    Color surface = !isEnabled() ? PANEL : model.isPressed() ? getBackground().darker()
+                            : model.isRollover() ? getBackground().brighter() : getBackground();
+                    g.setColor(surface);
+                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+                    if (hasFocus()) {
+                        g.setColor(primary ? BASE : ACCENT);
+                        g.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 5, 8, 8);
+                    }
+                } finally { g.dispose(); }
+                super.paintComponent(graphics);
+            }
+        };
+        button.setUI(new javax.swing.plaf.basic.BasicButtonUI());
         button.setName(name);
         button.setFont(font(13));
-        button.setOpaque(true);
+        button.setOpaque(false);
+        button.setRolloverEnabled(true);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         button.setContentAreaFilled(false);
         button.setBackground(primary ? ACCENT : new Color(0x333654));
         button.setForeground(primary ? BASE : TEXT);
