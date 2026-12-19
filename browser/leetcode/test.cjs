@@ -1,4 +1,4 @@
-// No dependencies or network. Replay editor activity without exposing text to the extension.
+// Offline browser contract. Only a session explicitly requesting sync may read the test document.
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
@@ -99,6 +99,7 @@ async function worker() {
   load(ctx, "worker.js");
   let answer;
   incoming.fire("start", {id: origin.id, url: href, tab: {}}, () => assert.fail());
+  incoming.fire("start-sync", {id: origin.id, url: href, tab: {}}, () => assert.fail());
   await new Promise(setImmediate);
   assert.equal(host.messages.length, 0);
   incoming.fire("start", origin, value => { answer = value; });
@@ -117,5 +118,105 @@ async function worker() {
   content.onMessage.fire("SUBMIT");
   assert.equal(host.messages.length, 2);
 }
+
+function editor() {
+  const doc = {hidden: false, hasFocus: () => true, querySelectorAll: () => []};
+  let reads = 0, text = "first\r\n练习🧩\r\nnot rendered";
+  const node = {isConnected: true, ownerDocument: doc, closest: () => null, matches: s => s === ".monaco-editor",
+    getClientRects: () => [1]};
+  const model = {getValue: () => { reads++; return text; }, getValueLength: () => text.length};
+  const main = {getDomNode: () => node, getModel: () => model, hasTextFocus: () => true, getOption: () => false};
+  const api = {getEditors: () => [main], EditorOption: {readOnly: 9}};
+  const window = {monaco: {editor: api}};
+  window.top = window;
+  const ctx = vm.createContext({document: doc, window, location: {href},
+    getComputedStyle: () => ({visibility: "visible", display: "block"})});
+  load(ctx, "reader.js");
+  const read = () => ctx.readPracticeEditor(href, 12000);
+  assert.equal(read().code, "first\n练习🧩\nnot rendered");
+  text = "x".repeat(12001);
+  assert.equal(read().event, "TOO_LONG");
+  doc.hidden = true;
+  assert.equal(read(), null);
+  doc.hidden = false;
+  ctx.location.href = href + "?envType=contest";
+  assert.equal(read(), null);
+  ctx.location.href = href;
+  api.getEditors = () => [main, main];
+  assert.equal(read().event, "UNAVAILABLE");
+  api.getEditors = () => [main];
+  main.getOption = () => true;
+  assert.equal(read().event, "UNAVAILABLE");
+  assert.equal(reads, 1);
+  delete window.monaco;
+  doc.querySelectorAll = () => [{...node, matches: () => false, value: "editor text"}];
+  assert.equal(read().code, "editor text");
+  doc.querySelectorAll = () => [{...node, matches: () => false, closest: () => node,
+    get value() { throw Error("Monaco textarea must never be used"); }}];
+  assert.equal(read().event, "UNAVAILABLE");
+}
+
+async function syncWorker() {
+  const host = channel(), content = channel(), incoming = signal(), updates = signal();
+  let resolve, reads = 0;
+  const ctx = vm.createContext({
+    importScripts: file => load(ctx, file), URL, setTimeout, clearTimeout,
+    chrome: {
+      runtime: {id: origin.id, onMessage: incoming, getURL: () => endpoint, connectNative: () => host},
+      tabs: {query: async () => [{id: 7, active: true, url: href}],
+        connect: () => content, onRemoved: signal(), onUpdated: updates},
+      action: {setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}},
+      scripting: {executeScript: async options => {
+        if (options.files) return [{frameId: 0, result: "two-sum", documentId: "doc"}];
+        assert.equal(options.world, "MAIN");
+        assert.equal(options.target.documentIds[0], "doc");
+        assert.equal(options.args[0], href);
+        reads++;
+        return new Promise(r => { resolve = result => r([{frameId: 0, result, documentId: "doc"}]); });
+      }}
+    }
+  });
+  load(ctx, "worker.js");
+  let answer;
+  incoming.fire("start-sync", origin, value => { answer = value; });
+  await new Promise(setImmediate);
+  host.onMessage.fire({ready: true});
+  assert.equal(answer.sync, true);
+  assert.equal(host.messages[0].event, "START_SYNC");
+  const send = msg => content.onMessage.fire(msg);
+  send({read: href});
+  send("ACTIVE");
+  send({read: href.replace("two-sum", "other")});
+  send({read: href + "?envType=contest"});
+  assert.equal(reads, 0);
+  const read = async (code, interrupt) => {
+    const waiting = send({read: href});
+    if (interrupt) interrupt();
+    resolve({event: "SOURCE", code, focused: true, extra: "never"});
+    await waiting;
+  };
+  await read("stale", () => send("EDIT"));
+  await read("old", () => send("BLUR"));
+  send({read: href});
+  assert.equal(reads, 2);
+  send("ACTIVE");
+  await read("first");
+  await read("first");
+  await read("second");
+  assert.deepEqual(host.messages.slice(-3).map(m => m.event), ["SOURCE", "EDIT", "SOURCE"]);
+  assert.deepEqual(host.messages.filter(m => m.code).map(m => m.code), ["first", "second"]);
+  assert.ok(host.messages.every(m => !("extra" in m)));
+  incoming.fire("status", origin, value => {answer = value;});
+  await new Promise(setImmediate);
+  assert.equal(answer.source, "SOURCE");
+  assert.ok(!JSON.stringify(answer).includes("second"));
+  await read("x".repeat(12001));
+  assert.equal(host.messages.at(-1).event, "UNAVAILABLE");
+  await read("private", () => updates.fire(7, {url: href.replace("description", "solutions")}));
+  assert.ok(host.closed && content.closed);
+  assert.ok(!JSON.stringify(host.messages).includes("private"));
+}
+
 observer();
-worker().catch(error => { console.error(error); process.exitCode = 1; });
+editor();
+worker().then(syncWorker).catch(error => { console.error(error); process.exitCode = 1; });

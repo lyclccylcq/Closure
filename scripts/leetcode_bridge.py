@@ -14,6 +14,9 @@ HOST = "app.closure.practice"
 ORIGIN = "chrome-extension://opchmbcafldebcmhdoggcobpieceggof/"
 EVENTS = frozenset(("ACTIVE", "BLUR", "HIDDEN", "EDIT", "RUN", "SUBMIT", "SAMPLE_OK",
                     "ACCEPTED", "WRONG", "COMPILE", "RUNTIME", "LIMIT", "UNKNOWN", "TICK"))
+SNAPSHOTS = frozenset(("SOURCE", "UNAVAILABLE", "TOO_LONG"))
+MAX_CODE = 12000  # UTF-16 code units, shared with JavaScript and the desktop.
+MAX_FRAME = 81920  # Enough even when all units arrive as six-byte JSON escapes.
 BROWSERS = {"chrome": "Google/Chrome", "chromium": "Chromium", "edge": "Microsoft Edge"}
 
 
@@ -61,38 +64,56 @@ def register(home, browser, install):
             binary.unlink(missing_ok=True)
 
 
+def distinct(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError()
+    return value
+
+
 def relay(folder, source, sink):
     verify(folder)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(3)
         client.connect(str(folder / "coach.sock"))
         problem = None
+        sync = foreground = False
         while True:
             header = source.read(4)
             if not header:
                 return
             size, = struct.unpack("=I", header)
-            if size < 1 or size > 512:
+            if size < 1 or size > (MAX_FRAME if sync and foreground else 512):
                 raise ValueError()
             raw = source.read(size)
             if len(raw) != size:
                 raise ValueError()
-            message = json.loads(raw.decode("utf-8"))
-            if not isinstance(message, dict) or message.keys() != {"problem", "event"}:
+            message = json.loads(raw.decode("utf-8"), object_pairs_hook=distinct)
+            if not isinstance(message, dict):
                 raise ValueError()
-            slug, event = message["problem"], message["event"]
+            event = message.get("event")
+            fields = {"problem", "event", "code"} if event == "SOURCE" else {"problem", "event"}
+            if message.keys() != fields or (size > 512 and event != "SOURCE"):
+                raise ValueError()
+            slug = message["problem"]
             if problem is None:
-                if event != "START" or not re.fullmatch("[a-z0-9][a-z0-9-]{0,159}", slug):
+                if event not in ("START", "START_SYNC") or not re.fullmatch("[a-z0-9][a-z0-9-]{0,159}", slug):
                     raise ValueError()
                 problem = slug
-            elif slug != problem or event not in EVENTS:
+                sync = event == "START_SYNC"
+            elif slug != problem or not (event in EVENTS or sync and foreground and event in SNAPSHOTS):
                 raise ValueError()
-            # Re-encode the two validated values. Never forward untrusted, extra fields.
-            item = json.dumps({"problem": slug, "event": event}).encode()
+            if event == "SOURCE":
+                code = message["code"]
+                if not isinstance(code, str) or "\0" in code or len(code.encode("utf-16-le")) > MAX_CODE * 2:
+                    raise ValueError()
+            if event in ("ACTIVE", "BLUR", "HIDDEN"):
+                foreground = event == "ACTIVE"
+            item = json.dumps(message, ensure_ascii=False).encode()
             client.sendall(struct.pack(">I", len(item)) + item)
             if client.recv(1) != b"\x01":
                 raise ValueError()
-            if event == "START":
+            if event in ("START", "START_SYNC"):
                 reply = b'{"ready":true}'
                 sink.write(struct.pack("=I", len(reply)) + reply)
                 sink.flush()
@@ -118,6 +139,6 @@ def main(args):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except (OSError, ValueError, TypeError, struct.error):
+    except (OSError, ValueError, TypeError, RecursionError, struct.error):
         print("陪练连接不可用。请检查桌宠是否已开启连接及本机转发注册。", file=sys.stderr)
         sys.exit(1)

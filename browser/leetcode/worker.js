@@ -1,12 +1,15 @@
 importScripts("rules.js");
+importScripts("reader.js");
 
 let current = null;
 const {problem, valid} = practiceRules;
-const absent = "未连到可露。请确认已安装本机转发程序，并在桌宠里点击「连接浏览器」。";
+const absent = "未连到可露。请在桌宠里点「连接浏览器」，并确认已更新本机转发程序。";
+const limit = 12000;
 
 function finish(session, error) {
   if (current !== session) return;
   current = null;
+  session.last = null;
   clearTimeout(session.timer);
   session.channel?.disconnect();
   session.host?.disconnect();
@@ -14,11 +17,82 @@ function finish(session, error) {
   chrome.action.setBadgeText({tabId: session.id, text: ""}).catch(() => {});
 }
 
-async function begin(tab, done) {
+function post(session, event, code) {
+  const message = {problem: session.slug, event};
+  if (event === "SOURCE") message.code = code;
+  try { session.host.postMessage(message); }
+  catch { finish(session, absent); }
+}
+
+function invalidate(session, forget) {
+  session.epoch++;
+  if (forget) session.last = null;
+}
+
+// A request is bound to the original top-level document, URL and editing epoch.
+// A late result cannot revive code after an edit, backgrounding or navigation.
+async function sample(session, href) {
+  if (current !== session || !session.sync || session.done || !session.active || session.reading ||
+      typeof href !== "string" || href.length > 1024 || problem(href) !== session.slug) return;
+  session.reading = true;
+  const epoch = session.epoch;
+  let result;
+  try {
+    const [frame] = await chrome.scripting.executeScript({
+      target: {tabId: session.id, documentIds: [session.documentId]},
+      world: "MAIN", func: readPracticeEditor, args: [href, limit]
+    });
+    if (frame?.frameId !== 0 || frame.documentId !== session.documentId) return finish(session);
+    result = frame.result;
+  } catch {
+    result = {event: "UNAVAILABLE"};
+  } finally {
+    session.reading = false;
+  }
+  if (current !== session || epoch !== session.epoch || !session.active || result === null) return;
+  let event = "UNAVAILABLE", code;
+  if (result?.event === "TOO_LONG") event = "TOO_LONG";
+  if (result?.event === "SOURCE" && typeof result.code === "string" && result.code.length <= limit &&
+      !/[\u0000\uD800-\uDFFF]/u.test(result.code)) {
+    event = "SOURCE";
+    code = result.code;
+  }
+  const last = session.last;
+  if (last?.event === event && last.code === code) return;
+  // Some Monaco configurations use EditContext rather than dispatching input.
+  if (last?.event === "SOURCE" && event === "SOURCE" && result.focused === true) post(session, "EDIT");
+  if (current !== session) return;
+  session.last = {event, code};
+  post(session, event, code);
+}
+
+function receive(session, event) {
+  if (current !== session) return;
+  if (session.sync && event && typeof event === "object" && typeof event.read === "string") {
+    return sample(session, event.read);
+  }
+  if (!valid(event) || event === "END") return finish(session);
+  if (["ACTIVE", "BLUR", "HIDDEN"].includes(event)) {
+    session.active = event === "ACTIVE";
+    invalidate(session, event === "HIDDEN");
+  }
+  if (event === "EDIT") invalidate(session, true);
+  if (event === "ACCEPTED") {
+    invalidate(session, true);
+    session.active = false;
+  }
+  post(session, event);
+}
+
+function status(session) {
+  return {running: true, slug: session.slug, sync: session.sync, source: session.last?.event};
+}
+
+async function begin(tab, sync, done) {
   const slug = problem(tab.url);
   if (!tab.active || tab.incognito || !slug) return done({error: "仅支持力扣中国站普通练习题的描述页。"});
   if (current) return done({error: "请先停止上一题。"});
-  const session = current = {id: tab.id, slug, done};
+  const session = current = {id: tab.id, slug, sync, done, epoch: 0, active: false};
   session.timer = setTimeout(() => finish(session, absent), 5000);
   try {
     const [frame] = await chrome.scripting.executeScript({
@@ -28,6 +102,7 @@ async function begin(tab, done) {
     if (!frame?.documentId || frame.frameId !== 0 || frame.result !== slug) {
       return finish(session, "页面发生变化，请回到普通练习题重新开启。");
     }
+    session.documentId = frame.documentId;
     const channel = session.channel = chrome.tabs.connect(tab.id, {
       name: "practice", documentId: frame.documentId
     });
@@ -44,17 +119,13 @@ async function begin(tab, done) {
       if (current !== session || message?.ready !== true || !session.done) return;
       clearTimeout(session.timer);
       chrome.action.setBadgeBackgroundColor({tabId: tab.id, color: "#16666d"});
-      chrome.action.setBadgeText({tabId: tab.id, text: "练"});
-      session.done({running: true, slug});
+      chrome.action.setBadgeText({tabId: tab.id, text: sync ? "码" : "练"});
+      session.done(status(session));
       session.done = null;
+      channel.postMessage(sync ? {slug, sync: true} : slug);
     });
-    channel.onMessage.addListener(event => {
-      if (current !== session) return;
-      if (!valid(event) || event === "END") return finish(session);
-      host.postMessage({problem: slug, event});
-    });
-    host.postMessage({problem: slug, event: "START"});
-    channel.postMessage(slug);
+    channel.onMessage.addListener(event => receive(session, event));
+    post(session, sync ? "START_SYNC" : "START");
   } catch { finish(session, absent); }
 }
 
@@ -64,11 +135,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message === "stop") {
     if (current) finish(current);
     reply({running: false});
-  } else if (message === "start" || message === "status") {
+  } else if (["start", "start-sync", "status"].includes(message)) {
     chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([tab]) => {
       if (!tab) return reply({error: "请回到练习页。"});
-      if (message === "start") return begin(tab, reply);
-      reply({running: !!current, slug: current?.slug, allowed: !!problem(tab.url) && !tab.incognito});
+      if (message !== "status") return begin(tab, message === "start-sync", reply);
+      reply(current ? status(current) : {running: false, allowed: !!problem(tab.url) && !tab.incognito});
     }).catch(() => reply({error: "请重新打开扩展。"}));
     return true;
   }
@@ -78,5 +149,8 @@ chrome.tabs.onRemoved.addListener(id => {
   if (current?.id === id) finish(current);
 });
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (current?.id === id && change.url && problem(change.url, true) !== current.slug) finish(current);
+  const session = current;
+  if (session?.id !== id || !change.url) return;
+  if (problem(change.url, true) !== session.slug) return finish(session);
+  invalidate(session, false);
 });

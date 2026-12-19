@@ -3,6 +3,7 @@ package app.coach;
 import java.io.*;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.channels.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -75,6 +76,7 @@ public final class CoachBridge implements AutoCloseable {
         var in = new DataInputStream(Channels.newInputStream(peer));
         var out = Channels.newOutputStream(peer);
         String slug = null;
+        boolean sync = false, foreground = false;
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 var watchdog = expiry.schedule(() -> {
@@ -82,15 +84,20 @@ public final class CoachBridge implements AutoCloseable {
                 }, 10, TimeUnit.SECONDS);
                 try {
                     int size = in.readInt();
-                    if (size < 1 || size > 512) return;
+                    if (size < 1 || size > (sync && foreground ? 81920 : 512)) return;
                     byte[] bytes = new byte[size];
                     in.readFully(bytes);
-                    var signal = Practice.Signal.parse(new String(bytes, StandardCharsets.UTF_8));
+                    var signal = Practice.Signal.parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+                    var event = signal.event();
+                    if (size > 512 && event != SOURCE) return;
                     if (slug == null) {
-                        if (signal.event() != START) return;
+                        if (!event.opens()) return;
+                        sync = event == START_SYNC;
                         slug = signal.problem();
-                    } else if (!slug.equals(signal.problem()) || signal.event() == START) return;
-                    if (signal.event() == END) return;
+                    } else if (!slug.equals(signal.problem()) || event.opens()) return;
+                    if (event == END || event.snapshot() && (!sync || !foreground)) return;
+                    if (event == ACTIVE) foreground = true;
+                    if (event == BLUR || event == HIDDEN) foreground = false;
                     receive.accept(signal);
                     out.write(1);
                 } finally { watchdog.cancel(false); }

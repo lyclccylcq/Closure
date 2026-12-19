@@ -7,6 +7,7 @@
   // Reinjection after disconnect must not accumulate listeners on a long-lived SPA.
   globalThis.stopPractice?.();
   let port, observer, timer, request, focus = "", edited = false, submitted = false;
+  let sync = false, settle;
   const abort = new AbortController();
   const options = {capture: true, signal: abort.signal};
   const editor = ".monaco-editor,.cm-editor,.CodeMirror,[data-e2e-locator='code-editor']";
@@ -16,6 +17,7 @@
   function stop() {
     abort.abort();
     clearInterval(timer);
+    clearTimeout(settle);
     observer?.disconnect();
     chrome.runtime.onConnect.removeListener(connect);
     const channel = port;
@@ -36,23 +38,36 @@
     const state = document.hidden ? "HIDDEN" : document.hasFocus() ? "ACTIVE" : "BLUR";
     if (state !== focus) {
       focus = state;
-      if (state !== "ACTIVE") request = null;
+      if (state !== "ACTIVE") {
+        request = null;
+        edited = false;
+        clearTimeout(settle);
+      }
       send(state);
     }
     return state === "ACTIVE";
   }
 
+  function sample() {
+    if (sync && visibility() && problem(location.href) === slug) send({read: location.href});
+  }
+
   function edit(event) {
     // Inspect only the editable container. Do not access event.data, keys, clipboard or the model.
     if (!event.isTrusted || !event.target.closest?.(editor) || !visibility()) return;
+    if (sync && !edited) send("EDIT");
     edited = true;
     request = null;
+    if (sync) {
+      clearTimeout(settle);
+      settle = setTimeout(() => { flush(); sample(); }, 120);
+    }
   }
 
   function flush() {
     if (edited) {
       edited = false;
-      send("EDIT");
+      if (!sync) send("EDIT");
     }
   }
 
@@ -118,7 +133,8 @@
     port = channel;
     port.onDisconnect.addListener(stop);
     port.onMessage.addListener(expected => {
-      if (timer || expected !== slug || problem(location.href) !== slug) return stop();
+      sync = expected?.sync === true;
+      if (timer || (sync ? expected.slug : expected) !== slug || problem(location.href) !== slug) return stop();
       observer = new MutationObserver(changes);
       observer.observe(document.documentElement, {childList: true, subtree: true, characterData: true,
         attributeFilter: ["disabled", "aria-busy"]});
@@ -130,10 +146,12 @@
       window.addEventListener("pagehide", stop, options);
       let ticks = 0;
       visibility();
+      sample();
       timer = setInterval(() => {
         if (problem(location.href, submitted) !== slug) return stop();
         visibility();
         flush();
+        sample();
         if (request && performance.now() - request.started > 60_000) {
           request = null;
           send("UNKNOWN");

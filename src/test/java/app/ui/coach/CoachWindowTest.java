@@ -169,6 +169,88 @@ class CoachWindowTest {
         }
     }
 
+    @Test void livePreviewAndPauseNeverAuthorizeSendingOrRestoreRedactions() throws Exception {
+        var requests = new LinkedBlockingQueue<AiChatRequest>();
+        var replies = new LinkedBlockingQueue<AiStreamListener>();
+        long t = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(150, 280, 160, 100);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> (request, listener) -> {
+                        requests.add(request);
+                        replies.add(listener);
+                    }), temp);
+            panel.onSignal(new Practice.Signal("demo", START_SYNC), t);
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "original"), t);
+            assertFalse(button("idea").isSelected());
+            assertEquals("original", area("snippet").getText());
+            panel.onSignal(new Practice.Signal("demo", EDIT), t);
+            assertFalse(button("confirm").isEnabled());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "// 先看最小的输入\n// 检查相等的情况\nprivate"), t + 100);
+            panel.onSignal(new Practice.Signal("demo", TICK), t + 19_200);
+            panel.poll(t + 19_200);
+            assertTrue(component(panel, "status", JLabel.class).getText().contains("1 秒"));
+            assertFalse(Arrays.stream(owner.getOwnedWindows()).anyMatch(Window::isShowing));
+            panel.poll(t + 20_100);
+            Window invite = Arrays.stream(owner.getOwnedWindows()).filter(Window::isShowing).findFirst().orElseThrow();
+            panel.onSignal(new Practice.Signal("demo", BLUR), t + 20_101);
+            component(invite, "review", JButton.class).doClick();
+            assertTrue(area("snippet").isShowing());
+            assertTrue(area("snippet").getText().endsWith("private"));
+            assertTrue(requests.isEmpty());
+            area("snippet").setText("visible 练习\nsecond");
+            button("confirm").doClick();
+            return null;
+        });
+        String sent = requests.poll(3, TimeUnit.SECONDS).getMessages().get(1).getContent();
+        assertTrue(sent.contains("visible 练习\nsecond"));
+        assertFalse(sent.contains("private"));
+        var late = replies.poll(3, TimeUnit.SECONDS);
+        edt(() -> {
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), t + 21_000);
+            panel.onSignal(new Practice.Signal("demo", EDIT), t + 21_000);
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "// 请检查边界\n// 再走一步"), t + 21_100);
+            assertEquals("visible 练习\nsecond", area("snippet").getText());
+            assertFalse(button("confirm").isEnabled());
+            button("latest").doClick();
+            assertTrue(area("snippet").getText().contains("边界"));
+            assertTrue(button("confirm").isEnabled());
+            capture(panel, "coach-live");
+            return null;
+        });
+        late.onToken("{\"topic\":\"WINDOW\",\"line\":1}");
+        late.onComplete();
+        edt(() -> {
+            assertFalse(button("next").isEnabled());
+            assertTrue(requests.isEmpty());
+            button("idea").doClick();
+            button("confirm").doClick();
+            return null;
+        });
+        String idea = requests.poll(3, TimeUnit.SECONDS).getMessages().get(1).getContent();
+        assertFalse(idea.contains("再走一步"));
+        edt(() -> {
+            panel.onSignal(new Practice.Signal("demo", HIDDEN), t + 22_000);
+            assertTrue(area("snippet").getText().isEmpty());
+            assertFalse(button("confirm").isEnabled());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), t + 22_100);
+            button("debug").doClick();
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "reloaded"), t + 22_500);
+            panel.onSignal(new Practice.Signal("demo", TOO_LONG), t + 22_800);
+            assertTrue(area("snippet").getText().isEmpty());
+            assertFalse(button("confirm").isEnabled());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "last"), t + 23_000);
+            panel.onSignal(new Practice.Signal("demo", END), t + 23_100);
+            assertFalse(panel.practicing());
+            assertTrue(area("snippet").getText().isEmpty());
+            assertTrue(requests.isEmpty());
+            return null;
+        });
+    }
+
     private AbstractButton button(String name) { return component(panel, name, AbstractButton.class); }
     private JTextArea area(String name) { return component(panel, name, JTextArea.class); }
 
