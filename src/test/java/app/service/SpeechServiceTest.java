@@ -222,6 +222,7 @@ class SpeechServiceTest {
         var player = new FakeAudioPlayer();
         var service = new SpeechService(client, player);
         client.acceptCompleteRequests = true;
+        client.available = new CompletableFuture<>();
         var voice = profile("neutral", "muted.wav");
         var preparing = service.warmUp(voice);
         assertFalse(preparing.isDone());
@@ -233,6 +234,16 @@ class SpeechServiceTest {
         assertNull(client.request);
         assertTrue(player.playedFiles.isEmpty());
         assertFalse(service.isReady());
+
+        var inFlight = service.warmUp(voice);
+        assertEquals(1, client.completeRequests.size());
+        service.cancelWarmUp();
+        var late = outputAudio("late-warmup.wav");
+        client.completeResponses.getFirst().complete(new FileTtsAudioResult(late));
+        assertTrue(inFlight.isCompletedExceptionally());
+        assertFalse(Files.exists(late));
+        assertFalse(service.isReady());
+        assertTrue(player.playedFiles.isEmpty());
     }
 
     @Test
