@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0097",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Lambda 追问即停和朗读时序隔离",
+  "objective": "按说明书让用户在 Lambda 追问时立即打断上一句，切换会话、切走或关闭再返回后，旧回答只保留文字，不突然朗读。",
+  "architecture": [
+    "Codex direct implementation。每个聊天视图为发送时仍被允许播报的最新问题跟踪一次语音资格。有效的新消息立即停止本视图拥有的音频，保留旧请求的文字流和正常历史。切换会话、不可见或隐藏、停止、销毁等边界永久撤销之前排队和正在生成的朗读资格。",
+    "只用已有语音控制器及会话所有权，不中断其他前台播报。全局静音与关闭朗读期间，不初始化合成，不在恢复后补读旧请求。维持正常的动作恢复、停止、工具调用和多轮文字上下文。",
+    "真实窗口加本地语音和慢回复替身验证抢答、排队、隐藏后返回、换会话、失败、静音、停止和重新激活。真实模型、网络和声音均禁用。",
+    "在 Swing 和 JavaFX 之间按事件顺序传递隐藏与恢复，避免短暂隐藏被后一次前台状态覆盖。"
+  ],
+  "non_goals": [
+    "不改变已经确认的力扣播报与桌面免打扰策略，不撤回模型已收到的问题，不删除旧回复，不切换模型或服务。分句和角色风格另外验证。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/java/app/service/ChatSpeechController.java",
+    "src/test/java/app/service/ChatSpeechControllerTest.java",
+    "src/test/java/app/ui/chat/ChatWindowLifecycleTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "docs/roadmap.md",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "提交追问就打断本会话上一段播报，无需等待模型回包。仍保留正常的文字和历史，最新请求才能朗读。",
+      "verification": "测试在播、上一轮仍在生成、多轮排队、迟到失败和手动停止。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "切换会话、隐藏再恢复、关闭或静音间隔后，旧回复不能插播。其他会话和桌面语音不受过期停止影响。",
+      "verification": "真实窗口和语音替身验证先切走再切回、当前会话继续使用及跨会话所有权。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "说明行为、验证范围和未做的实际听感验证。",
+      "verification": "改动相关的离线单元、构建和真实窗口测试。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "打断从可露接受新问题开始，实际设备静音时间取决于播放器和硬件。"
+  ],
+  "rollback": "回退后保留文本与历史数据，沿用旧版回复完成时播报逻辑。",
+  "review_budget": {
+    "max_diff_bytes": 97000
+  }
+}

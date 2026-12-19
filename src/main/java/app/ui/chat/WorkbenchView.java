@@ -152,7 +152,7 @@ final class WorkbenchView extends BorderPane {
                 conversationTitle.textProperty().bind(selected.title);
                 conversation.setCenter(selected.chat);
                 if (petDock != null) selected.chat.useDockedCompanion();
-                selected.chat.setSpeechActive(isVisible() && destination == null);
+                selected.chat.setSpeechActive(isVisible() && handoff == null && destination == null && projectReview == null);
                 selected.chat.scrollToLatestMessage();
             }
         });
@@ -366,7 +366,7 @@ final class WorkbenchView extends BorderPane {
             }
             for(Session item:sessions.getItems())if(!item.service.persistent())items.add(item);
             old.values().forEach(item->item.chat.dispose());
-            sessions.getItems().setAll(items);
+            if (!sessions.getItems().equals(items)) sessions.getItems().setAll(items);
             items.stream().filter(item->item.service.conversationId().equals(retained)).findFirst().or(()->items.stream().findFirst()).ifPresent(item->sessions.getSelectionModel().select(item));
         }));
     }

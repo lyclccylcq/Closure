@@ -33,6 +33,110 @@ class ChatSpeechControllerTest {
     Path tempDir;
 
     @Test
+    void newQuestionStopsOwnSpeechAtSubmissionAndOnlyLatestMaySpeakOnce() throws Exception {
+        var output = new FakeSpeechService();
+        var controller = controller(output, true, new ArrayList<>());
+        var session = controller.createSession();
+        var answer = new AssistantReply("全文。", "最新。", SpeechEmotion.NEUTRAL);
+        session.speak(answer);
+        int stops = output.stopCount;
+        var first = session.beginReply();
+        assertEquals(stops + 1, output.stopCount);
+        var latest = session.beginReply();
+        first.accept(answer);
+        assertEquals(1, output.spokenTexts.size());
+        latest.accept(answer);
+        latest.accept(answer);
+        assertEquals(List.of("最新。", "最新。"), output.spokenTexts);
+        var pending = session.beginReply();
+        session.stop();
+        pending.accept(answer);
+        assertEquals(2, output.spokenTexts.size());
+    }
+
+    @Test
+    void voiceModeTransitionsRevokeInFlightRepliesAndDoNotScheduleMutedOnes() throws Exception {
+        var output = new FakeSpeechService();
+        var controller = controller(output, true, new ArrayList<>());
+        var session = controller.createSession();
+        var answer = new AssistantReply("全文。", "已恢复。", SpeechEmotion.NEUTRAL);
+        var beforeMute = session.beginReply();
+        controller.setMuted(true);
+        int stops = output.stopCount;
+        var duringMute = session.beginReply();
+        assertEquals(stops, output.stopCount);
+        controller.setMuted(false);
+        beforeMute.accept(answer);
+        duringMute.accept(answer);
+        var beforeOptOut = session.beginReply();
+        controller.setAutoSpeakEnabled(false);
+        var disabled = session.beginReply();
+        controller.setAutoSpeakEnabled(true);
+        disabled.accept(answer);
+        beforeOptOut.accept(answer);
+        assertTrue(output.spokenTexts.isEmpty());
+        session.beginReply().accept(answer);
+        assertEquals(List.of("已恢复。"), output.spokenTexts);
+        var beforeClose = session.beginReply();
+        controller.close();
+        beforeClose.accept(answer);
+        assertEquals(1, output.spokenTexts.size());
+    }
+
+    @Test
+    void delayedOrRevokedAnswersDoNotCutOffOtherOwnersOrSuppressAllFutureReplies() throws Exception {
+        var output = new FakeSpeechService();
+        var controller = controller(output, true, new ArrayList<>());
+        var chat = controller.createSession();
+        var desktop = controller.createSession();
+        var other = controller.createSession();
+        var answer = new AssistantReply("全文。", "前台。", SpeechEmotion.NEUTRAL);
+        var pending = chat.beginReply();
+        desktop.speakDesktop("桌面提醒。", ChatSpeechController.DesktopSpeech.ANNOUNCEMENT);
+        int stops = output.stopCount;
+        pending.accept(answer);
+        var revoked = chat.beginReply();
+        chat.stop();
+        revoked.accept(answer);
+        assertEquals(stops, output.stopCount);
+        assertEquals(List.of("桌面提醒。"), output.spokenTexts);
+        var late = chat.beginReply();
+        other.speak(answer);
+        late.accept(answer);
+        assertEquals(2, output.spokenTexts.size());
+        var current = chat.beginReply();
+        desktop.speakDesktop("短消息。", ChatSpeechController.DesktopSpeech.ANNOUNCEMENT);
+        output.futures.getLast().complete(null);
+        current.accept(answer);
+        assertEquals(List.of("桌面提醒。", "前台。", "短消息。", "前台。"), output.spokenTexts);
+    }
+
+    @Test
+    void aFailingStopDoesNotPreventSubmissionOrLeaveThePetTalking() throws Exception {
+        var service = new FakeSpeechService();
+        var warnings = new ArrayList<String>();
+        var controller = controller(service, true, warnings);
+        var session = controller.createSession();
+        var events = new ArrayList<String>();
+        controller.setSpeechLifecycleListener(listener(events));
+        var answer = new AssistantReply("全文。", "朗读。", SpeechEmotion.NEUTRAL);
+        session.speak(answer);
+        service.failStop = true;
+        var voice = session.beginReply();
+        assertEquals(List.of("start", "finish"), events);
+        assertDoesNotThrow(() -> voice.accept(answer));
+        assertEquals(1, service.spokenTexts.size());
+        assertFalse(warnings.isEmpty());
+        service.failStop = false;
+        session.beginReply().accept(answer);
+        assertEquals(2, service.spokenTexts.size());
+        service.futures.getFirst().completeExceptionally(new IOException("late"));
+        assertEquals(List.of("start", "finish", "start"), events);
+        service.futures.getLast().complete(null);
+        assertEquals(List.of("start", "finish", "start", "finish"), events);
+    }
+
+    @Test
     void speechSessionsOnlyStopTheirOwnCurrentReply() throws Exception {
         FakeSpeechService service = new FakeSpeechService();
         var controller = controller(service, true, new ArrayList<>());
@@ -630,6 +734,7 @@ class ChatSpeechControllerTest {
         private int warmUpCount;
         private int stopCount;
         private String failureMessage;
+        private boolean failStop;
 
         @Override
         public CompletableFuture<Void> warmUp(VoiceProfile profile) {
@@ -663,6 +768,7 @@ class ChatSpeechControllerTest {
         @Override
         public void stop() {
             stopCount++;
+            if (failStop) throw new IllegalStateException("synthetic device unavailable");
         }
     }
 }

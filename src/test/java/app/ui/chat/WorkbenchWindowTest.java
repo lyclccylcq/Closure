@@ -107,6 +107,84 @@ class WorkbenchWindowTest {
         await(() -> material("structure-text") != null && !button("review-attach").isDisabled());
     }
 
+    @Test void followUpsRetainTextAndOnlyTheCurrentForegroundReplyGetsOneVoiceRequest() throws Exception {
+        previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
+        prepareSpeech();
+        swing(() -> {
+            window = new WorkbenchWindow(() -> {
+                var client = new ChatWindowLifecycleTest.Client();
+                var service = new ChatService(client);
+                clients.add(client);
+                services.add(service);
+                return service;
+            }, speech);
+            window.setVisible(true);
+            return null;
+        });
+        window.whenReady().get(10, TimeUnit.SECONDS);
+        var client = fx(clients::getFirst);
+        send("先读第一句。");
+        client.take().finish("第一句。");
+        assertEquals("第一句。", spoken.poll(5, TimeUnit.SECONDS));
+        int before = speechStops.get();
+        send("追问。");
+        assertEquals(before + 1, speechStops.get(), "Stop on submit before any reply arrives");
+        var inFlight = client.take();
+        send("接着问。");
+        send("最后一条。");
+        assertFalse(inFlight.cancelled().isDone());
+        inFlight.finish("较早。");
+        var queued = client.take();
+        queued.finish("中间。");
+        var current = client.take();
+        assertTrue(current.request().getMessages().stream().anyMatch(m -> m.getContent().contains("较早。")));
+        await(() -> shows("较早。") && shows("中间。"));
+        assertTrue(spoken.isEmpty());
+        current.finish("最新。");
+        assertEquals("最新。", spoken.poll(5, TimeUnit.SECONDS));
+        await(() -> services.getFirst().completedTurns().size() == 4);
+        before = speechStops.get();
+        fx(() -> { button("workbench-stop").fire(); return null; });
+        assertEquals(before + 1, speechStops.get());
+
+        send("切走再切回。");
+        var switched = client.take();
+        fx(() -> {
+            button("workbench-new-session").fire();
+            assertEquals(2, sessions().getItems().size());
+            sessions().getSelectionModel().select(1);
+            return null;
+        });
+        switched.finish("切换。");
+        await(() -> shows("切换。"));
+        assertTrue(spoken.isEmpty());
+
+        send("正在等回复时隐藏。");
+        var hidden = client.take();
+        swing(() -> { window.setVisible(false); return null; });
+        await(() -> !view().isVisible());
+        swing(() -> { window.setVisible(true); return null; });
+        await(() -> view().isVisible());
+        hidden.finish("恢复。");
+        await(() -> shows("恢复。"));
+        assertTrue(spoken.isEmpty());
+
+        send("旧问题。");
+        var failed = client.take();
+        send("新问题。");
+        failed.listener().onError(new IOException("合成错误样例"));
+        client.take().finish("仍可朗读。");
+        assertEquals("仍可朗读。", spoken.poll(5, TimeUnit.SECONDS));
+        await(() -> shows("仍可朗读。"));
+        before = speechStops.get();
+        swing(() -> { window.dispose(); return null; });
+        int finalStops = before + 1;
+        await(() -> speechStops.get() == finalStops);
+        assertTrue(spoken.isEmpty());
+        System.out.println("CLOSURE_FOLLOW_UP_PASS stopAtSend=true queueText=true latestOnly=true "
+                + "switchBack=true hideBack=true failureRecovery=true disposed=true");
+    }
+
     @Test void navigatesOnlySelectedImportsLocallyAndExplicitlyAttachesTheSameSummary() throws Exception {
         previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
         prepareSpeech();
