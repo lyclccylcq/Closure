@@ -11,13 +11,14 @@ final class WorkTopic {
             + "(?:问题|故障|毛病|报错|卡住|卡点|难题|待办|没做完的事|bug)");
     private static final Pattern QUESTION_OR_PLAN = Pattern.compile(
             "是否|有没有|能不能|怎么|为什么|如何|什么时候|准备|希望|打算|应该|可能|好像|似乎|以为|听说|据说|"
-            + "没说|没确认|没有证据|只完成|只处理|一部分|一半|并没|不能说|不代表|没觉得|并非|不能算|还不算|不算|未必|还没法|算不算|没准|是不是|[?？]|[吗呢么吧]$");
+            + "没说|没确认|没有证据|只完成|只处理|一部分|一半|并没|不能说|不代表|没觉得|并非|不算|未必|还没法|"
+            + "没准|是不是|谁说|了没$|了再|才怪|不意味着|要是|万一|[?？]|[吗呢么吧]$");
     private static final Pattern FRAME = Pattern.compile(
             "^(?:我(?:们)?|但是|不过|然后|所以|另外|但|目前|最近|现在|当时|已经|终于|刚刚|先|再|把|将|"
-            + "上次|上回|之前|先前|那次|昨天|前几天|上周|明天|下周|回头|这个|那个|这项|那项|"
+            + "(?:上次|上回|之前|先前|那次|昨天|前几天|上周|明天|下周|回头)的?|这个|那个|这项|那项|"
             + "遇到的|碰到的|提到的|提过的|说过的|说的|卡住的|提的|讨论过的|[：: ])++");
     private static final Pattern ACTION = Pattern.compile(
-            "^(?:了|要|再|先|把|一下|继续|完成|解决|修复|修好|处理|搞定|优化|排查|复查|复测|检查|测试(?=一下|$)|"
+            "^(?:了|要|再|先|把|一下|继续|完成|解决|修复|修好|处理|搞定|优化(?:好|完)?|排查|复查|复测|检查|测试(?=一下|$)|"
             + "看看|查一下|改一下|做一下|重构|[：: ])++");
     private static final Pattern UNSPECIFIC = Pattern.compile(
             "(?i)(?:这|那|其|这个|那个|一|某|上个|之前的)?(?:个|件|条|项)?(?:问题|故障|毛病|报错|事情|事|任务|工作|项目|进展|进度|待办|难题|卡点|bug|部分|东西)?");
@@ -27,7 +28,7 @@ final class WorkTopic {
     }
 
     static boolean referenceToTask(String text) {
-        return refersToIssue(text) || text.matches(".*(?:提到的|提过的|说过的|讨论过的).*");
+        return refersToIssue(text) || text.matches(".*(?:提到的|提过的|说过的|说的|遇到的|讨论过的).*");
     }
 
     static boolean uncertain(String text) {
@@ -38,7 +39,7 @@ final class WorkTopic {
     static String name(String clause, Pattern status, boolean pending) {
         var marker = status.matcher(clause);
         if (!marker.find()) return "";
-        String left = clean(clause.substring(0,marker.start()).replaceFirst("(?:我们?|终于|刚刚)$",""));
+        String left = clean(clause.substring(0,marker.start()).replaceFirst("(?:我们?|终于|刚刚|目前|现在|总算)++$",""));
         String object = clause.substring(marker.end()).strip();
         // After “修好了”, 测试环境 is the subject. Do not strip 测试 as another verb.
         String right = clean(pending ? ACTION.matcher(object).replaceFirst("") : object.replaceFirst("^了",""));

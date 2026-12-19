@@ -179,19 +179,23 @@ class WorkContinuityTest {
     }
 
     @Test void noTopicNoAssertionAndNoQuestionCanCloseAnItemEvenWithHints() {
-        for (String text : List.of("那个问题已经解决了","我把之前那个问题解决了","这件事完成了","上回那个 bug 已经解决了",
+        for (String text : List.of("那个问题已经修好了","我上次的那个故障解决了","启动速度的问题解决了没",
+                "我只是举个例子说启动速度已经完成了","启动速度已经优化好了才怪","启动速度修好了再继续写",
+                "那个问题已经解决了","我把之前那个问题解决了","这件事完成了","上回那个 bug 已经解决了",
                 "启动速度已经优化好了吗","启动速度是否已完成","启动速度好像已经优化好了","他说启动速度已经修复",
                 "我没说启动速度已经修好了","我打算把启动速度的问题解决了","启动速度只完成了一半","启动速度并未解决",
                 "我之前提到的启动速度问题","上次那个问题解决了？",QUESTION)) {
             assertTrue(AutomaticMemory.extract(text,"完成|问题|"+text).stream().noneMatch(m -> m.kind().equals("完成")),text);
         }
-        for (String text : List.of("我还没解决启动速度的问题","启动速度的问题还没有解决","我还要优化启动速度")) {
+        for (String text : List.of("我还没解决启动速度的问题","启动速度的问题还没有解决","我还要优化启动速度",
+                "启动速度还没有优化好","启动速度目前还没解决","启动速度还没优化完")) {
             var f = AutomaticMemory.extract(text,"").getFirst();
             assertEquals("待办",f.kind());
             assertEquals("工作 · 启动速度",f.key(),text);
         }
         for (String text : List.of(FIXED,"启动速度我已经优化好了","上次提到的启动速度已经优化好了",
-                "我上次提到的启动速度已经优化好了","我已经修好了启动速度的问题","启动速度的问题已经解决了")) {
+                "我上次提到的启动速度已经优化好了","我上次说的启动速度已经修好了",
+                "启动速度的问题已经修好","我已经修好了启动速度的问题","启动速度的问题已经解决了")) {
             var f = AutomaticMemory.extract(text,"").getFirst();
             assertEquals("工作 · 启动速度",f.key(),text);
             assertEquals("完成",f.kind());
