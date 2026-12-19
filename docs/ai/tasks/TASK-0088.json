@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0088",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "桌宠右键静音模式，播报前统一拦截",
+  "objective": "右键可露能切换静音，立即停止当前播报，静音时所有共用语音通道在提交朗读前返回，文字照常显示。恢复声音时不改写原有朗读设置。",
+  "architecture": [
+    "Codex direct implementation, isolated origin/main workspace, trusted host checks and authorized delivery after review.",
+    "PetWindow 提供可见的勾选项，与陪练、Lambda、互动及其他播报共用 ChatSpeechController。保留原来的配置与独立朗读选择。",
+    "记住静音选择。静音启动跳过语音服务器启动和预热，运行中切换时作废旧请求和待执行的预热，不改系统音量。"
+  ],
+  "non_goals": [
+    "不改变力扣模型授权与题页协议，不改变声音后端、独立开关或操作系统音量。陪练询问和前台感知另行处理。",
+    "不检验真实用户配置、聊天、系统音量或在线语音。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/PetStartup.java",
+    "src/main/java/app/service/AssistantSpeechService.java",
+    "src/main/java/app/service/ChatSpeechController.java",
+    "src/main/java/app/service/SpeechService.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "src/test/java/app/ui/PetStartupTest.java",
+    "src/test/java/app/service/ChatSpeechControllerTest.java",
+    "src/test/java/app/service/SpeechServiceTest.java",
+    "docs/user-guide.md",
+    "README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "桌宠右键菜单有可勾选的「静音模式」，选择后即时生效，保留文字及交互，能再次取消。",
+      "verification": "用原生启动窗口和假的共享语音服务核验菜单及 Lambda 的共享控制器。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "统一拦截语音请求，包括陪练、聊天、触碰、提醒、天气和账户查询，静音期间无新合成或播放，停止当前语音，解除后不补播中断的请求或覆盖已有禁用设置。",
+      "verification": "用可计数的模拟服务检查普通、固定、独立会话、延迟结果及静音中断，验证新请求才会正常朗读。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "记住上次静音选择，静音启动跳过自动语音服务与预热，切换时阻止排队中的预热发起合成。",
+      "verification": "在临时目录验证偏好保存、重新读取、启动和中止场景。使用离线模拟验证预热。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "更新使用说明，完成可运行的合并版本。",
+      "verification": "按精确提交运行相关检查，核验两轮 PR、主线 CI、构建和桌面启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "真实 TTS 听感不在离线验证范围内。已发往外部的请求无法撤回，结束本机播放并阻止后续请求。"
+  ],
+  "rollback": "回退这一批改动或使用已验证的旧版桌面包。偏好只用于静音，不修改语音配置。",
+  "review_budget": {
+    "max_diff_bytes": 49000
+  }
+}

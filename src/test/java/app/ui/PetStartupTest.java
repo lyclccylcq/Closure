@@ -12,6 +12,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PetStartupTest {
+    @Test void muteSurvivesRestartAndRapidTogglesKeepTheLastChoice(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var path = temp.resolve("app/speech-muted");
+        var mute = new PetStartup.MuteSetting(path);
+        assertFalse(mute.read());
+        mute.save(true).get(5, TimeUnit.SECONDS);
+        assertTrue(new PetStartup.MuteSetting(path).read());
+        for (int i = 0; i < 10; i++) mute.save(i % 2 == 0);
+        mute.pending().get(5, TimeUnit.SECONDS);
+        assertFalse(new PetStartup.MuteSetting(path).read());
+        java.nio.file.Files.writeString(path, "unknown");
+        assertThrows(IllegalArgumentException.class, mute::read);
+    }
+
     @Test void onlyFirstPaintStartsWorkAndClosedPetDiscardsALateResource() throws Exception {
         var startup = new PetStartup();
         var gate = new CompletableFuture<String>();
