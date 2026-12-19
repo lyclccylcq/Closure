@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0101",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "针对已核对的修改建议，按所选文件安全写入并提供逐项结果和受保护撤销",
+  "objective": "实现第 05 阶段的本机文件操作和独立合成验收，为下一轮工作台二次确认做准备。保持现有项目分析只有预览。在临时项目中验证选择、确认、原子替换、部分失败和反向操作，不接触真实用户项目。",
+  "architecture": [
+    "仅允许从已确认请求返回且通过逐行校验的提案选择非空文件编号。计划由选中的普通文件快照构造，不能由模型给路径、命令或未选行。预览只读，展示规范根目录、受影响的文件及行、字节变化与正向或反向操作。每个计划须单独明确确认，拒绝与停止不能自动重试。",
+    "保留原 UTF-8 BOM、换行和未选内容，不重置暂存区或未提交编辑。写前重验整个批次，再于每次替换前复核身份、父目录、文件时间、内容、模式和链接，拒绝不支持的文件系统、混合换行、敏感材料和换路径。文件锁、同目录私有暂存与原子替换，禁止回退到截断原文件。",
+    "提供逐文件完成、冲突或失败、未执行和结果需核对等状态。异常中断后不自动回滚已完成文件。成功项在本机内存有精确反向计划，单独确认，遇后续编辑保留用户的变更。工作台的选择、二次确认和历史界面在后续任务启用。",
+    "只在合成临时文件、临时 Git 项目和替身客户端上执行，验证拒绝和失败不泄露内容、不遗留正常暂存物。通过现有 project-review 组验证相关内核和工作台原有只读入口。"
+  ],
+  "non_goals": [
+    "不在现有界面启用文件写入，不修改用户实际项目或个人数据，不提交、不连网、不执行模型生成的程序、不运行真实 TTS 和模型。不主张对恶意并发替换或突然掉电提供跨文件事务。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/ChatProjectMaterials.java",
+    "src/main/java/app/service/ChatProjectProposal.java",
+    "src/main/java/app/service/ChatProjectEdits.java",
+    "src/main/java/app/service/ChatProjectFile.java",
+    "src/test/java/app/service/ChatProjectEditsTest.java",
+    "src/test/java/app/service/ChatProjectFileTest.java",
+    "docs/roadmap.md",
+    "docs/ai/project-edits.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "只有已确认且核对通过的提案可以生成只读计划。不能指定新路径或未选文件，计划按次确认，拒绝、停止或重复使用不写入。",
+      "verification": "验证冻结来源、选择边界、空提案、只读预览、拒绝与重复确认、顺序及并发确认。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "每个文件保留未选内容、原有编码、换行和普通权限。替换前复核原文与身份，出现变化或不支持的条件安全停止。",
+      "verification": "用临时目录检查 CRLF、BOM、末尾换行、原有未提交改动、父目录、同名替换、软硬链接、权限变化、锁、整批预检、部分失败和暂存清理。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "已执行、失败、冲突和未执行状态可区分，只有成功项可按次撤销。任何后来编辑都不能被静默覆盖。",
+      "verification": "逐项检查中途失败、部分撤销、撤销后重放、撤销预览后又编辑和清除记录。完成定向测试、构建与说明，原工作台尚未启用写入。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Java 的单文件原子重命名没有基于文件身份的条件替换。最后一次核对与替换之间仍有极短并发窗口。只支持受信任的本机普通文件。计划不提供抗恶意并发、更改中的外部编辑器或跨文件事务。内存撤销记录随生命周期清除。"
+  ],
+  "rollback": "本轮为独立内核，回退不改变现有项目分析入口。临时项目只用于测试，任何真实文件修改都不随软件回退自动回滚。",
+  "review_budget": {
+    "max_diff_bytes": 112000
+  }
+}
