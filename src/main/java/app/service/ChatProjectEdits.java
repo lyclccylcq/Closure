@@ -83,6 +83,11 @@ public final class ChatProjectEdits {
         public boolean undo() { return undo; }
         public List<Item> items() { return steps.stream().map(Step::item).toList(); }
 
+        /** Read-only indication for the comparison screen. Confirmation always performs its own checks. */
+        public List<Integer> changedSources() {
+            return steps.stream().filter(step -> !step.current().unchanged()).map(step -> step.item().source()).toList();
+        }
+
         /** Closing a preview discards it. It cannot be confirmed later. */
         @Override public void close() { pending.set(false); }
 

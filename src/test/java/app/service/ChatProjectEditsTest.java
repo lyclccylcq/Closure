@@ -168,14 +168,16 @@ class ChatProjectEditsTest {
     @Test void rechecksAllBeforeAnyWriteAndPreservesLaterEditorChanges() throws Exception {
         var proposal = confirmed();
         var plan = prepare(proposal, ALL);
+        assertTrue(plan.changedSources().isEmpty());
         var time = Files.getLastModifiedTime(b);
-        Files.writeString(b, "header\nmine\nend!");
+        Files.writeString(b, "header\nmine\nend");
         Files.setLastModifiedTime(b, time);
+        assertEquals(List.of(2), plan.changedSources());
         var result = execute(plan);
         assertEquals(List.of(SKIPPED, CONFLICT, SKIPPED), states(result));
         assertTrue(result.undoable().isEmpty());
         assertEquals(ORIGINAL_A, Files.readString(a));
-        assertEquals("header\nmine\nend!", Files.readString(b));
+        assertEquals("header\nmine\nend", Files.readString(b));
         assertEquals(ORIGINAL_C, Files.readString(c));
         clean();
     }
@@ -204,7 +206,9 @@ class ChatProjectEditsTest {
     @Test void laterUserEditsAreNeverOverwrittenAndOtherUndoChoicesSurviveAConflict() throws Exception {
         var receipt = execute(prepare(confirmed(), ALL));
         var batch = receipt.prepareUndo(ALL);
+        assertTrue(batch.changedSources().isEmpty());
         Files.writeString(b, "new editor content");
+        assertEquals(List.of(2), batch.changedSources());
         assertEquals(List.of(SKIPPED, CONFLICT, SKIPPED), states(execute(batch)));
         assertEquals("new editor content", Files.readString(b));
         assertEquals(List.of(1, 3), receipt.undoable());

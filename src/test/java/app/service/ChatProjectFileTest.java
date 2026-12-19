@@ -106,6 +106,28 @@ class ChatProjectFileTest {
         clean();
     }
 
+    @Test void neverPublishesAlteredStagingBytesEvenWhenSizeAndModificationTimeMatch() throws Exception {
+        var file = Files.writeString(temp.resolve("text.txt"), "first\n");
+        var target = capture(file);
+        var replacement = target.apply(List.of(edit(1, "first", "draft")));
+        var atGate = new AtomicBoolean();
+        assertThrows(ChatProjectFile.Changed.class, () -> target.replace(replacement, () -> {
+            try (var children = Files.list(temp)) {
+                var stage = children.filter(p -> p.getFileName().toString().startsWith(".closure-edit-"))
+                        .findFirst().orElseThrow().resolve("content");
+                var time = Files.getLastModifiedTime(stage);
+                assertEquals("draft\n", Files.readString(stage));
+                Files.writeString(stage, "other\n");
+                Files.setLastModifiedTime(stage, time);
+                atGate.set(true);
+            } catch (IOException e) { throw new AssertionError(e); }
+            return false;
+        }));
+        assertTrue(atGate.get());
+        assertEquals("first\n", Files.readString(file));
+        clean();
+    }
+
     @Test void sameNameSameTextReplacementHardLinksSymlinksAndNewNestedRepositoryAllInvalidatePlans() throws Exception {
         var folder = Files.createDirectory(temp.resolve("project"));
         var file = Files.writeString(folder.resolve("old.txt"), "one");

@@ -100,6 +100,13 @@ final class ChatProjectFile {
         } catch (IOException | RuntimeException stale) { throw new Changed(); }
     }
 
+    boolean unchanged() {
+        try {
+            checkIdentity();
+            return Arrays.equals(target.read(), bytes);
+        } catch (IOException | RuntimeException changed) { return false; }
+    }
+
     private FileChannel open() throws IOException {
         checkIdentity();
         return FileChannel.open(target.location(), READ, WRITE, NOFOLLOW_LINKS);
@@ -197,7 +204,11 @@ final class ChatProjectFile {
                 if (cancelled.getAsBoolean()) throw new Stopped();
                 stage.checkFolder();
                 if (!ready.equals(Metadata.read(stage.pending))) throw new Changed();
+                try (var staged = FileChannel.open(stage.pending, READ, NOFOLLOW_LINKS)) {
+                    verifyBytes(staged, result);
+                }
                 verifyBytes(file, bytes);
+                if (!ready.equals(Metadata.read(stage.pending))) throw new Changed();
                 checkIdentity();
                 attempted = true;
                 Files.move(stage.pending, target.location(), ATOMIC_MOVE, REPLACE_EXISTING);
