@@ -20,7 +20,7 @@ try:
     spec = importlib.util.spec_from_file_location("closure_qwen_consistency_server", TTS / "serve-qwen.py")
     server_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server_module)
-    from qwen_runtime import GENERATION_MAX_CHARS, utterance_segments
+    from qwen_runtime import GENERATION_MAX_CHARS, generation_segments, utterance_segments
 finally:
     sys.path.pop(0)
 
@@ -125,6 +125,31 @@ class QwenVoiceConsistencyTest(unittest.TestCase):
         self.assertEqual(len(text), GENERATION_MAX_CHARS)
         list(self.engine.generate(self.request(text)))
         self.assertEqual([c["text"] for c in self.engine.model.calls], [text])
+
+    def test_long_first_sentence_precedes_later_clauses_and_preserves_quoted_questions(self):
+        first = "可露问：“上一条的测试已经跑完了，现在看报告吗？”"
+        second = "这是第二句，" + "继续" * 28 + "。"
+        text = first + second + "还有一点，" + "后面的材料" * 23
+        list(self.engine.generate(self.request(text)))
+        parts = [call["text"] for call in self.engine.model.calls]
+        self.assertEqual(first, parts[0])
+        self.assertEqual(second, parts[1])
+        self.assertEqual(text, "".join(parts))
+        self.assertTrue(all(c["ref_audio"] == self.reference["path"] for c in self.engine.model.calls))
+
+    def test_limits_keep_unicode_and_do_not_orphan_the_closing_quote(self):
+        for text in ["甲" * 119 + "？”" + "乙" * 60, "测🚆" * 237, "A" * 242,
+                     ("版本 3.10.1 和 1,000 都是举例。" + "内容" * 37 + "！\n") * 4]:
+            with self.subTest(size=len(text)):
+                parts = utterance_segments(text)
+                self.assertEqual(text, "".join(parts))
+                self.assertTrue(all(0 < len(part) <= 120 for part in parts))
+                self.assertFalse(any(part.startswith("”") for part in parts))
+        sentence = "For version 3.10.1, Dr. Wu has a fresh sample."
+        english = sentence + " Next we read the last line." * 6
+        self.assertEqual(sentence, utterance_segments(english)[0])
+        with self.assertRaises(ValueError):
+            generation_segments("非法上限", 0)
 
     def test_long_auxiliary_text_is_bounded_and_every_character_reaches_the_model(self):
         text = ("甲" * 91 + "。\n第二段？" + "乙" * 127 + "！" + "丙" * 95)

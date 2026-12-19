@@ -18,6 +18,9 @@ public interface VoiceSynthesisClient {
 
     default boolean supportsStreaming() { return false; }
 
+    /** Only a local whole-file backend may opt into multiple sequential requests. */
+    default boolean supportsSentenceSynthesis() { return false; }
+
     /** The consumer owns each delivered fragment, including temporary-file cleanup. */
     default CompletableFuture<Void> synthesizeStream(TtsRequest request, Consumer<TtsAudioResult> consumer) {
         return synthesize(request).thenAccept(consumer);

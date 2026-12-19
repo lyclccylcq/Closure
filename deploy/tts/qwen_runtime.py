@@ -44,15 +44,35 @@ def pcm_wav(pcm, rate):
     return output.getvalue()
 
 
+_SENTENCE_END = re.compile(r"""(?:[。！？!?]+[”’」』】）"')]*[\t ]*\n?|(?<=[a-z]{3})\.(?=\s+[A-Z])|\n+)""")
+_CLAUSE_END = re.compile(r"[；;，,](?!\d)|\s+")
+
+
 def generation_segments(text, limit=120):
-    """Bound long prefills and token budgets while preserving every input character."""
+    """Keep a normal utterance whole, and prefer complete sentences for long announcements."""
+    if limit < 1:
+        raise ValueError("A positive generation limit is required")
     segments = []
     while len(text) > limit:
-        split = max(text.rfind(mark, 0, limit) + 1 for mark in "。！？!?；;，,\n")
-        split = split if split >= limit // 3 else limit
+        lower = max(1, limit // 3)
+        # Search the whole sentence, including its closing quote, before applying the cap.
+        ends = [m.end() for m in _SENTENCE_END.finditer(text) if m.end() <= limit]
+        first = next((n for n in ends if n >= min(18, lower)), None)
+        if not segments and first is not None:
+            split = first
+        else:
+            split = max((n for n in ends if n >= lower), default=0)
+        if not split:
+            split = max((m.end() for m in _CLAUSE_END.finditer(text)
+                         if lower <= m.end() <= limit), default=0)
+        if not split:
+            # No natural break. Leave room for the word preceding a closing mark.
+            split = limit
+            if limit > 12 and text[limit] in "。！？!?，,；;”’」』】）\"')":
+                split -= 8
         segments.append(text[:split])
         text = text[split:]
-    if text.strip():
+    if text:
         segments.append(text)
     return segments
 

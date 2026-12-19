@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -223,6 +224,8 @@ def groups_for(path, dependency_delta=None):
         return {"model", "import", "launcher"}, []
     if path == "scripts/import_workbench_mascot.py":
         return {"mascot"}, []
+    if path == "deploy/tts/qwen_runtime.py":
+        return {"qwen-consistency"}, []
     if path.startswith("scripts/"):
         for token, group in [("voice_consistency", "qwen-consistency"), ("joint_training", "qwen-training"),
                              ("qwen_adapter", "qwen-adapter"), ("qwen", "qwen-startup")]:
@@ -589,13 +592,41 @@ def clean_env(environ):
             and not key.startswith(("CLOSURE_", "GITHUB_", "OPENAI_", "ANTHROPIC_", "FISH_", "AWS_", "AZURE_", "GOOGLE_"))}
 
 
+MAVEN_VERSION = ("./mvnw", "-B", "--version")
+WRAPPER_429 = re.compile(
+    r'(?m)^Exception in thread "main" java\.io\.IOException: Server returned HTTP response code: 429 '
+    r'for URL: https://repo\.maven\.apache\.org/maven2/org/apache/maven/apache-maven/'
+    r'([0-9.]+)/apache-maven-\1-bin\.zip\r?$')
+
+
+def prepare_ci_maven(root, environ):
+    """Back off only on a rate-limited distribution download. Never retry a Maven goal."""
+    for delay in (30, 75, None):
+        result = subprocess.run(list(MAVEN_VERSION), cwd=root, env=environ, timeout=60,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace")
+        output = result.stdout
+        print(output, end="", flush=True)
+        if result.returncode == 0:
+            return
+        if (delay is None or result.returncode != 1 or not WRAPPER_429.search(output)
+                or "org.apache.maven.wrapper.DefaultDownloader.downloadInternal(" not in output):
+            result.check_returncode()
+        print(f"AFFECTED_WRAPPER_BACKOFF seconds={delay} reason=distribution-http-429", flush=True)
+        time.sleep(delay)
+
+
 def execute(argv, root, environ):
     print("AFFECTED_CHECK " + json.dumps(argv), flush=True)
+    if tuple(argv) == MAVEN_VERSION:
+        prepare_ci_maven(root, environ)
+        return
     subprocess.run(argv, cwd=root, env=environ, check=True, timeout=600)
 
 
 def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
-    env = clean_env(os.environ if environ is None else environ)
+    source = os.environ if environ is None else environ
+    env = clean_env(source)
     executed = []
 
     def target(suite):
@@ -611,6 +642,8 @@ def run_phase(scope, phase, root=ROOT, environ=None, run=execute):
             call(["python3", "scripts/ai_workflow.py", "validate", "--task", spec])
         if scope["python"]:
             call(["python3", "-m", "unittest", "-v", *scope["python"]])
+    if phase == "unit" and scope["build"] and source.get("GITHUB_ACTIONS") == "true":
+        call(list(MAVEN_VERSION))
     if phase in {"unit", "delivery"}:
         cleaned = False
         if phase == "unit" and scope["java"]:

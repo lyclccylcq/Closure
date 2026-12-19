@@ -112,6 +112,12 @@ public final class GptSovitsClient implements VoiceSynthesisClient {
     @Override
     public boolean supportsStreaming() { return config.isStreaming(); }
 
+    @Override public boolean supportsSentenceSynthesis() {
+        if (config.isRemoteServer() || config.isQwenTts() || supportsStreaming()) return false;
+        String host = config.getBaseUri().getHost();
+        return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "[::1]".equals(host);
+    }
+
     @Override
     public CompletableFuture<Void> synthesizeStream(TtsRequest request, Consumer<TtsAudioResult> consumer) {
         Objects.requireNonNull(request, "request");

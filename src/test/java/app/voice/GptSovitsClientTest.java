@@ -35,6 +35,29 @@ class GptSovitsClientTest {
     private HttpServer server;
 
     @Test
+    void onlyLocalWholeWavSovitsCanRequestSeveralSentenceGroups() throws Exception {
+        for (String address : List.of("127.0.0.1", "localhost", "[::1]")) {
+            assertTrue(forSentences(address, false, false).supportsSentenceSynthesis());
+        }
+        org.junit.jupiter.api.Assertions.assertFalse(forSentences("example.invalid", false, false)
+                .supportsSentenceSynthesis());
+        org.junit.jupiter.api.Assertions.assertFalse(forSentences("127.0.0.1", true, false)
+                .supportsSentenceSynthesis());
+        org.junit.jupiter.api.Assertions.assertFalse(forSentences("127.0.0.1", false, true)
+                .supportsSentenceSynthesis());
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        org.junit.jupiter.api.Assertions.assertFalse(new GptSovitsClient(qwenConfig()).supportsSentenceSynthesis());
+    }
+
+    private GptSovitsClient forSentences(String address, boolean remote, boolean streaming) {
+        return new GptSovitsClient(new GptSovitsConfig(
+                URI.create("http://" + address + ":9880"), Path.of("test.ckpt"), Path.of("test.pth"),
+                java.util.Map.of(app.voice.model.SpeechEmotion.NEUTRAL, voiceProfile()),
+                Duration.ofSeconds(1), Duration.ofSeconds(3), true, 80, "cut0", "cut5",
+                0.3, 42, false, false, 1, remote, streaming));
+    }
+
+    @Test
     void qwenInitializesThroughHealthWithoutSendingSovitsWeightRequests() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         List<String> paths = Collections.synchronizedList(new ArrayList<>());

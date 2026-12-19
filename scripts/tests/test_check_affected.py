@@ -171,7 +171,84 @@ class DisplayScopeTests(unittest.TestCase):
         self.assertNotIn("model", mixed["groups"])
 
 
+class MavenPreparationTests(unittest.TestCase):
+    def setUp(self):
+        capture = patch.object(checks, "print", create=True)
+        capture.start()
+        self.addCleanup(capture.stop)
+
+    rate_limit = ('Exception in thread "main" java.io.IOException: Server returned HTTP response code: 429 '
+                  'for URL: https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.8.5/'
+                  'apache-maven-3.8.5-bin.zip\n'
+                  '\tat org.apache.maven.wrapper.DefaultDownloader.downloadInternal(DefaultDownloader.java:106)\n')
+
+    @staticmethod
+    def outcome(code, stdout):
+        return subprocess.CompletedProcess(list(checks.MAVEN_VERSION), code, stdout=stdout)
+
+    def test_only_ci_prepares_a_required_java_build_and_preserves_explicit_test_selection(self):
+        scope = checks.select(["src/main/java/app/service/SpeechService.java"])
+        commands = []
+        def capture(argv, _root, child):
+            commands.append(argv)
+            self.assertNotIn("GITHUB_ACTIONS", child)
+            self.assertNotIn("GITHUB_TOKEN", child)
+        checks.run_phase(scope, "unit", environ={}, run=capture)
+        local = commands.copy()
+        self.assertFalse(any("--version" in row for row in local))
+        commands.clear()
+        ci = {"GITHUB_ACTIONS": "true", "GITHUB_TOKEN": "synthetic"}
+        checks.run_phase(scope, "unit", environ=ci, run=capture)
+        self.assertEqual([["./mvnw", "-B", "--version"]] + local, commands)
+        self.assertTrue(any(any(arg.startswith("-Dtest=") for arg in row) for row in commands))
+        commands.clear()
+        checks.run_phase(checks.select(["README.md"]), "unit", environ=ci, run=capture)
+        self.assertFalse(commands)
+
+    def test_distribution_rate_limit_has_two_bounded_retries_then_fails_closed(self):
+        with patch.object(checks.time, "sleep") as sleep, patch.object(subprocess, "run") as run:
+            run.side_effect = [self.outcome(1, self.rate_limit), self.outcome(0, "Maven version\n")]
+            checks.execute(list(checks.MAVEN_VERSION), checks.ROOT, {})
+            self.assertEqual(2, run.call_count)
+            sleep.assert_called_once_with(30)
+            self.assertTrue(all(x.args[0] == ["./mvnw", "-B", "--version"] for x in run.call_args_list))
+            sleep.reset_mock()
+            run.reset_mock()
+            run.side_effect = [self.outcome(1, self.rate_limit)] * 3
+            with self.assertRaises(subprocess.CalledProcessError):
+                checks.execute(list(checks.MAVEN_VERSION), checks.ROOT, {})
+            self.assertEqual(3, run.call_count)
+            self.assertEqual([30, 75], [x.args[0] for x in sleep.call_args_list])
+
+    def test_other_failures_and_real_test_or_build_goals_are_never_retried(self):
+        with patch.object(checks.time, "sleep") as sleep, patch.object(subprocess, "run") as run:
+            for message in (self.rate_limit.replace("429", "403"),
+                            self.rate_limit.replace("apache.org", "example.invalid"),
+                            self.rate_limit.replace("3.8.5-bin.zip", "plugin.jar"),
+                            self.rate_limit.splitlines()[0], "Build failure"):
+                run.reset_mock()
+                run.return_value = self.outcome(1, message)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    checks.execute(list(checks.MAVEN_VERSION), checks.ROOT, {})
+                self.assertEqual(1, run.call_count)
+            for goal in ("test", "package"):
+                run.reset_mock()
+                run.side_effect = subprocess.CalledProcessError(1, goal, output=self.rate_limit)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    checks.execute(["./mvnw", "-B", goal], checks.ROOT, {})
+                self.assertEqual(1, run.call_count)
+            sleep.assert_not_called()
+
+
 class SelectionTests(unittest.TestCase):
+    def test_qwen_runtime_selects_the_offline_generation_and_framing_checks(self):
+        scope = checks.select(["deploy/tts/qwen_runtime.py"])
+        self.assertEqual(["qwen-consistency"], scope["groups"])
+        self.assertEqual(["scripts.tests.test_qwen_voice_consistency"], scope["python"])
+        self.assertEqual([], scope["java"])
+        self.assertEqual([], scope["native"])
+        self.assertFalse(scope["build"])
+
     def test_release_and_deferred_services_have_explicit_scopes(self):
         release = checks.select(["scripts/install_desktop.py", "scripts/launch_installed.py"])
         self.assertIn("scripts.tests.test_installed_desktop", release["python"])

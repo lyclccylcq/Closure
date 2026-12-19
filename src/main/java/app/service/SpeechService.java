@@ -15,6 +15,7 @@ import app.voice.model.VoiceProfile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CancellationException;
@@ -229,6 +230,11 @@ public final class SpeechService implements AssistantSpeechService {
                                 .thenCompose(done -> playback.finished())
                                 .thenRun(() -> completeFirstPlayback(generation));
                     }
+                    if (!fixedPhrase && !hostedVoice && !serverWarmsProfiles
+                            && !ttsClient.supportsStreaming() && ttsClient.supportsSentenceSynthesis()) {
+                        List<String> groups = SpeechSentences.plan(speechText);
+                        if (groups.size() > 1) return playback.synthesizeSentences(groups, profile);
+                    }
                     CompletableFuture<Void> synthesis = fixedPhrase
                             ? ttsClient.synthesizeFixedPhraseStream(request, playback::accept)
                             : ttsClient.synthesizeStream(request, playback::accept);
@@ -318,6 +324,36 @@ public final class SpeechService implements AssistantSpeechService {
         private PlaybackQueue(long generation, SpeechTiming.Turn turn) {
             this.generation = generation;
             this.turn = turn;
+        }
+
+        private CompletableFuture<Void> synthesizeSentences(List<String> groups, VoiceProfile profile) {
+            var result = new CompletableFuture<Void>();
+            rememberSynthesis(generation, result);
+            CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+            for (String text : groups) {
+                chain = chain.thenCompose(done -> {
+                    CompletableFuture<TtsAudioResult> next;
+                    synchronized (SpeechService.this) {
+                        if (result.isDone() || !isCurrentSpeech(generation)) {
+                            return CompletableFuture.failedFuture(new CancellationException());
+                        }
+                        next = ttsClient.synthesize(new TtsRequest(text, "zh", profile, profile.getSpeedFactor()));
+                    }
+                    // The producer may finish after a stop. Leave this listener attached to
+                    // clean up the WAV even when the public result has already been cancelled.
+                    return next.thenAccept(audio -> {
+                        accept(audio);
+                        tail.whenComplete((played, failure) -> {
+                            if (failure != null) result.completeExceptionally(failure);
+                        });
+                    });
+                });
+            }
+            chain.thenCompose(done -> finished()).whenComplete((done, error) -> {
+                if (error == null) result.complete(null);
+                else result.completeExceptionally(error);
+            });
+            return result;
         }
 
         private synchronized void accept(TtsAudioResult audio) {
