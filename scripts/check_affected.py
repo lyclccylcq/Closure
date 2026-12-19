@@ -65,6 +65,7 @@ GROUPS = {
     "workbench-style": ([], [], ["WorkbenchArtWindowTest", "WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-changes": (["app/ui/chat/ProjectChangesTest.java"], [], ["WorkbenchWindowTest", "PetWorkbenchDockTest", "ChatTypographyLayoutTest"]),
     "workbench-window": ([], [], ["WorkbenchWindowTest"]),
+    "project-review": (["app/service/ChatProject*Test.java"], [], ["WorkbenchWindowTest"]),
     "workbench-name": (["app/ui/account/AccountQueriesTest.java"], [], ["MainStartupWindowTest", "MemoryWindowTest"]),
     "settings-restart": ([], [], ["PersistentAdminRestartWindowTest"]),
     "theme-import": ([], ["test_workbench_assets"], []),
@@ -272,6 +273,9 @@ def groups_for(path, dependency_delta=None):
         return {"workbench-style"}, []
     if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "memory-ui"}, []
+    if (path.startswith(("src/main/java/app/service/ChatProject", "src/main/java/app/ui/chat/ProjectReview"))
+            or path == "src/main/resources/ui/project-review.css"):
+        return {"project-review"}, []
     if path in {"src/main/java/app/service/ChatCadence.java",
                 "src/main/resources/prompts/closure-system-prompt.txt",
                 "src/main/resources/prompts/closure-role-card.zh-CN.txt"}:
@@ -397,7 +401,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(direct_tests or groups & {"coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "dialogue", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
+                                    "chat", "dialogue", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "project-review", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

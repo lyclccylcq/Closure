@@ -246,6 +246,19 @@ public final class ChatProjectMaterials {
             return text.toString();
         }
         public int size() { return bytes(numbered()); }
+        // Check the complete in-memory result, including the seams with unselected lines.
+        // No other lines are included in a proposal or sent to the model.
+        void checkReplacement(List<String> replacement) throws IOException {
+            if (isPatch()) throw unsafePath();
+            var lines = new ArrayList<>(file.lines());
+            lines.subList(first - 1, last).clear();
+            lines.addAll(first - 1, replacement);
+            String result = String.join("\n", lines);
+            if (result.isBlank() || lines.size() > MAX_LINES || bytes(result) > MAX_FILE)
+                throw new IOException("修改建议会清空文件或超出大小限制。");
+            text(result);
+        }
+
         private ChatProjectMaterials owner() { return ChatProjectMaterials.this; }
         private void verify() throws IOException {
             var now = isPatch() ? readPatch(file.patch().change(), file.patch().reader()) : read(file.relative());
@@ -257,15 +270,18 @@ public final class ChatProjectMaterials {
     public static final class Review {
         private final List<Source> sources;
         private final String payload;
+        private final boolean proposal;
         private final java.util.concurrent.atomic.AtomicBoolean confirmed = new java.util.concurrent.atomic.AtomicBoolean();
 
-        private Review(List<Source> sources, String payload) {
+        private Review(List<Source> sources, String payload, boolean proposal) {
+            this.proposal = proposal;
             this.sources = List.copyOf(sources);
             this.payload = payload;
         }
 
         public List<Source> sources() { return sources; }
         public String payload() { return payload; }
+        public boolean isProposal() { return proposal; }
         public int size() { return bytes(payload); }
         boolean claim() { return confirmed.compareAndSet(false, true); }
 
@@ -300,7 +316,19 @@ public final class ChatProjectMaterials {
     }
 
     public Review preview(List<Source> sources, String error, String question, ChatProjectStructure structure) throws IOException {
+        return prepare(sources, error, question, structure, false);
+    }
+
+    public Review previewProposal(List<Source> sources, String error, String question,
+                                  ChatProjectStructure structure) throws IOException {
+        return prepare(sources, error, question, structure, true);
+    }
+
+    private Review prepare(List<Source> sources, String error, String question,
+                           ChatProjectStructure structure, boolean proposal) throws IOException {
         sources = checked(sources);
+        if (proposal && sources.stream().allMatch(Source::isPatch))
+            throw new IOException("请用「选择文件」加入要修改的原文。Git 差异只能作为参考。");
         var problem = pasted(question, selected, root);
         if (problem.isBlank()) throw new IOException("请先写下希望可露检查的问题。");
         var trace = pasted(error, selected, root);
@@ -319,6 +347,6 @@ public final class ChatProjectMaterials {
         }
         String exact = payload.toString();
         outgoing(exact, selected, root);
-        return new Review(sources, exact);
+        return new Review(sources, exact, proposal);
     }
 }

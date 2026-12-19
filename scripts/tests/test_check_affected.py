@@ -12,6 +12,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_affected as checks
 
 
+class ProjectReviewScopeTests(unittest.TestCase):
+    def test_selected_project_files_use_the_dedicated_analysis_and_workbench(self):
+        for path in ("src/main/java/app/service/ChatProjectProposal.java",
+                     "src/main/java/app/service/ChatProjectAnalysis.java",
+                     "src/main/java/app/ui/chat/ProjectReviewPane.java",
+                     "src/main/resources/ui/project-review.css"):
+            scope = checks.select([path])
+            self.assertEqual(["project-review"], scope["groups"])
+            self.assertTrue(scope["build"])
+            self.assertEqual(["WorkbenchWindowTest"], scope["native"])
+            for name in ("Materials", "Patch", "Structure", "Analysis", "Proposal"):
+                self.assertIn("app.service.ChatProject" + name + "Test", scope["java"])
+            self.assertNotIn("app.service.ChatServiceTest", scope["java"])
+            self.assertFalse(scope["startup"])
+
+
 class DialogueScopeTests(unittest.TestCase):
     def test_dialogue_guidance_observes_the_response_contract_without_project_file_access(self):
         for path in ("src/main/resources/prompts/closure-system-prompt.txt",
