@@ -284,6 +284,143 @@ class SpeechServiceTest {
         assertTrue(speech.isCompletedExceptionally());
     }
 
+    private static final String LEAD = "先看结论，问题出在最后一个下标。";
+    private static final String DETAIL = "再看中间这段。".repeat(5);
+    private static final String ENDING = "最后一段也要说完，别漏掉边界条件。";
+    private static final String LONG_REPLY = LEAD + DETAIL + ENDING;
+
+    private FakeTtsClient localSentences() {
+        var client = new FakeTtsClient();
+        client.localSentences = true;
+        return client;
+    }
+
+    @Test void localSentenceGroupsStartPlayingBeforeTheRemainingWavsAndKeepOneVoice() throws Exception {
+        var client = localSentences();
+        var player = new MeasuredOutput();
+        var ms = new java.util.concurrent.atomic.AtomicLong();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timer = SpeechTiming.configured("true", () -> ms.get() * 1_000_000L, samples::add);
+        var service = new SpeechService(client, player, timer);
+        var voice = profile("neutral", "ref.wav");
+        var reply = service.speak(LONG_REPLY, voice);
+        assertEquals(List.of(LEAD), client.requests.stream().map(TtsRequest::getText).toList());
+        ms.set(30);
+        var early = outputAudio("lead.wav");
+        client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(early));
+        ms.set(45);
+        player.events.started();
+        assertEquals(1, player.audio.size());
+        assertEquals(2, client.requests.size());
+        assertFalse(client.synthesisFutures.getLast().isDone());
+        assertTrue(samples.isEmpty());
+        ms.set(110);
+        var middle = outputAudio("middle.wav");
+        client.synthesisFutures.getLast().complete(new FileTtsAudioResult(middle));
+        assertEquals(3, client.requests.size());
+        assertEquals(LONG_REPLY, String.join("", client.requests.stream().map(TtsRequest::getText).toList()));
+        for (TtsRequest request : client.requests) {
+            assertEquals(voice, request.getVoiceProfile());
+            assertEquals(voice.getSpeedFactor(), request.getSpeedFactor());
+            assertEquals("zh", request.getTextLanguage());
+        }
+        assertEquals(1, player.audio.size());
+        ms.set(135);
+        player.events.paused();
+        player.audio.getFirst().complete(null);
+        assertFalse(Files.exists(early));
+        assertEquals(2, player.audio.size());
+        ms.set(140);
+        player.events.started();
+        ms.set(207);
+        var last = outputAudio("last.wav");
+        client.synthesisFutures.getLast().complete(new FileTtsAudioResult(last));
+        assertFalse(reply.isDone());
+        assertEquals(2, player.audio.size());
+        ms.set(280);
+        player.events.paused();
+        player.audio.getLast().complete(null);
+        assertFalse(Files.exists(middle));
+        assertEquals(3, player.audio.size());
+        ms.set(300);
+        player.events.started();
+        ms.set(412);
+        player.audio.getLast().complete(null);
+        reply.join();
+        assertFalse(Files.exists(last));
+        assertEquals(List.of(new SpeechTiming.Sample(SpeechTiming.Outcome.DONE,
+                SpeechTiming.Output.FILE, 3, 30, 45, 2, 20, -1, 412)), samples);
+        System.out.println("SYNTHETIC_SENTENCES lastAudioMs=207 " + samples.getFirst().line());
+    }
+
+    @Test void localStopAndFailureDoNotLaunchOrPlayRemainingSentences() throws Exception {
+        var voice = profile("neutral", "ref.wav");
+        for (String event : List.of("before", "stop", "replace", "device", "provider")) {
+            var client = localSentences();
+            var player = new FakeAudioPlayer();
+            var service = new SpeechService(client, player);
+            var reply = service.speak(LONG_REPLY, voice);
+            if ("before".equals(event)) {
+                service.stop();
+                assertTrue(reply.isCompletedExceptionally());
+                var late = outputAudio("before.wav");
+                client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(late));
+                assertFalse(Files.exists(late));
+                assertEquals(1, client.requests.size());
+                assertTrue(player.playedFiles.isEmpty());
+                continue;
+            }
+            var first = outputAudio(event + "-one.wav");
+            client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(first));
+            var second = client.synthesisFutures.getLast();
+            assertEquals(2, client.requests.size());
+            CompletableFuture<Void> other = null;
+            switch (event) {
+                case "stop" -> service.stop();
+                case "replace" -> other = service.speak("跟进。", voice);
+                case "device" -> player.playbackFutures.getFirst().completeExceptionally(new IOException("fixture"));
+                case "provider" -> second.completeExceptionally(new IOException("fixture"));
+            }
+            assertTrue(reply.isCompletedExceptionally(), event);
+            assertFalse(Files.exists(first), event);
+            if (!second.isDone()) {
+                var late = outputAudio(event + "-late.wav");
+                second.complete(new FileTtsAudioResult(late));
+                assertFalse(Files.exists(late), event);
+            }
+            assertEquals(other == null ? 2 : 3, client.requests.size(), event);
+            assertEquals(List.of(first), player.playedFiles, event);
+            if (other != null) {
+                var latest = outputAudio("latest.wav");
+                client.synthesisFutures.getLast().complete(new FileTtsAudioResult(latest));
+                player.playbackFutures.getLast().complete(null);
+                other.join();
+                assertEquals(List.of(first, latest), player.playedFiles);
+                assertFalse(Files.exists(latest));
+            }
+        }
+    }
+
+    @Test void fixedHostedAndShortSpeechNeverRequireExtraRequests() throws Exception {
+        var voice = profile("neutral", "ref.wav");
+        for (String route : List.of("fixed", "hosted", "short")) {
+            var client = localSentences();
+            var output = new FakeAudioPlayer();
+            var service = "hosted".equals(route) ? SpeechService.forHostedVoice(client, output)
+                    : new SpeechService(client, output);
+            String text = "short".equals(route) ? "第一句。第二句？第三句！" : LONG_REPLY;
+            var result = "fixed".equals(route) ? service.speakFixedPhrase(text, voice) : service.speak(text, voice);
+            var file = outputAudio(route + ".wav");
+            client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(file));
+            output.playbackFutures.getFirst().complete(null);
+            assertEquals(1, client.requests.size(), route);
+            assertEquals(text, client.requests.getFirst().getText());
+            assertTrue(result.isDone());
+            result.join();
+            assertFalse(Files.exists(file));
+        }
+    }
+
     @Test
     void oneReplyWithThreeSentencesCallsSynthesizeOnce() throws Exception {
         FakeTtsClient ttsClient = new FakeTtsClient();
@@ -698,6 +835,9 @@ class SpeechServiceTest {
         private int checkCount;
         private int initializeCount;
         private int initializationFailuresRemaining;
+        private boolean localSentences;
+
+        @Override public boolean supportsSentenceSynthesis() { return localSentences; }
 
         @Override
         public CompletableFuture<Void> checkAvailable() {

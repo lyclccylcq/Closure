@@ -1,5 +1,7 @@
 package app.voice;
 
+import app.service.SpeechService;
+import app.service.VoiceAudioPlayer;
 import app.voice.model.FileTtsAudioResult;
 import app.voice.model.TtsAudioResult;
 import app.voice.model.TtsRequest;
@@ -21,18 +23,99 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GptSovitsClientTest {
     private HttpServer server;
+
+    @Test
+    void localSentencePlanReachesTheActualClientInOrderAndReleasesWavs(
+            @org.junit.jupiter.api.io.TempDir Path temporary) throws Exception {
+        String lead = "先确认入口，下一步去看日志。";
+        String body = "按照刚才的方案逐行排查，保留这些输入的顺序，并在最后确认没有多余的语音请求。";
+        var requests = new LinkedBlockingQueue<String>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> writeResponse(exchange, 200, "ok".getBytes(StandardCharsets.UTF_8)));
+        server.createContext("/tts", exchange -> {
+            requests.add(exchange.getRequestMethod() + new String(exchange.getRequestBody().readAllBytes(),
+                    StandardCharsets.UTF_8));
+            writeResponse(exchange, 200, "RIFF-fixture".getBytes(StandardCharsets.UTF_8));
+        });
+        server.start();
+        record Playback(Path file, CompletableFuture<Void> done) {}
+        var playing = new LinkedBlockingQueue<Playback>();
+        var service = new SpeechService(client(), new VoiceAudioPlayer() {
+            public void play(Path path) { throw new AssertionError(); }
+            public CompletableFuture<Void> playAndWait(Path path) {
+                var future = new CompletableFuture<Void>();
+                playing.add(new Playback(path, future));
+                return future;
+            }
+            public void stop() { }
+        });
+        var reference = Files.writeString(temporary.resolve("reference.wav"), "RIFF");
+        var profile = new VoiceProfile("neutral", reference, "参考样例。", "zh");
+        var done = service.speak(lead + body, profile);
+        var first = playing.poll(5, TimeUnit.SECONDS);
+        assertNotNull(first);
+        assertEquals("RIFF-fixture", Files.readString(first.file()));
+        for (String text : List.of(lead, body)) {
+            String request = requests.poll(5, TimeUnit.SECONDS);
+            assertNotNull(request);
+            assertTrue(request.startsWith("POST{"));
+            assertTrue(request.contains("\"text\":\"" + text + "\""));
+            assertTrue(request.contains("\"prompt_text\":\"参考样例。\""));
+            assertTrue(request.contains("\"speed_factor\":" + profile.getSpeedFactor()));
+        }
+        assertTrue(playing.isEmpty());
+        assertFalse(done.isDone());
+        first.done().complete(null);
+        var second = playing.poll(5, TimeUnit.SECONDS);
+        assertNotNull(second);
+        assertFalse(Files.exists(first.file()));
+        assertEquals("RIFF-fixture", Files.readString(second.file()));
+        second.done().complete(null);
+        done.get(5, TimeUnit.SECONDS);
+        assertFalse(Files.exists(second.file()));
+        assertTrue(Files.exists(reference));
+        assertTrue(playing.isEmpty());
+        assertTrue(requests.isEmpty());
+    }
+
+    @Test
+    void onlyLocalWholeWavSovitsCanRequestSeveralSentenceGroups() throws Exception {
+        for (String address : List.of("127.0.0.1", "localhost", "[::1]")) {
+            assertTrue(forSentences(address, false, false).supportsSentenceSynthesis());
+        }
+        assertFalse(forSentences("example.invalid", false, false)
+                .supportsSentenceSynthesis());
+        assertFalse(forSentences("127.0.0.1", true, false)
+                .supportsSentenceSynthesis());
+        assertFalse(forSentences("127.0.0.1", false, true)
+                .supportsSentenceSynthesis());
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        assertFalse(new GptSovitsClient(qwenConfig()).supportsSentenceSynthesis());
+    }
+
+    private GptSovitsClient forSentences(String address, boolean remote, boolean streaming) {
+        return new GptSovitsClient(new GptSovitsConfig(
+                URI.create("http://" + address + ":9880"), Path.of("test.ckpt"), Path.of("test.pth"),
+                java.util.Map.of(app.voice.model.SpeechEmotion.NEUTRAL, voiceProfile()),
+                Duration.ofSeconds(1), Duration.ofSeconds(3), true, 80, "cut0", "cut5",
+                0.3, 42, false, false, 1, remote, streaming));
+    }
 
     @Test
     void qwenInitializesThroughHealthWithoutSendingSovitsWeightRequests() throws Exception {

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0098",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "本地语音按完整句子提前播放，保留长回答与稳定音色",
+  "objective": "按说明书第 04 阶段，把能分句的本地长播报先播重点，保持屏幕全文、语速、声线、摘要协议及随时打断。沿用已有计时验证调度顺序。",
+  "architecture": [
+    "Codex direct implementation。分句输入取已清洗的朗读文本。普通长回答保留完整 displayText，独立语音摘要沿用 120 个码点上限。只有明确使用本机非流式 GPT-SoVITS 的服务才在客户端按完整句子拆为有限个请求，短文本、不宜拆分、固定短语、远端、托管和已有流式传输维持原路径。",
+    "本地句子分段逐个送入同一播放队列，前段可以在后段生成前开始播放。每次使用同一语速、参考和语言，允许文字和播放异常独立恢复。停止或替换后不再发起后续片段，迟到文件回收。无自动重播和额外云端调用。",
+    "Qwen 沿用单请求与声线策略，120 字以内仍整段合成。对更长辅助播报，服务内优先按句末和成组的引号切分，保留所有原字符及长度上限，少标点仍有界。为之前未覆盖的 deploy/tts/qwen_runtime.py 补充精确的影响映射，只追加关联的合成一致性及映射检查。",
+    "仅用合成文本、本机模拟服务、可控时钟和替代播放器，说明离线调度顺序和真实听感限制。",
+    "为这次受影响检查补上已复现的构建准备故障处理。仅 GitHub Actions 有 Java 构建的单元阶段先用固定的 Maven Wrapper 版本查询准备发行包。只有官方 Maven 发行包下载返回 429 且堆栈属于 Wrapper 下载器时，先后等 30 和 75 秒再试。其他失败保留，原单测、构建、窗口和合并检查不变。"
+  ],
+  "non_goals": [
+    "不增加云端合成次数，不更换声线或默认服务，不在模型输出完成前朗读不完整片段，不自动运行或更新已安装的个人语音服务，不生成语音训练数据。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/SpeechService.java",
+    "src/main/java/app/service/SpeechSentences.java",
+    "src/main/java/app/voice/VoiceSynthesisClient.java",
+    "src/main/java/app/voice/GptSovitsClient.java",
+    "src/test/java/app/service/SpeechServiceTest.java",
+    "src/test/java/app/service/SpeechSentencesTest.java",
+    "src/test/java/app/voice/GptSovitsClientTest.java",
+    "deploy/tts/qwen_runtime.py",
+    "scripts/tests/test_qwen_voice_consistency.py",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "docs/ai/test-scope.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "分句保留内容及句末标点，遵守短句、服务、固定语音与云端边界，技术长答仍只朗读摘要。",
+      "verification": "检查长短中文、引号、问号、小数和版本号、无标点、Unicode、服务选择与语音文本分离。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "本机前一句可先播放，后一句生成与播放有序、同音色，随时打断，失败后不串段。",
+      "verification": "用可控的音频与服务替身，验证首段提前播放、后续请求时机、播放失败、取消、替换、文件释放、静音和计时。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "Qwen 服务保持普通回答整体生成，长播报优先保留完整句及末尾标点，相关检查映射可复测。",
+      "verification": "合成模块验证短句单次请求、长文本完全重组、参考一致、帧顺序与生成上限。验证范围映射和文档。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "CI 准备发行包时的 HTTP 429 可以有限恢复，禁止重试或跳过测试和真实构建失败。",
+      "verification": "用模拟进程核对精准匹配、仅 CI 有构建时执行、重试上限及非限流失败。核对真实 CI 中的版本查询及原有范围检查。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "合成片段的真实衔接与音色可能受设备和服务影响。旧版独立运行的可选 Qwen 服务仍使用其原有逻辑。",
+    "持续限流在两次退避后仍会使作业失败。"
+  ],
+  "rollback": "回退代码可恢复原来的整段请求和切分规则，不修改运行配置或个人语音模型。构建准备可单独回退到直接运行既有 Maven 目标。",
+  "review_budget": {
+    "max_diff_bytes": 104000
+  }
+}
