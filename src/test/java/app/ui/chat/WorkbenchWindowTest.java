@@ -116,6 +116,8 @@ class WorkbenchWindowTest {
         var first = Files.writeString(app.resolve("Orders.java"), "package app;\nimport inventory.Stock;\n\n"
                 + "public class Orders {\n    Stock stock;\n}\n");
         var second = Files.writeString(lib.resolve("Stock.java"), "package inventory;\n\npublic record Stock(int count) {}\n");
+        var third = Files.writeString(Files.createDirectory(project.resolve("audit")).resolve("Orders.java"),
+                "package audit;\nimport inventory.Stock;\npublic class Orders {}\n");
         Files.writeString(lib.resolve("Hidden.java"), "package inventory;\npublic class Hidden {}\n");
         var other = Files.createDirectory(temporary.resolve("其他项目"));
         var created = new LinkedBlockingQueue<ChatWindowLifecycleTest.Client>();
@@ -136,13 +138,13 @@ class WorkbenchWindowTest {
             var chat = created.poll(5, TimeUnit.SECONDS);
             assertNotNull(chat);
             fx(() -> {
-                view().setSourceChooser((directory, accept) -> accept.accept(List.of(first, second)));
+                view().setSourceChooser((directory, accept) -> accept.accept(List.of(first, second, third)));
                 view().openProject(project);
                 return null;
             });
             readyReview();
             fx(() -> { button("review-add").fire(); return null; });
-            await(() -> materials().getItems().size() == 2);
+            await(() -> materials().getItems().size() == 3);
             fx(() -> {
                 material("question").setText("订单依赖的库存类型在哪里声明？");
                 return null;
@@ -156,6 +158,14 @@ class WorkbenchWindowTest {
                 assertFalse(full.contains(project.toString()));
                 assertFalse(text.isEditable());
                 capture("project-structure");
+                double initialX = text.localToScene(0, 0).getX();
+                var order = button("review-structure-link-1-from");
+                var audit = button("review-structure-link-2-from");
+                assertTrue(order.getText().contains("1 · Orders.java"));
+                assertTrue(audit.getText().contains("3 · Orders.java"));
+                audit.fire();
+                assertTrue(((Label)view().lookup("#review-structure-location")).getText().contains("audit/Orders.java"));
+                assertTrue(text.getText().contains("package audit;"));
                 assertFullyVisible("review-attach");
                 assertFullyVisible("review-phase");
                 button("review-structure-link-1-from").fire();
@@ -163,6 +173,7 @@ class WorkbenchWindowTest {
                 button("review-structure-link-1-to").fire();
                 assertTrue(text.getSelectedText().contains("public record Stock"));
                 capture("project-structure-type");
+                assertEquals(initialX, text.localToScene(0, 0).getX(), 1.0);
                 button("review-structure-link-1-package").fire();
                 assertEquals("1 │ package inventory;", text.getSelectedText());
                 button("review-structure-file-1").fire();

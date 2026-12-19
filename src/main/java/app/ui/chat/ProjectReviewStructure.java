@@ -5,6 +5,7 @@ import app.service.ChatProjectStructure;
 import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import static app.ui.chat.ProjectReviewPane.*;
@@ -64,8 +65,10 @@ final class ProjectReviewStructure extends HBox {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("review-scroll");
-        scroll.prefWidthProperty().bind(widthProperty().multiply(.36));
-        scroll.setMinWidth(284);
+        scroll.prefWidthProperty().bind(javafx.beans.binding.Bindings.max(284,
+                javafx.beans.binding.Bindings.min(widthProperty().multiply(.36), 440)));
+        scroll.setMinWidth(Region.USE_PREF_SIZE);
+        scroll.setMaxWidth(Region.USE_PREF_SIZE);
         location.setMinWidth(0);
         location.setPrefWidth(0);
         location.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
@@ -75,13 +78,14 @@ final class ProjectReviewStructure extends HBox {
         VBox.setVgrow(evidence, Priority.ALWAYS);
         var body = new VBox(10, row(grow(location), overview), evidence, note);
         body.setMinWidth(0);
+        body.setPrefWidth(0);
         setHgrow(body, Priority.ALWAYS);
         getChildren().addAll(scroll, body);
         overview();
     }
 
     private String caption(int number) {
-        return java.nio.file.Path.of(report.source(number).name()).getFileName().toString();
+        return number + " · " + java.nio.file.Path.of(report.source(number).name()).getFileName();
     }
 
     private Button jump(String id, String text, int number, int line) {
@@ -101,13 +105,13 @@ final class ProjectReviewStructure extends HBox {
         location.setTooltip(null);
         evidence.setText(report.summary());
         evidence.positionCaret(0);
-        note.setText("仅核对所选源码开头的 Java 类型导入和 JS / TS 相对导入。差异只列版本。导入线索不能证明实际调用。");
+        note.setText("核对 Java 类型和 JS / TS 相对导入。差异只列版本，实际调用需另查。");
         overview.setDisable(true);
     }
 
     private void show(int number, int line) {
         Source file = report.source(number);
-        location.setText(line == 0 ? file.label() : file.reference(line));
+        location.setText(number + " · " + (line == 0 ? file.label() : file.reference(line)));
         location.setTooltip(new Tooltip(location.getText()));
         overview.setDisable(false);
         int first = Math.max(file.first(), line - 4);
