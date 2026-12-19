@@ -81,10 +81,10 @@ public final class Practice {
                 else if (pending == null) status = "陪练中";
             }
             case EDITOR_FOCUS, EDITOR_BLUR -> {
-                if (!active || !reading() || atEditor() == (event == EDITOR_FOCUS)) return;
+                if (!active || !reading() || atEditor() == (event == Event.EDITOR_FOCUS)) return;
                 // Never carry time from one activity into another. Heartbeats and
                 // repeated focus events leave both the clock and a first edit alone.
-                reading = event == EDITOR_FOCUS ? Reading.EDITOR : Reading.TIMING;
+                reading = event == Event.EDITOR_FOCUS ? Reading.EDITOR : Reading.TIMING;
                 quietSince = now;
                 status = atEditor() ? "光标已进入编辑器" : "读题中";
             }
