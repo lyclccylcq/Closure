@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0092",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "桌宠休眠与返回时的可选免打扰",
+  "objective": "落实第 02 阶段的可关闭环境信号。用户主动开启后，系统或屏幕休眠、用户会话停用期间暂停主动行为。恢复时避免集中补播，并能在本次运行里手动查看离开期间到点的日程。",
+  "architecture": [
+    "Codex direct implementation。使用 Java 桌面系统事件，默认不注册。只监听支持的休眠、屏幕与用户会话状态，不读取屏幕、应用列表、键盘、日历、麦克风或私人对话。可随时停用，停用或退出后注销并拒收过期回调。",
+    "以所有离开原因都解除为返回条件。独立保持手动免打扰结束时间和日程策略，复用角色待机与状态、旧语音归属、陪练恢复和两分钟冷却。唤醒不发问候，不替用户开关静音。",
+    "离开期间不弹日程文字和声音。对设置为跳过的消息直接略过，其他只在本次运行暂存有限条数、有限时间，回到桌面后主动查看或清空。按已有提醒键核对挂起期间的到点记录，禁止批量补播或重复消费今日事件。只有启用偏好新增持久化。",
+    "跨日恢复时删除一次性事件只对相同键生效，保留其他日期和之后新增的日程。合并检查多种来源时，以到点时间而非线程恢复时间计算暂存上限。"
+  ],
+  "non_goals": [
+    "不探测其他应用是否全屏、真实会议、活动窗口、按键、音频或屏幕内容，不做定时轮询或跨设备同步。不给真实设备发休眠、锁定或用户切换命令，不调用真实模型或语音。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/reminder/QuietHours.java",
+    "src/main/java/app/reminder/CourseScheduleReminder.java",
+    "src/main/java/app/reminder/EventReminder.java",
+    "src/main/java/app/reminder/AwayReminders.java",
+    "src/main/java/app/ui/PetStartup.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/reminder/QuietMenu.java",
+    "src/main/java/app/ui/reminder/AwayMonitor.java",
+    "src/test/java/app/reminder/QuietHoursTest.java",
+    "src/test/java/app/reminder/AwayRemindersTest.java",
+    "src/test/java/app/reminder/EventReminderTest.java",
+    "src/test/java/app/reminder/CourseScheduleReminderTest.java",
+    "src/test/java/app/ui/PetStartupTest.java",
+    "src/test/java/app/ui/reminder/AwayMonitorTest.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/ui/coach/CoachWindowTest.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "src/main/java/app/reminder/EventReminderRepository.java",
+    "src/test/java/app/reminder/EventReminderRepositoryTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "默认不监听。提供独立的右键开关，持久化一个布尔选择。无法支持、设置损坏、停用和退出时安全回到基本功能。",
+      "verification": "离线事件源模拟安装、卸载、失败和延迟回调。原生窗口按系统支持情况实际注册和释放，检查默认值、界面和开关。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "支持重叠和重复信号，最后一项解除才恢复，沿用主动暂停、角色状态和冷却。不得改动手动免打扰、静音、陪练授权或其计时规则。",
+      "verification": "受控时钟和回调模拟多个顺序、失配和跨期状态。真实桌宠通过模拟事件核对动作、休息、语音和菜单，禁止在实际系统锁屏。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "离开期间课程、截止和今日事件遵循跳过或暂存规则。到点时及恢复时去重，不显示或播报私人内容，只有主动点菜单才能查看，允许清空，退出清空。",
+      "verification": "临时时钟和模拟事件验证休眠跨过提醒时段、重复检查、截止时间、条数和过期上限。原生桌宠验证查看和清空，不接触私人日程。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "用户指南说明支持条件、默认值、保留范围和限制，更新说明书，按改动范围检查、交付。",
+      "verification": "核对构建、任务、单元和 macOS 原生证据。区分实机事件监听注册、模拟回调和待真人测试。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "系统可能不发送某些休眠或用户切换事件。失配可以关闭自动安静恢复。暂存限最近 20 条、24 小时且仅当前进程，关机期间不跨启动追溯。"
+  ],
+  "rollback": "在免打扰菜单关闭离开时安静，或退回上一版。旧版忽略单独保存的布尔偏好，静音、手动免打扰和已有提醒文件保持兼容。",
+  "review_budget": {
+    "max_diff_bytes": 110000
+  }
+}
