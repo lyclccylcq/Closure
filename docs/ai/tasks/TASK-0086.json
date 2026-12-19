@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0086",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "修复力扣读题提醒连续会话的焦点测试",
+  "objective": "TASK-0085 合并后本机原生窗口交付检查在连续练习时未找到提醒。定位窗口收起和模拟前台之间的时序问题，保留原先两分钟读题与二次确认的行为，完成经过验证的可运行交付。",
+  "architecture": [
+    "Codex direct implementation using an independent checkout from the reviewed main merge and the existing scoped delivery checks.",
+    "原生测试复用已有的事件线程等待工具，收起陪练面板后等待窗口隐藏且失去焦点，再开始模拟浏览器的练习事件。保留应用实际的焦点保护和精确时间边界。"
+  ],
+  "non_goals": [
+    "不改变用户已选择的两分钟读题、停笔时间、冷却或发送策略。不修改 Chrome、浏览器协议或个人配置。",
+    "不绕过或减少断言，不等待真实的两分钟来替代受控时间，不连接真实模型或语音服务。"
+  ],
+  "allowed_paths": [
+    "src/test/java/app/ui/coach/CoachWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "定位重复使用陪练窗口时的交付失败原因，确保启动下一次模拟练习之前上一轮对话框已收起并交还焦点。",
+      "verification": "对照原生窗口诊断和修改后的连续回归。不得依靠固定延迟或重复重跑掩盖失败。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "空文档、已有模板、只看状态三个会话仍在同一个陪练窗口依次完成。保留原有两分钟边界、焦点、提示内容、确认及不发送代码的验证。",
+      "verification": "检查完整变更和原生窗口测试的结果。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "避免对功能行为、浏览器授权或模型调用时机造成影响，保留用户原有扩展和本机转发程序。",
+      "verification": "检查变更范围和运行时代码一致性。技术复核后验证合并、安装、启动及离线浏览器联动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "macOS 窗口焦点通知在事件队列中异步分发。真实力扣布局、网络服务和语音听感需要在用户环境体验。"
+  ],
+  "rollback": "交付检查未通过时保留当前安装版。若需回退，可使用原桌面安装程序恢复上一版。",
+  "review_budget": {
+    "max_diff_bytes": 60000
+  }
+}

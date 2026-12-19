@@ -77,6 +77,7 @@ class CoachWindowTest {
             button("hide").doClick();
             return null;
         });
+        awaitPanelFocusRelease();
         Path path = folder.resolve("coach.sock");
         await(() -> Files.exists(path));
         try (var peer = SocketChannel.open(UnixDomainSocketAddress.of(path))) {
@@ -188,6 +189,7 @@ class CoachWindowTest {
             return null;
         });
         for (String source : new String[]{"", "private-template", null}) {
+            awaitPanelFocusRelease();
             int before = clients.get();
             edt(() -> {
                 long t = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
@@ -320,6 +322,12 @@ class CoachWindowTest {
 
     private AbstractButton button(String name) { return component(panel, name, AbstractButton.class); }
     private JTextArea area(String name) { return component(panel, name, JTextArea.class); }
+
+    private void awaitPanelFocusRelease() throws Exception {
+        // Swing can still report focus after hiding. Let it process the focus loss before
+        // simulating a foreground browser session and advancing the practice clock.
+        await(() -> !panel.isShowing() && !panel.isFocused());
+    }
 
     private static <T> T component(Component root, String id, Class<T> type) {
         if (id.equals(root.getName()) && type.isInstance(root)) return type.cast(root);
