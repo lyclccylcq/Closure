@@ -55,6 +55,30 @@ class CoachBridgeTest {
         out.write(bytes);
     }
 
+    @Test void focusEventsAreForegroundOnlyAndNeverAllowContent() throws Exception {
+        var dir = temp.resolve("focus");
+        try (var server = new CoachBridge(dir, events::add, states::add)) {
+            server.start();
+            assertEquals(true, states.poll(3, TimeUnit.SECONDS));
+            var endpoint = UnixDomainSocketAddress.of(dir.resolve("coach.sock"));
+            for (String sequence : new String[]{"START", "START ACTIVE EDITOR_FOCUS EDITOR_BLUR BLUR",
+                    "START_SYNC ACTIVE EDITOR_FOCUS HIDDEN", "START_SYNC ACTIVE"}) {
+                try (var peer = SocketChannel.open(endpoint)) {
+                    var out = new DataOutputStream(Channels.newOutputStream(peer));
+                    var in = Channels.newInputStream(peer);
+                    for (var event : sequence.split(" ")) {
+                        send(out, "{\"problem\":\"demo\",\"event\":\"" + event + "\"}");
+                        assertEquals(1, in.read());
+                        assertEquals(event, events.poll(2, TimeUnit.SECONDS).event().name());
+                    }
+                    String extra = sequence.endsWith(" ACTIVE") ? ",\"code\":\"private\"" : "";
+                    send(out, "{\"problem\":\"demo\",\"event\":\"EDITOR_FOCUS\"" + extra + "}");
+                    assertEquals(Practice.Event.END, events.poll(2, TimeUnit.SECONDS).event());
+                }
+            }
+        }
+    }
+
     @Test void codeFramesRequireAnOptInAndForegroundAndHaveABoundedUnicodePayload() throws Exception {
         Path dir = temp.resolve("sync");
         String content = "练🧩".repeat(4000);

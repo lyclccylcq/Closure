@@ -76,6 +76,7 @@ function receive(session, event) {
     session.active = event === "ACTIVE";
     invalidate(session, event === "HIDDEN");
   }
+  if ((event === "EDITOR_FOCUS" || event === "EDITOR_BLUR") && !session.active) return;
   if (event === "EDIT") invalidate(session, true);
   if (event === "ACCEPTED") {
     invalidate(session, true);

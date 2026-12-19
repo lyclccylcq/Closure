@@ -31,6 +31,63 @@ class PracticeTest {
         }
     }
 
+    @Test void editorFocusNeedsOneUninterruptedMinuteWithoutKeystrokes() {
+        for (var start : new Practice.Event[]{START, START_SYNC}) {
+            var p = new Practice();
+            p.accept(start, 0);
+            p.accept(EDITOR_FOCUS, 0);
+            assertFalse(p.atEditor());
+            p.accept(ACTIVE, 1);
+            p.accept(EDITOR_FOCUS, 110_000);
+            assertTrue(p.atEditor());
+            assertTrue(p.status().contains("光标"));
+            assertEquals(60, p.secondsLeft(110_000));
+            assertFalse(p.offer(120_001, true));
+            p.accept(TICK, 125_000);
+            p.accept(ACTIVE, 147_000);
+            p.accept(EDITOR_FOCUS, 158_000);
+            if (start == START_SYNC) p.accept(SOURCE, 163_000);
+            assertEquals(1, p.secondsLeft(169_999));
+            assertFalse(p.offer(169_999, true));
+            assertFalse(p.offer(170_000, false));
+            assertTrue(p.offer(171_000, true));
+            assertFalse(p.atEditor());
+            p.accept(EDITOR_BLUR, 172_000);
+            p.accept(EDITOR_FOCUS, 172_001);
+            assertTrue(p.offered());
+            assertFalse(p.offer(232_001, true));
+        }
+    }
+
+    @Test void editorAndReadingNeverBorrowTimeFromEachOtherOrFromBackground() {
+        for (var event : new Practice.Event[]{EDITOR_BLUR, HIDDEN, BLUR, EDIT, RUN, SUBMIT, END}) {
+            var p = new Practice();
+            p.accept(START, 0);
+            p.accept(ACTIVE, 0);
+            p.accept(EDITOR_FOCUS, 1_000);
+            p.accept(event, 60_999);
+            assertFalse(p.atEditor());
+            assertFalse(p.offer(61_000, true));
+            if (event == EDITOR_BLUR) {
+                assertEquals(120, p.secondsLeft(61_000));
+                assertTrue(p.offer(180_999, true));
+                continue;
+            }
+            p.accept(EDITOR_FOCUS, 61_001);
+            assertFalse(p.atEditor());
+            if (event == BLUR || event == HIDDEN) {
+                p.accept(ACTIVE, 70_000);
+                p.accept(EDITOR_FOCUS, 70_001);
+                assertTrue(p.atEditor());
+                assertFalse(p.offer(130_000, true));
+                assertTrue(p.offer(130_001, true));
+            } else {
+                assertEquals(event == EDIT, p.offer(80_999, true));
+                assertFalse(p.offer(121_001, true));
+            }
+        }
+    }
+
     @Test void departingBreaksReadingAndEndingOrAskingCancelsIt() {
         for (var interruption : new Practice.Event[]{BLUR, HIDDEN, END}) {
             var session = new Practice();
@@ -66,6 +123,23 @@ class PracticeTest {
             session.accept(ACTIVE, 900_000);
             assertFalse(session.offer(1_020_000, true));
         }
+    }
+
+    @Test void explicitDeferralKeepsBothAutomaticSlotsButWaitsTenMinutes() {
+        practice.accept(START, 0);
+        practice.accept(ACTIVE, 1);
+        practice.defer(1_000);
+        assertTrue(practice.pauseStatus(1_001).contains("暂不打扰"));
+        practice.accept(EDIT, 2_000);
+        assertFalse(practice.offer(22_000, true));
+        practice.accept(EDIT, 580_999);
+        assertFalse(practice.offer(600_999, true));
+        assertFalse(practice.offer(601_000, true), "No replay at cooldown expiry");
+        practice.accept(EDIT, 601_001);
+        assertTrue(practice.offer(621_001, true));
+        practice.dismiss(621_002, false);
+        practice.accept(EDIT, 1_230_000);
+        assertTrue(practice.offer(1_250_000, true));
     }
 
     @Test void readingToleratesBriefBusyPeriodsAndSharesCooldownMuteAndCap() {
@@ -139,9 +213,12 @@ class PracticeTest {
         practice.accept(START, 0);
         practice.accept(EDIT, 1);
         assertFalse(practice.offer(20_001, false));
-        assertFalse(practice.offer(20_500, true));
-        practice.accept(EDIT, 21_000);
-        assertFalse(practice.offer(46_001, true));
+        assertTrue(practice.offer(20_500, true), "Briefly busy at the deadline");
+        practice.dismiss(20_600, false);
+        var fresh = new Practice();
+        fresh.accept(START, 20_999);
+        fresh.accept(EDIT, 21_000);
+        assertFalse(fresh.offer(46_001, true));
     }
 
     private void failures(long now) {
@@ -189,7 +266,7 @@ class PracticeTest {
         }
         failures(0);
         assertFalse(practice.offer(20_000, false));
-        assertFalse(practice.offer(21_000, true));
+        assertFalse(practice.offer(25_001, true), "Never replay a missed deadline");
         failures(0);
         assertFalse(practice.offer(120_000, true));
         failures(0);

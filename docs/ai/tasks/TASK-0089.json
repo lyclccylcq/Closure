@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0089",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "力扣陪练的光标计时、单击确认卡与语音询问",
+  "objective": "用户反馈 Chrome 普通窗口在前台时光标长时间静止未获询问。对已开启的题目区分纯读题、光标进入和停笔，保持前台可见可回应。单击桌宠直接显示与当前进度相符的确认卡，一次明确确认后才允许发给模型，手动与自动询问及提示均遵从统一语音及静音设置。",
+  "architecture": [
+    "Codex direct implementation, isolated origin/main workspace, trusted host checks and authorized delivery after review.",
+    "已有 Chrome 顶层练习页只在前台报告编辑器焦点边沿。事件跨本机白名单传递，状态模式不读代码。读题与编辑计时在桌面按单调时间推进。",
+    "非抢焦提示卡共用授权和反馈逻辑。材料绑定题目、访问与版本，区分不发代码和本机材料，保留主动预览和删改。控制面板从右键开启。",
+    "沿用一次性 HintSession、仅提示思路和问题的受限输出、共享语音控制器。离线桩验证，不请求真实模型。"
+  ],
+  "non_goals": [
+    "不启用全局输入监听、截图、自动提交、新的站点权限或模型授权。",
+    "不承诺跨 macOS 独立全屏空间或覆盖其他置顶程序，不改无关工作台流程和系统音量。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "docs/leetcode-coach.md",
+    "browser/leetcode/manifest.json",
+    "browser/leetcode/observe.js",
+    "browser/leetcode/rules.js",
+    "browser/leetcode/worker.js",
+    "browser/leetcode/popup.html",
+    "browser/leetcode/popup.js",
+    "browser/leetcode/test.cjs",
+    "browser/leetcode/reader.js",
+    "scripts/leetcode_bridge.py",
+    "scripts/tests/test_leetcode_bridge.py",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/coach/Practice.java",
+    "src/main/java/app/coach/CoachBridge.java",
+    "src/main/java/app/ui/coach/CoachWindow.java",
+    "src/main/java/app/ui/coach/CoachInvitation.java",
+    "src/main/java/app/ui/coach/CoachPlacement.java",
+    "src/test/java/app/coach/PracticeTest.java",
+    "src/test/java/app/coach/CoachBridgeTest.java",
+    "src/test/java/app/ui/coach/CoachWindowTest.java",
+    "src/test/java/app/ui/coach/CoachPlacementTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "仅选定的前台题页能报告编辑器获得及离开焦点，无需按键。状态模式不获取代码。",
+      "verification": "扩展及本机协议测试覆盖前后台、误识别、字段校验和去重。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "连续纯读题两分钟、无输入光标一分钟、停笔二十秒，切走后不补播，保留等待结果、冷却和次数限制。",
+      "verification": "状态机边界和延迟测试，配合浏览器和本机离线回放。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "普通前台浏览器上方显示不抢焦的卡片。单击直接按进展询问，控制面板从右键或主动查看进入。",
+      "verification": "原生窗口测试覆盖单击、关闭、继续写、切题和实际响应，检查层级和焦点。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "卡片写清是否发送代码，一次确认只发送已说明的本题材料，保护删改和过期版本。提示不直接给解法。",
+      "verification": "桩模型验证确认前零请求、两种材料、旧结果失效、提示层级和本地回退。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "自动、手动询问和各层提示都可播报，服从全局静音、陪练开关与共享语音时序。",
+      "verification": "离线语音桩验证触发、撤回、无代码朗读和静音不启动，更新使用说明与设计。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Chrome 点击到桌宠可能先发 BLUR，需区分转移焦点和换页。",
+    "瞬间快照、弹窗激活和语音回调可能产生竞态。勿扩大材料、重复发送或覆盖新请求。"
+  ],
+  "rollback": "回退本次桌面和浏览器变更，配套恢复上一版来自受审交付的转发程序与扩展，保留全局静音及用户设置。",
+  "review_budget": {
+    "max_diff_bytes": 104000
+  }
+}

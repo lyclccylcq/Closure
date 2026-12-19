@@ -6,58 +6,110 @@ import java.awt.*;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 
-/** Non-modal invitation content. The only actions are preview, defer and mute. */
+/** Compact, non-activating questions and hints. Receives labels only, never editor text. */
 final class CoachInvitation extends JPanel {
-    private static final Color MINT = new Color(0x88ebdc), LILAC = new Color(0xc3b3ff);
-    private final JLabel context = new JLabel();
-    private final JLabel question = new JLabel();
-    private final JButton review;
+    private static final Color MINT = new Color(0x88ebdc), LILAC = new Color(0xc3b3ff),
+            DIM = new Color(0xc5c5da), TEXT = new Color(0xf7f6ff);
+    private static final int WIDTH = 320;
+    private final Color accent;
+    private final JPanel body = new JPanel(new BorderLayout(0, 6));
 
-    CoachInvitation(Runnable accept, Runnable later, Runnable mute) {
+    private CoachInvitation(String title, boolean idea, JButton option) {
         super(new BorderLayout(0, 12));
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(17, 21, 21, 21));
-
-        var header = new JPanel(new BorderLayout(12, 0));
+        accent = idea ? MINT : LILAC;
+        var header = new JPanel(new BorderLayout(8, 0));
         header.setOpaque(false);
+        var context = new JLabel(title, new TopicIcon(idea), SwingConstants.LEFT);
         context.setFont(UiFonts.preferredSwingFont(Font.BOLD, 12));
+        context.setForeground(accent);
         context.setIconTextGap(7);
-        header.add(context, BorderLayout.WEST);
-        var quiet = CoachWindow.button("mute", "这题先别提醒", false, mute);
-        quiet.setFont(UiFonts.preferredSwingFont(Font.PLAIN, 12));
-        quiet.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        quiet.setForeground(new Color(0xc5c5da));
-        quiet.setBackground(new Color(0, 0, 0, 0));
-        header.add(quiet, BorderLayout.EAST);
+        header.add(context, BorderLayout.CENTER);
+        if (option != null) header.add(option, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
-
-        question.setName("question");
-        question.setForeground(new Color(0xf7f6ff));
-        question.setFont(UiFonts.preferredSwingFont(Font.BOLD, 17));
-        question.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
-        add(question, BorderLayout.CENTER);
-
-        var actions = new JPanel(new GridLayout(1, 2, 10, 0));
-        actions.setOpaque(false);
-        review = CoachWindow.button("review", "帮我看看", true, accept);
-        var defer = CoachWindow.button("later", "我再想想", false, later);
-        defer.setBackground(new Color(0x3c3b59));
-        for (var button : new JButton[]{review, defer}) {
-            button.setFont(UiFonts.preferredSwingFont(button == review ? Font.BOLD : Font.PLAIN, 14));
-            button.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-            actions.add(button);
-        }
-        add(actions, BorderLayout.SOUTH);
+        body.setOpaque(false);
+        add(body, BorderLayout.CENTER);
     }
 
-    String prepare(boolean reading) {
-        var accent = reading ? MINT : LILAC;
-        context.setIcon(new TopicIcon(reading));
-        context.setText(reading ? "力扣陪练  ·  读题" : "力扣陪练  ·  解题");
-        context.setForeground(accent);
-        review.setBackground(accent);
-        question.setText(reading ? "博士，要不要一起理一下题意？" : "博士，要不要一起看看这一步？");
-        return question.getText();
+    static CoachInvitation ask(String stage, String question, String slug, String scope, boolean debug,
+                               Runnable confirm, Runnable preview, Runnable later, Runnable mute) {
+        var panel = new CoachInvitation("力扣陪练  ·  " + stage, !debug, link("mute", "这题先别提醒", mute));
+        var heading = label("question", question, TEXT, 17, Font.BOLD);
+        panel.body.add(heading, BorderLayout.NORTH);
+        panel.body.add(label("scope", scope, DIM, 13, Font.PLAIN), BorderLayout.CENTER);
+        var source = new JPanel(new BorderLayout(6, 0));
+        source.setOpaque(false);
+        var problem = label("problem", slug, DIM, 12, Font.PLAIN);
+        problem.setToolTipText(slug);
+        problem.setPreferredSize(new Dimension(210, problem.getPreferredSize().height));
+        source.add(problem, BorderLayout.CENTER);
+        var review = link("review", "查看与修改", preview);
+        review.setForeground(panel.accent);
+        source.add(review, BorderLayout.EAST);
+        panel.body.add(source, BorderLayout.SOUTH);
+        panel.actions(CoachWindow.button("coach-send", debug ? "发代码查疏漏" : "确认给思路", true, confirm),
+                CoachWindow.button("later", "我再想想", false, later));
+        return panel;
+    }
+
+    static CoachInvitation waiting(boolean idea, Runnable stop) {
+        var panel = new CoachInvitation("力扣陪练  ·  " + (idea ? "找思路" : "查疏漏"), idea, link("stop", "停止", stop));
+        var message = label("waiting", "正在看这一步…", TEXT, 16, Font.BOLD);
+        message.setPreferredSize(new Dimension(WIDTH, 34));
+        panel.body.add(message);
+        return panel;
+    }
+
+    static CoachInvitation hint(String title, String text, boolean more, Runnable next, Runnable close) {
+        var panel = new CoachInvitation(title, true, null);
+        var message = new JTextArea(text);
+        message.setName("coach-text");
+        message.setLineWrap(true);
+        message.setEditable(false);
+        message.setFocusable(false);
+        message.setOpaque(false);
+        message.setForeground(TEXT);
+        message.setFont(UiFonts.preferredSwingFont(Font.PLAIN, 16));
+        message.setBorder(BorderFactory.createEmptyBorder(2, 0, 4, 0));
+        message.setSize(WIDTH, Short.MAX_VALUE);
+        message.setPreferredSize(new Dimension(WIDTH, Math.max(52, message.getPreferredSize().height)));
+        panel.body.add(message);
+        var step = CoachWindow.button("coach-next", "再提示一步", true, next);
+        var done = CoachWindow.button("done", "知道了", !more, close);
+        panel.actions(more ? step : done, more ? done : null);
+        return panel;
+    }
+
+    private static JLabel label(String name, String text, Color color, int size, int style) {
+        var label = new JLabel(text);
+        label.setName(name);
+        label.setForeground(color);
+        label.setFont(UiFonts.preferredSwingFont(style, size));
+        return label;
+    }
+
+    private static JButton link(String name, String title, Runnable action) {
+        var link = CoachWindow.button(name, title, false, action);
+        link.setFont(UiFonts.preferredSwingFont(Font.PLAIN, 12));
+        link.setBorder(BorderFactory.createEmptyBorder(4, 5, 4, 5));
+        link.setForeground(DIM);
+        link.setBackground(new Color(0, 0, 0, 0));
+        return link;
+    }
+
+    private void actions(JButton primary, JButton secondary) {
+        var row = new JPanel(new GridLayout(1, 0, 10, 0));
+        row.setOpaque(false);
+        primary.setBackground(accent);
+        for (var button : new JButton[]{primary, secondary}) {
+            if (button == null) continue;
+            button.setFont(UiFonts.preferredSwingFont(button == primary ? Font.BOLD : Font.PLAIN, 14));
+            button.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+            row.add(button);
+        }
+        row.setPreferredSize(new Dimension(WIDTH, row.getPreferredSize().height));
+        add(row, BorderLayout.SOUTH);
     }
 
     @Override protected void paintComponent(Graphics graphics) {

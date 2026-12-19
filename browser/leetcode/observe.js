@@ -7,11 +7,13 @@
   // Reinjection after disconnect must not accumulate listeners on a long-lived SPA.
   globalThis.stopPractice?.();
   let port, observer, timer, request, focus = "", edited = false, submitted = false;
-  let sync = false, settle;
+  let sync = false, caret = false, settle;
   const abort = new AbortController();
   const options = {capture: true, signal: abort.signal};
   const editor = ".monaco-editor,.cm-editor,.CodeMirror,[data-e2e-locator='code-editor']";
   const writing = ".monaco-editor,[data-e2e-locator='code-editor']";
+  const excluded = ".find-widget,.suggest-widget,[role=search],.monaco-diff-editor,[role=dialog]," +
+    ".readonly,[readonly],[aria-readonly=true],[disabled],[aria-disabled=true],[hidden]";
   const panel = "[data-e2e-locator*='result'],[data-cy*='result'],[role='tabpanel'],[aria-live],[data-e2e-locator*='submission']";
   const unrelated = editor + ",pre,code,textarea,[contenteditable],[hidden],[aria-hidden=true]";
 
@@ -35,18 +37,34 @@
     catch { stop(); }
   }
 
+  // Focus edges only. Even with code sync off, Monaco may use a native EditContext
+  // instead of a textarea. Neither cursor blinking nor a heartbeat is an edit.
+  function atEditor() {
+    let node = document.activeElement;
+    while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
+    return !!node?.closest?.(writing) && !node.closest(excluded) &&
+      node.matches("textarea,.native-edit-context,[role=textbox],[contenteditable=true],[contenteditable=plaintext-only]");
+  }
+
   function visibility() {
     const state = document.hidden ? "HIDDEN" : document.hasFocus() ? "ACTIVE" : "BLUR";
     if (state !== focus) {
       focus = state;
       if (state !== "ACTIVE") {
         request = null;
+        caret = false;
         edited = false;
         clearTimeout(settle);
       }
       send(state);
     }
-    return state === "ACTIVE";
+    if (state !== "ACTIVE") return false;
+    const next = atEditor();
+    if (next !== caret) {
+      caret = next;
+      send(caret ? "EDITOR_FOCUS" : "EDITOR_BLUR");
+    }
+    return true;
   }
 
   function sample() {
@@ -56,7 +74,7 @@
   function edit(event) {
     // Inspect only the editable container. Do not access event.data, keys, clipboard or the model.
     if (!event.isTrusted || !event.target.closest?.(writing) ||
-        event.target.closest(".find-widget,.suggest-widget,[role=search],.monaco-diff-editor,[role=dialog]") ||
+        event.target.closest(excluded) ||
         !visibility()) return;
     if (sync && !edited) send("EDIT");
     edited = true;
@@ -144,8 +162,10 @@
       document.addEventListener("input", edit, options);
       document.addEventListener("click", click, options);
       document.addEventListener("visibilitychange", visibility, options);
-      window.addEventListener("focus", visibility, options);
-      window.addEventListener("blur", visibility, options);
+      document.addEventListener("focusin", visibility, options);
+      // During a descendant's blur activeElement may transiently be <body>.
+      window.addEventListener("focus", visibility, {signal: abort.signal});
+      window.addEventListener("blur", visibility, {signal: abort.signal});
       window.addEventListener("pagehide", stop, options);
       let ticks = 0;
       visibility();

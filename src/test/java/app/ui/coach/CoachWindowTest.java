@@ -3,6 +3,11 @@ package app.ui.coach;
 import app.ai.*;
 import app.coach.*;
 import app.ui.PetWindow;
+import app.service.AssistantSpeechService;
+import app.service.ChatSpeechController;
+import app.voice.VoiceProfileRegistry;
+import app.voice.model.SpeechEmotion;
+import app.voice.model.VoiceProfile;
 import java.awt.*;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -60,7 +65,7 @@ class CoachWindowTest {
         });
     }
 
-    @Test void nonFocusableOfferNeedsReviewAndConfirmationAndIgnoresStaleCompletion() throws Exception {
+    @Test void nonFocusableOfferAllowsOptionalReviewAndIgnoresStaleCompletion() throws Exception {
         var replies = new LinkedBlockingQueue<AiStreamListener>();
         var calls = new AtomicInteger();
         Path folder = temp.resolve("c");
@@ -348,7 +353,7 @@ class CoachWindowTest {
         });
     }
 
-    @Test void petClickOpensTheCurrentPreviewWithoutSendingAndRejectsOtherGestures() throws Exception {
+    @Test void petClickAsksDirectlyAndRejectsOtherGesturesWithoutSending() throws Exception {
         var requests = new LinkedBlockingQueue<AiChatRequest>();
         edt(() -> {
             owner = PetWindow.startupSmokeWindow(() -> { throw new AssertionError(); });
@@ -385,28 +390,49 @@ class CoachWindowTest {
             clickPet(1);
             return null;
         });
-        await(panel::isShowing);
+        await(() -> invite().isShowing());
         edt(() -> {
-            assertTrue(button("debug").isSelected());
+            assertFalse(panel.isShowing());
+            assertTrue(scope().contains("2 行代码"));
+            assertTrue(requests.isEmpty());
+            capture(invite(), "coach-check");
+            action("review").doClick(0);
+            assertTrue(panel.isShowing() && button("debug").isSelected());
             assertEquals("keep\nremove", area("snippet").getText());
+            area("goal").setText("private-draft");
             area("snippet").setText("keep");
             button("hide").doClick(0);
             clickPet(1);
             return null;
         });
-        await(panel::isShowing);
+        await(() -> invite().isShowing());
         edt(() -> {
+            assertFalse(panel.isShowing());
             assertEquals("keep", area("snippet").getText());
+            assertTrue(scope().contains("1 行删改后的代码"));
             assertTrue(requests.isEmpty());
-            button("confirm").doClick();
+            var send = action("coach-send");
+            send.doClick(0);
+            assertNotNull(action("stop"));
+            send.doClick(0); // A second delivery of the same button cannot confirm twice.
             return null;
         });
         var request = requests.poll(3, TimeUnit.SECONDS);
         assertNotNull(request);
         String sent = request.getMessages().get(1).getContent();
         assertTrue(sent.contains("keep"));
-        assertFalse(sent.contains("remove"));
-        await(() -> button("next").isEnabled());
+        assertFalse(sent.contains("remove") || sent.contains("private-draft"));
+        await(() -> action("coach-next") != null);
+        edt(() -> {
+            assertFalse(panel.isShowing());
+            assertTrue(invite().isShowing());
+            capture(invite(), "coach-hint");
+            for (int i = 0; i < 3; i++) action("coach-next").doClick(0);
+            assertNull(action("coach-next"));
+            action("done").doClick(0);
+            assertFalse(invite().isShowing());
+            return null;
+        });
         assertTrue(requests.isEmpty());
     }
 
@@ -427,21 +453,27 @@ class CoachWindowTest {
             assertFalse(invite().isVisible());
             assertTrue(component(panel, "status", JLabel.class).getText().contains("不再主动询问"));
             panel.manualReviewAction().run();
-            assertTrue(panel.isShowing() && button("idea").isSelected() && button("confirm").isEnabled());
-            button("hide").doClick(0);
+            assertTrue(invite().isShowing() && !panel.isShowing() && scope().contains("不发代码"));
+            action("later").doClick(0);
             var click = panel.manualReviewAction();
             panel.onSignal(new Practice.Signal("demo", HIDDEN), now());
             click.run();
-            assertFalse(panel.isShowing());
+            assertFalse(invite().isShowing());
             panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
             click.run();
-            assertFalse(panel.isShowing(), "A quick tab round trip still revokes the old click");
+            assertFalse(invite().isShowing(), "A quick tab round trip still revokes the old click");
             var nextClick = panel.manualReviewAction();
             panel.onSignal(new Practice.Signal("demo", START), now());
             nextClick.run();
-            assertFalse(panel.isShowing(), "Even a new session on the same problem requires a new click");
+            assertFalse(invite().isShowing(), "Even a new session on the same problem requires a new click");
             panel.manualReviewAction().run();
-            assertTrue(panel.isShowing() && button("idea").isSelected());
+            assertTrue(invite().isShowing() && scope().contains("不发代码"));
+            var oldSend = action("coach-send");
+            var delayed = panel.manualReviewAction();
+            panel.onSignal(new Practice.Signal("demo", EDIT), now());
+            delayed.run();
+            oldSend.doClick(0);
+            assertFalse(invite().isShowing());
             return null;
         });
     }
@@ -460,18 +492,239 @@ class CoachWindowTest {
             assertTrue(button("debug").isSelected());
             assertFalse(button("confirm").isEnabled());
             panel.manualReviewAction().run();
-            assertTrue(button("idea").isSelected() && button("confirm").isEnabled());
+            assertFalse(panel.isShowing());
+            assertTrue(invite().isShowing() && scope().contains("不发代码"));
+            var oldSend = action("coach-send");
             panel.onSignal(new Practice.Signal("demo", SOURCE, "private"), now());
+            assertFalse(invite().isShowing());
             panel.manualReviewAction().run();
+            oldSend.doClick(0);
+            assertTrue(scope().contains("1 行代码"));
+            action("review").doClick(0);
             assertTrue(button("debug").isSelected() && area("snippet").isShowing());
             button("idea").doClick(0);
             button("hide").doClick(0);
             panel.manualReviewAction().run();
-            assertTrue(button("idea").isSelected());
+            assertTrue(invite().isShowing() && scope().contains("不发代码"));
             assertFalse(area("snippet").isShowing());
             assertEquals("private", area("snippet").getText());
             return null;
         });
+    }
+
+    @Test void focusedEditorAsksOnceAndOnlySendsTheProblemAfterOneClick() throws Exception {
+        var requests = new LinkedBlockingQueue<AiChatRequest>();
+        var speech = new SilentSpeech();
+        try (var controller = speech.controller()) {
+            edt(() -> {
+                owner = new JFrame();
+                owner.setBounds(180, 340, 120, 120);
+                owner.setAlwaysOnTop(true);
+                owner.setVisible(true);
+                panel = new CoachWindow(owner, () -> controller, () -> true,
+                        new HintSession(SwingUtilities::invokeLater, () -> (request, listener) -> {
+                            requests.add(request);
+                            listener.onToken("{\"topic\":\"EDGE\",\"line\":0}");
+                            listener.onComplete();
+                        }), temp);
+                long t = now();
+                panel.onSignal(new Practice.Signal("demo", START_SYNC), t);
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+                panel.onSignal(new Practice.Signal("demo", SOURCE, "private-template"), t);
+                panel.onSignal(new Practice.Signal("demo", EDITOR_FOCUS), t + 12_000);
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 71_999);
+                assertFalse(invite().isVisible());
+                String status = component(panel, "status", JLabel.class).getText();
+                assertTrue(status.contains("光标") && status.contains("1 秒"));
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 72_000);
+                assertTrue(invite().isShowing() && !panel.isShowing());
+                assertEquals(Window.Type.POPUP, invite().getType());
+                assertTrue(invite().isAlwaysOnTop());
+                assertFalse(invite().getFocusableWindowState() || invite().isAutoRequestFocus());
+                assertTrue(scope().contains("不发代码"));
+                assertTrue(action("coach-send").getText().contains("思路"));
+                capture(invite(), "coach-caret");
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 155_000);
+                assertEquals(1, speech.texts.size());
+                assertTrue(speech.texts.getFirst().contains("第一步"));
+                assertTrue(requests.isEmpty());
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 155_001);
+                action("coach-send").doClick(0);
+                return null;
+            });
+            var sent = requests.poll(3, TimeUnit.SECONDS);
+            assertNotNull(sent);
+            String prompt = sent.getMessages().get(1).getContent();
+            assertTrue(prompt.contains("找思路") && prompt.contains("demo"));
+            assertFalse(prompt.contains("private-template"));
+            await(() -> action("coach-next") != null);
+            edt(() -> {
+                assertEquals(2, speech.texts.size());
+                assertEquals(component(invite(), "coach-text", JTextArea.class).getText(), speech.texts.getLast());
+                action("coach-next").doClick(0);
+                assertEquals(3, speech.texts.size());
+                controller.setMuted(true);
+                action("coach-next").doClick(0);
+                assertEquals(3, speech.texts.size());
+                action("done").doClick(0);
+                panel.manualReviewAction().run();
+                assertTrue(invite().isShowing());
+                assertEquals(3, speech.texts.size());
+                assertTrue(requests.isEmpty());
+                assertTrue(speech.texts.stream().noneMatch(s -> s.contains("private") || s.contains("demo")));
+                return null;
+            });
+        }
+    }
+
+    @Test void manualAndLocalSpeechRespectSettingsAndLateRepliesDoNotInterrupt() throws Exception {
+        var replies = new LinkedBlockingQueue<AiStreamListener>();
+        var speech = new SilentSpeech();
+        try (var controller = speech.controller()) {
+            edt(() -> {
+                owner = new JFrame();
+                owner.setBounds(100, 240, 120, 120);
+                owner.setVisible(true);
+                panel = new CoachWindow(owner, () -> controller, () -> false,
+                        new HintSession(SwingUtilities::invokeLater, () -> (request, listener) -> replies.add(listener)), temp);
+                panel.onSignal(new Practice.Signal("demo", START_SYNC), now());
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+                panel.onSignal(new Practice.Signal("demo", SOURCE, "private"), now());
+                panel.manualReviewAction().run();
+                assertEquals(1, speech.texts.size(), "An explicit request does not depend on the pet's idle pose");
+                assertTrue(speech.texts.getFirst().contains("疏漏"));
+                var previous = action("coach-send");
+                panel.onSignal(new Practice.Signal("demo", EDIT), now());
+                assertFalse(invite().isShowing());
+                assertTrue(speech.active.isCancelled());
+                panel.onSignal(new Practice.Signal("demo", SOURCE, "revision"), now());
+                panel.manualReviewAction().run();
+                previous.doClick(0);
+                assertNotNull(action("coach-send"));
+                action("coach-send").doClick(0);
+                controller.speakText("另一条消息。");
+                return null;
+            });
+            var older = replies.poll(3, TimeUnit.SECONDS);
+            assertNotNull(older);
+            older.onError(new IllegalArgumentException());
+            await(() -> action("coach-next") != null);
+            edt(() -> {
+                assertEquals("另一条消息。", speech.texts.getLast());
+                assertFalse(speech.active.isCancelled());
+                capture(invite(), "coach-general");
+                action("coach-next").doClick(0);
+                assertEquals(4, speech.texts.size(), "Requested local fallback is spoken");
+                action("done").doClick(0);
+                panel.open();
+                button("local").doClick(0);
+                assertEquals(5, speech.texts.size());
+                button("aloud").doClick(0);
+                assertTrue(speech.active.isCancelled());
+                button("next").doClick(0);
+                panel.manualReviewAction().run();
+                assertTrue(invite().isShowing());
+                assertEquals(5, speech.texts.size());
+                assertTrue(speech.texts.stream().noneMatch(s -> s.contains("private") || s.contains("revision")));
+                assertTrue(replies.isEmpty());
+                return null;
+            });
+        }
+    }
+
+    @Test void manualCardCanDeferAndOnlyKeepsTheInitialTransferToThePet() throws Exception {
+        var speech = new SilentSpeech();
+        try (var controller = speech.controller()) {
+            edt(() -> {
+                owner = new JFrame();
+                owner.setBounds(200, 100, 120, 120);
+                owner.setVisible(true);
+                panel = new CoachWindow(owner, () -> controller, () -> true,
+                        new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+                panel.onSignal(new Practice.Signal("demo", START), now());
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+                panel.onSignal(new Practice.Signal("demo", BLUR), now());
+                panel.manualReviewAction().run();
+                action("later").doClick(0);
+                long t = now();
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+                panel.onSignal(new Practice.Signal("demo", EDIT), t);
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 20_000);
+                assertFalse(invite().isShowing());
+                assertTrue(component(panel, "status", JLabel.class).getText().contains("暂不打扰"));
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 21_000);
+                panel.manualReviewAction().run();
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t + 22_000);
+                assertTrue(invite().isShowing());
+                assertFalse(speech.active.isCancelled());
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 23_000);
+                assertTrue(speech.active.isCancelled());
+                assertEquals(2, speech.texts.size());
+                return null;
+            });
+            await(() -> !invite().isShowing());
+        }
+    }
+
+    @Test void oldCodeAndLateAnswersCannotReviveAQuickRequest() throws Exception {
+        var replies = new LinkedBlockingQueue<AiStreamListener>();
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(200, 100, 120, 120);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> (request, listener) -> replies.add(listener)), temp);
+            panel.onSignal(new Practice.Signal("demo", START_SYNC), now());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "private"), now());
+            area("snippet").setText("redacted");
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "fresh-private"), now());
+            panel.manualReviewAction().run();
+            assertTrue(scope().contains("不发代码"));
+            assertEquals("redacted", area("snippet").getText());
+            action("coach-send").doClick(0);
+            return null;
+        });
+        var late = replies.poll(3, TimeUnit.SECONDS);
+        assertNotNull(late);
+        edt(() -> {
+            panel.onSignal(new Practice.Signal("demo", HIDDEN), now());
+            assertFalse(invite().isShowing());
+            assertTrue(area("snippet").getText().isEmpty());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "new"), now());
+            panel.manualReviewAction().run();
+            assertTrue(scope().contains("不发代码"), "Tab changes cannot silently restore redactions");
+            return null;
+        });
+        late.onToken("{\"topic\":\"TRACE\",\"line\":0}");
+        late.onComplete();
+        edt(() -> {
+            assertTrue(invite().isShowing() && action("coach-send") != null);
+            assertNull(action("coach-next"));
+            panel.onSignal(new Practice.Signal("demo", RUN), now());
+            assertFalse(invite().isShowing());
+            assertTrue(replies.isEmpty());
+            return null;
+        });
+    }
+
+    private final class SilentSpeech implements AssistantSpeechService {
+        final java.util.List<String> texts = new java.util.ArrayList<>();
+        CompletableFuture<Void> active;
+
+        ChatSpeechController controller() {
+            var neutral = new VoiceProfile("test", temp.resolve("fixture"), "offline", "zh");
+            var profiles = new VoiceProfileRegistry(java.util.Map.of(SpeechEmotion.NEUTRAL, neutral), s -> {}, true);
+            return new ChatSpeechController(this, profiles, true, s -> fail(s));
+        }
+
+        public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
+            texts.add(text);
+            return active = new CompletableFuture<>();
+        }
+
+        public void stop() { if (active != null) active.cancel(false); }
     }
 
     @Test void unattendedOfferSurvivesHeartbeatsUntilActionOrDeparture() throws Exception {
@@ -508,6 +761,9 @@ class CoachWindowTest {
     }
 
     private static long now() { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()); }
+
+    private JButton action(String name) { return component(invite(), name, JButton.class); }
+    private String scope() { return component(invite(), "scope", JLabel.class).getText(); }
 
     private Window invite() {
         return Arrays.stream(owner.getOwnedWindows()).filter(w -> "coach-offer".equals(w.getName()))

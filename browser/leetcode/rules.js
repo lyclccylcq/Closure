@@ -1,6 +1,6 @@
 // Shared by the isolated content script and the service worker. No persistent host access.
 globalThis.practiceRules = (() => {
-  const events = new Set(["ACTIVE", "BLUR", "HIDDEN", "EDIT", "RUN", "SUBMIT", "SAMPLE_OK",
+  const events = new Set(["ACTIVE", "BLUR", "HIDDEN", "EDITOR_FOCUS", "EDITOR_BLUR", "EDIT", "RUN", "SUBMIT", "SAMPLE_OK",
     "ACCEPTED", "WRONG", "COMPILE", "RUNTIME", "LIMIT", "UNKNOWN", "TICK", "END"]);
 
   function problem(href, submission = false) {

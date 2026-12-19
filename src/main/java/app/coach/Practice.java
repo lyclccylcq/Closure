@@ -8,7 +8,7 @@ import java.util.Set;
 /** One explicit practice session. All times are monotonic milliseconds on the desktop. */
 public final class Practice {
     public enum Event {
-        START, START_SYNC, ACTIVE, BLUR, HIDDEN, EDIT, RUN, SUBMIT, SAMPLE_OK, ACCEPTED,
+        START, START_SYNC, ACTIVE, BLUR, HIDDEN, EDITOR_FOCUS, EDITOR_BLUR, EDIT, RUN, SUBMIT, SAMPLE_OK, ACCEPTED,
         WRONG, COMPILE, RUNTIME, LIMIT, UNKNOWN, TICK, END, SOURCE, UNAVAILABLE, TOO_LONG;
 
         public boolean opens() { return this == START || this == START_SYNC; }
@@ -41,7 +41,8 @@ public final class Practice {
         }
     }
 
-    private enum Reading { OFF, WAITING_FOR_PAGE, TIMING }
+    private enum Reading { OFF, WAITING_FOR_PAGE, TIMING, EDITOR }
+    private static final long EDITOR_TIME = Duration.ofMinutes(1).toMillis();
     private static final long READING_TIME = Duration.ofMinutes(2).toMillis();
     private static final long QUIET = Duration.ofSeconds(20).toMillis();
     private static final long GRACE = Duration.ofSeconds(5).toMillis();
@@ -50,14 +51,16 @@ public final class Practice {
     private Event pending, failure;
     private boolean active, edited, muted, completed, offered;
     private int failures, offers;
-    private long quietSince, lastOffer;
+    private long quietSince;
+    private Long lastOffer;
     private String status = "等你开始练习";
 
     public boolean active() { return active && !completed; }
     public boolean completed() { return completed; }
     public boolean muted() { return muted; }
     public boolean offered() { return offered; }
-    public boolean reading() { return reading == Reading.TIMING; }
+    public boolean reading() { return reading == Reading.TIMING || atEditor(); }
+    public boolean atEditor() { return reading == Reading.EDITOR; }
     public String status() { return status; }
 
     public void accept(Event event, long now) {
@@ -75,7 +78,16 @@ public final class Practice {
                     reading = Reading.TIMING;
                     quietSince = now;
                 }
-                status = reading() ? "读题中" : "陪练中";
+                if (reading()) status = atEditor() ? "光标已进入编辑器" : "读题中";
+                else if (pending == null) status = "陪练中";
+            }
+            case EDITOR_FOCUS, EDITOR_BLUR -> {
+                if (!active || !reading() || atEditor() == (event == Event.EDITOR_FOCUS)) return;
+                // Never carry time from one activity into another. Heartbeats and
+                // repeated focus events leave both the clock and a first edit alone.
+                reading = event == Event.EDITOR_FOCUS ? Reading.EDITOR : Reading.TIMING;
+                quietSince = now;
+                status = atEditor() ? "光标已进入编辑器" : "读题中";
             }
             case HIDDEN, BLUR, END -> {
                 active = false;
@@ -134,12 +146,14 @@ public final class Practice {
                 && (reading() || edited || failures >= 3);
     }
 
-    private long delay() { return reading() ? READING_TIME : QUIET; }
+    private long delay() { return atEditor() ? EDITOR_TIME : reading() ? READING_TIME : QUIET; }
+
+    private boolean coolingDown(long now) { return lastOffer != null && now - lastOffer < COOLDOWN; }
 
     public String pauseStatus(long now) {
         if (muted) return "本题不再主动询问";
         if (offers >= 2) return "本题已提醒两次，可主动求助";
-        if (offers > 0 && now - lastOffer < COOLDOWN) return "暂不打扰，可主动求助";
+        if (coolingDown(now)) return "暂不打扰，可主动求助";
         int left = secondsLeft(now);
         if (reading()) return left > 0 ? left + " 秒后询问是否需要思路" : "等待空闲";
         return left > 0 ? "继续停笔 " + left + " 秒后询问" : "";
@@ -147,24 +161,29 @@ public final class Practice {
 
     /** Count uninterrupted foreground reading or the quiet period after coding. */
     public int secondsLeft(long now) {
-        if (!armed() || offers > 0 && now - lastOffer < COOLDOWN) return 0;
+        if (!armed() || coolingDown(now)) return 0;
         return (int) Math.max(0, (delay() - (now - quietSince) + 999) / 1_000);
     }
 
-    /** Allow a brief busy spell at the end of reading, but never replay a stale invitation. */
+    /** Allow a short busy spell, without replaying old pauses or interrupting a new edit. */
     public boolean offer(long now, boolean available) {
         if (!armed()) return false;
         long overdue = now - quietSince - delay();
-        if (overdue < 0 || reading() && !available && overdue <= GRACE) return false;
+        if (overdue < 0 || !available && overdue <= GRACE) return false;
         reading = Reading.OFF;
         reset();
         status = "陪练中";
-        if (!available || overdue > GRACE ||
-                offers > 0 && now - lastOffer < COOLDOWN) return false;
+        if (!available || overdue > GRACE || coolingDown(now)) return false;
         offered = true;
         offers++;
         lastOffer = now;
         return true;
+    }
+
+    /** An explicit "later" also applies to manual help, without consuming an automatic question. */
+    public void defer(long now) {
+        dismiss(now, false);
+        lastOffer = now;
     }
 
     public void dismiss(long now, boolean forThisProblem) {

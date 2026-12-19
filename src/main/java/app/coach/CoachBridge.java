@@ -95,7 +95,8 @@ public final class CoachBridge implements AutoCloseable {
                         sync = event == START_SYNC;
                         slug = signal.problem();
                     } else if (!slug.equals(signal.problem()) || event.opens()) return;
-                    if (event == END || event.snapshot() && (!sync || !foreground)) return;
+                    if (event == END || event.snapshot() && (!sync || !foreground)
+                            || (event == EDITOR_FOCUS || event == EDITOR_BLUR) && !foreground) return;
                     if (event == ACTIVE) foreground = true;
                     if (event == BLUR || event == HIDDEN) foreground = false;
                     receive.accept(signal);

@@ -66,7 +66,8 @@ class PracticeBridgeTests(unittest.TestCase):
                         with server.accept()[0] as peer:
                             peer.settimeout(4)
                             with peer.makefile("rb") as reader:
-                                for event in ("START", "ACTIVE", "EDIT", "RUN", "WRONG", "TICK"):
+                                for event in ("START", "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR", "EDIT",
+                                              "RUN", "WRONG", "TICK"):
                                     message = {"problem": "one", "event": event}
                                     self.send(host, message)
                                     size, = struct.unpack(">I", reader.read(4))
@@ -95,6 +96,10 @@ class PracticeBridgeTests(unittest.TestCase):
         frame = {"problem": "one", "event": "SOURCE", "code": code}
         for first, rejection in [
             ("START ACTIVE", dict(frame, code="short")),
+            ("START", {"problem": "one", "event": "EDITOR_FOCUS"}),
+            ("START ACTIVE BLUR", {"problem": "one", "event": "EDITOR_BLUR"}),
+            ("START_SYNC ACTIVE HIDDEN", {"problem": "one", "event": "EDITOR_FOCUS"}),
+            ("START_SYNC ACTIVE", dict(frame, event="EDITOR_FOCUS", code="short")),
             ("START_SYNC", dict(frame, code="short")),
             ("START_SYNC ACTIVE BLUR", dict(frame, code="short")),
             ("START_SYNC ACTIVE HIDDEN", dict(frame, code="short")),

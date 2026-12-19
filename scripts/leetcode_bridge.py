@@ -14,6 +14,7 @@ HOST = "app.closure.practice"
 ORIGIN = "chrome-extension://opchmbcafldebcmhdoggcobpieceggof/"
 EVENTS = frozenset(("ACTIVE", "BLUR", "HIDDEN", "EDIT", "RUN", "SUBMIT", "SAMPLE_OK",
                     "ACCEPTED", "WRONG", "COMPILE", "RUNTIME", "LIMIT", "UNKNOWN", "TICK"))
+EDITOR_FOCUS = frozenset(("EDITOR_FOCUS", "EDITOR_BLUR"))
 SNAPSHOTS = frozenset(("SOURCE", "UNAVAILABLE", "TOO_LONG"))
 MAX_CODE = 12000  # UTF-16 code units, shared with JavaScript and the desktop.
 MAX_FRAME = 81920  # Enough even when all units arrive as six-byte JSON escapes.
@@ -101,7 +102,8 @@ def relay(folder, source, sink):
                     raise ValueError()
                 problem = slug
                 sync = event == "START_SYNC"
-            elif slug != problem or not (event in EVENTS or sync and foreground and event in SNAPSHOTS):
+            elif slug != problem or not (event in EVENTS or foreground and (
+                    event in EDITOR_FOCUS or sync and event in SNAPSHOTS)):
                 raise ValueError()
             if event == "SOURCE":
                 code = message["code"]
