@@ -42,6 +42,13 @@ public final class ContextBuilder {
         List<String> selectedIds=new ArrayList<>();int materialCost=0;
         if (resume) material.append("按记录日期区分过去和现在，优先采用最近状态。待办只代表当时的计划，不能据此断言已完成。\n");
         if (issue) material.append("工作记录仅供定位这次追问。指代不清时先核对具体事项，若有多项或依据不足，请先追问。不要把助手的建议当作用户确认的事实。\n");
+        // A follow-up may add an optional header even when there is no matching memory.
+        // Keep the current input intact when the header alone would exceed the window.
+        if (issue) {
+            used += estimate(material.toString());
+            if (used > inputLimit) return new Context(List.of(AiChatMessage.system(system), AiChatMessage.user(input)),
+                    List.of(),store.version());
+        }
         for(var m:memories){
             String scope=m.scope().isEmpty()?"用户":m.unbound()?"未绑定项目":"当前项目";
             var time=java.time.Instant.ofEpochMilli(m.updated()).atZone(store.clock().getZone()).toOffsetDateTime();
@@ -78,7 +85,7 @@ public final class ContextBuilder {
             if(recalls>=3)break;
         }
         List<AiChatMessage> messages=new ArrayList<>();messages.add(AiChatMessage.system(system));
-        if(materialCost>0 || recalls>0 || material.length()>90){used+=estimate(material.substring(0,Math.min(material.length(),90)));messages.add(AiChatMessage.user(material.toString()));}
+        if(materialCost>0 || recalls>0 || material.length()>90)messages.add(AiChatMessage.user(material.toString()));
         messages.addAll(recent);messages.add(AiChatMessage.user(input));
         // Material headings/message framing are included in the final check as well.
         while(total(messages)>inputLimit && messages.size()>3){messages.remove(1);if(messages.get(1).getRole()==app.ai.AiChatRole.ASSISTANT)messages.remove(1);}
@@ -120,7 +127,7 @@ public final class ContextBuilder {
         if (m.key().equals("称呼") || m.key().equals("回复偏好")) return weight+100;
         if (!question.isEmpty()) {
             if (!AutomaticMemory.isWork(m.kind())) return weight;
-            String subject = m.key().substring("工作 · ".length()).toLowerCase(Locale.ROOT);
+            String subject = m.key().replaceFirst("^工作 · ","").toLowerCase(Locale.ROOT);
             if (question.contains(subject)) return weight+160;
             return weight + (m.kind().equals("完成") ? 60 : 80);
         }

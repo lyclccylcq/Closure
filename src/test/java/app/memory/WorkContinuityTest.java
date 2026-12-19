@@ -180,11 +180,11 @@ class WorkContinuityTest {
 
     @Test void referencesToExplicitProgressAreRememberedAndNounPrefixesAreKept() {
         try (var s = open(0)) {
-            for (var input : List.of("昨天我正在排查登录问题","我上周卡在表单报错","之前我还在处理跨项目报错"))
+            for (var input : List.of("昨天我正在排查登录问题","我上周卡在表单报错","之前我还在处理跨项目报错","我上周正在解决启动速度的问题"))
                 say(s,s.create(PROJECT).id(),input);
             var memories = s.memories(PROJECT);
-            assertEquals(3,memories.size());
-            for (String subject : List.of("登录问题","表单报错","跨项目报错"))
+            assertEquals(4,memories.size());
+            for (String subject : List.of("登录问题","表单报错","跨项目报错","启动速度"))
                 assertTrue(memories.stream().anyMatch(m -> m.kind().equals("进展") && m.key().equals("工作 · "+subject)),subject);
             assertTrue(recall(s,PROJECT,QUESTION).contains("昨天我正在排查登录问题"));
             say(s,s.create(PROJECT).id(),"先序遍历还需要优化");
@@ -192,6 +192,21 @@ class WorkContinuityTest {
             say(s,s.create(PROJECT).id(),"等待时间已经优化好了");
             for (String topic : List.of("先序遍历","再平衡","等待时间"))
                 assertTrue(s.memories(PROJECT).stream().anyMatch(m -> m.key().equals("工作 · "+topic)),topic);
+        }
+    }
+
+    @Test void descriptiveFragmentsAreNotProgressReportsAndOptionalTextCannotOverflowTheWindow() {
+        String fragment = "我之前正在排查的提示卡问题";
+        assertTrue(AutomaticMemory.extract(fragment,"进展|提示卡|"+fragment).isEmpty());
+        try (var s = open(0)) {
+            s.putSetting("context-window","12000");
+            say(s,s.create(PROJECT).id(),PENDING);
+            int limit = 12000 - 4096;
+            String system = "A".repeat(limit - ContextBuilder.estimate(QUESTION) - ContextBuilder.estimate(""));
+            var payload = ContextBuilder.build(s,s.create(PROJECT).id(),system,QUESTION);
+            assertEquals(limit,ContextBuilder.total(payload.messages()));
+            assertEquals(QUESTION,payload.messages().getLast().getContent());
+            assertTrue(payload.memories().isEmpty());
         }
     }
 

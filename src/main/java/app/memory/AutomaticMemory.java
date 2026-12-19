@@ -26,7 +26,7 @@ public final class AutomaticMemory {
     private static final Pattern PENDING = Pattern.compile("还没有|还没|尚未|还得|还需|还要|有待|待办|接下来|下一步|明天(?:先|再|要)|回头(?:再|要)|计划(?:先|再|把|做)|没处理完");
     private static final Pattern DONE = Pattern.compile("已(?:经)?(?:完成|解决|修复|修好|处理好|处理|搞定|合并|上线|优化好|通过|做完|改完)|修好了|完成了|做完了|搞定了|解决了|修复了|处理好了|不用再|取消了|不再需要");
     private static final Pattern DECISION = Pattern.compile("决定|确定了|定下来了|定稿|约定|统一用|统一使用|改用|改为|沿用|默认用|以后都用|就用|选用|采用");
-    private static final Pattern PROGRESS = Pattern.compile("我(?:们)?最近在|(?:正在|还在)(?:做|改|写|重构|调试|测试|开发|处理|排查)|进展|目前在|做到第|卡在|已完成");
+    private static final Pattern PROGRESS = Pattern.compile("我(?:们)?最近在|(?:正在|还在)(?:做|改|写|重构|调试|测试|开发|处理|排查|解决|修复|优化)|进展|目前在|做到第|卡在|已完成");
     private static final Pattern EXPERIENCE = Pattern.compile("我们(?:上次|之前|一起|曾经)|上次我们|我(?:以前|曾经|上次|之前).*(?:过|了)");
     private static final Pattern SUBJECT_END = Pattern.compile("还没|尚未|还得|还需|还要|有待|已经|基本|已|终于|完成了|确定了|决定|统一|采用|改用|改为|就用|选用|修好了|解决了|做好了|做完了|搞定了|不再需要|不用再|取消了|[：:]");
     private static final Pattern PREFIX = Pattern.compile("^(?:但是|不过|然后|所以|另外|但|我(?:们)?|这个项目|项目里|目前|最近|现在|正在|已经|以后|明天|接下来|下一步|回头|计划|还要|还得|还需要|先|再|要|把|完成了|完成|解决了|修复了|优化|检查|复查|复测|排查|测试|看看|查一下|查|改一下|做一下|用|[：: ])+");
@@ -84,7 +84,9 @@ public final class AutomaticMemory {
         if (!fleeting && preference.matches())
             return new Fact("个人","个人 · " + preference.group(1),clause);
         boolean pending = PENDING.matcher(clause).find(), done = DONE.matcher(clause).find();
-        boolean progress = PROGRESS.matcher(clause).find();
+        var progressMarker = PROGRESS.matcher(clause);
+        boolean progress = progressMarker.find();
+        if (progress && !pending && !done && clause.startsWith("的",progressMarker.end())) return null;
         if (WorkTopic.refersToIssue(clause) && !pending && !done && !progress) return null;
         if (pending) kind = "待办";
         else if (clause.matches(".*(?:没有|没能|未曾|并未|并不|还不|不想|不要|不确定).*")) return null;
