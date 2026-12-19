@@ -1,0 +1,103 @@
+package app.service;
+
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+/** Opt-in numeric observations of a single utterance. Never accepts text, filenames or errors. */
+final class SpeechTiming {
+    enum Output { NONE, FILE, PCM }
+    enum Outcome { DONE, FAILED, STOPPED, STOP_FAILED }
+    record Sample(Outcome result, Output output, int fragments, long firstAudioMs, long firstPlayMs,
+                  int gaps, long longestGapMs, long stopMs, long totalMs) {
+        String line() {
+            return "CLOSURE_SPEECH_TIMING result=" + result + " output=" + output
+                    + " fragments=" + fragments + " firstAudioMs=" + firstAudioMs + " firstPlayMs=" + firstPlayMs
+                    + " gaps=" + gaps + " longestGapMs=" + longestGapMs + " stopMs=" + stopMs + " totalMs=" + totalMs;
+        }
+    }
+
+    private final LongSupplier nanos;
+    private final Consumer<Sample> sink;
+
+    static SpeechTiming fromEnvironment() {
+        return configured(System.getenv("CLOSURE_SPEECH_TIMING"), System::nanoTime,
+                sample -> Thread.startVirtualThread(() -> System.out.println(sample.line())));
+    }
+
+    static SpeechTiming configured(String setting, LongSupplier nanos, Consumer<Sample> sink) {
+        return new SpeechTiming(nanos, "true".equalsIgnoreCase(setting) ? sink : null);
+    }
+
+    private SpeechTiming(LongSupplier nanos, Consumer<Sample> sink) {
+        this.nanos = nanos;
+        this.sink = sink;
+    }
+
+    private long now() { return sink == null ? 0 : nanos.getAsLong(); }
+
+    private static long ms(long start, long end) { return TimeUnit.NANOSECONDS.toMillis(end - start); }
+
+    /** Each instance is owned by exactly one playback queue, including its delayed callbacks. */
+    final class Turn implements VoiceAudioPlayer.Events {
+        private final long start = now();
+        private Output output = Output.NONE;
+        private int fragments, gaps;
+        private long firstAudio = -1, firstPlay = -1, longestGap = -1;
+        private long pause, stop;
+        private boolean paused, stopping, done;
+
+        private boolean active() { return sink != null && !done && !stopping; }
+
+        synchronized void received() {
+            if (!active()) return;
+            if (++fragments == 1) firstAudio = ms(start, now());
+        }
+
+        synchronized void output(boolean pcm) {
+            if (active()) output = pcm ? Output.PCM : Output.FILE;
+        }
+
+        @Override public synchronized void started() {
+            if (!active()) return;
+            long time = now();
+            if (firstPlay < 0) firstPlay = ms(start, time);
+            if (paused) {
+                longestGap = Math.max(longestGap, ms(pause, time));
+                gaps++;
+                paused = false;
+            }
+        }
+
+        @Override public synchronized void paused() {
+            if (!active() || firstPlay < 0 || paused) return;
+            paused = true;
+            pause = now();
+        }
+
+        synchronized void complete(boolean success) {
+            if (active()) emit(success ? Outcome.DONE : Outcome.FAILED);
+        }
+
+        synchronized void stopping() {
+            if (!active()) return;
+            stop = now();
+            stopping = true;
+        }
+
+        synchronized void stopped(boolean success) {
+            if (stopping && !done) emit(success ? Outcome.STOPPED : Outcome.STOP_FAILED);
+        }
+
+        private void emit(Outcome result) {
+            done = true;
+            long end = now();
+            var sample = new Sample(result, output, fragments, firstAudio, firstPlay, gaps, longestGap,
+                    result == Outcome.STOPPED ? ms(stop, end) : -1, ms(start, end));
+            try { sink.accept(sample); }
+            catch (RuntimeException ignored) { /* Optional diagnostics cannot fail playback. */ }
+        }
+    }
+
+    Turn begin() { return new Turn(); }
+}

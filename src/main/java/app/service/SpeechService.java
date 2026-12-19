@@ -41,7 +41,9 @@ public final class SpeechService implements AssistantSpeechService {
     private final boolean hostedVoice;
     private CompletableFuture<Void> initializationFuture;
     private CompletableFuture<Void> serverWarmupFuture;
-    private CompletableFuture<Void> activeSpeechFuture;
+    private final SpeechTiming timing;
+    private SpeechTiming.Turn activeTurn;
+    private final Object transitions = new Object();
     private CompletableFuture<Void> activeSynthesisFuture;
     private long speechGeneration;
     private long warmupGeneration;
@@ -73,6 +75,18 @@ public final class SpeechService implements AssistantSpeechService {
             boolean serverWarmsProfiles,
             boolean hostedVoice
     ) {
+        this(ttsClient, audioPlayerService, referenceAudioUsable, serverWarmsProfiles, hostedVoice,
+                SpeechTiming.fromEnvironment());
+    }
+
+    SpeechService(VoiceSynthesisClient client, VoiceAudioPlayer player, SpeechTiming timing) {
+        this(client, player, profile -> Files.isRegularFile(profile.getReferenceAudioPath()), false, false, timing);
+    }
+
+    private SpeechService(VoiceSynthesisClient ttsClient, VoiceAudioPlayer audioPlayerService,
+                          Predicate<VoiceProfile> referenceAudioUsable, boolean serverWarmsProfiles,
+                          boolean hostedVoice, SpeechTiming timing) {
+        this.timing = Objects.requireNonNull(timing, "timing");
         this.ttsClient = Objects.requireNonNull(ttsClient, "ttsClient");
         this.audioPlayerService = Objects.requireNonNull(audioPlayerService, "audioPlayerService");
         this.referenceAudioUsable = Objects.requireNonNull(referenceAudioUsable, "referenceAudioUsable");
@@ -101,6 +115,7 @@ public final class SpeechService implements AssistantSpeechService {
     }
 
     private SpeechService(Throwable unavailableCause) {
+        timing = SpeechTiming.fromEnvironment();
         ttsClient = null;
         audioPlayerService = new AudioPlayerService();
         this.unavailableCause = Objects.requireNonNull(unavailableCause, "unavailableCause");
@@ -174,8 +189,20 @@ public final class SpeechService implements AssistantSpeechService {
             return CompletableFuture.completedFuture(null);
         }
 
-        long generation = startNewSpeechRequest();
+        var turn = timing.begin();
+        long generation = replace(turn);
+        try {
+            var future = prepare(speechText, profile, fixedPhrase, generation, turn);
+            future.whenComplete((unused, error) -> complete(generation, turn, error == null));
+            return future;
+        } catch (RuntimeException failure) {
+            complete(generation, turn, false);
+            throw failure;
+        }
+    }
 
+    private CompletableFuture<Void> prepare(String speechText, VoiceProfile profile, boolean fixedPhrase,
+                                            long generation, SpeechTiming.Turn turn) {
         if (unavailableCause != null) {
             return CompletableFuture.failedFuture(new VoiceSynthesisException(
                     "语音服务不可用：" + unavailableCause.getMessage(),
@@ -189,9 +216,9 @@ public final class SpeechService implements AssistantSpeechService {
             ));
         }
 
-        PlaybackQueue playback = new PlaybackQueue(generation);
+        PlaybackQueue playback = new PlaybackQueue(generation, turn);
         CompletableFuture<Void> readiness = serverWarmsProfiles ? awaitServerWarmup(profile) : initializeOnce();
-        CompletableFuture<Void> speechFuture = readiness
+        return readiness
                 .thenCompose(unused -> {
                     if (!isCurrentSpeech(generation)) return CompletableFuture.completedFuture(null);
                     TtsRequest request = new TtsRequest(speechText, "zh", profile, profile.getSpeedFactor());
@@ -209,9 +236,6 @@ public final class SpeechService implements AssistantSpeechService {
                         if (error != null) stopPlaybackIfCurrent(generation);
                     }).thenCompose(done -> playback.finished());
                 });
-
-        rememberActiveSpeech(generation, speechFuture);
-        return speechFuture;
     }
 
     private synchronized CompletableFuture<Void> warmUp(VoiceProfile profile, int attempt, long token) {
@@ -262,18 +286,7 @@ public final class SpeechService implements AssistantSpeechService {
     }
 
     @Override
-    public void stop() {
-        CompletableFuture<Void> synthesis;
-        synchronized (this) {
-            speechGeneration++;
-            activeSpeechFuture = null;
-            synthesis = activeSynthesisFuture;
-            activeSynthesisFuture = null;
-        }
-
-        if (synthesis != null) synthesis.cancel(true);
-        audioPlayerService.stop();
-    }
+    public void stop() { replace(null); }
 
     private void rememberSynthesis(long generation, CompletableFuture<Void> synthesis) {
         boolean superseded;
@@ -295,19 +308,31 @@ public final class SpeechService implements AssistantSpeechService {
         private final long generation;
         private CompletableFuture<Void> tail = CompletableFuture.completedFuture(null);
         private VoiceAudioStream stream;
-        private boolean streamChecked;
+        private final SpeechTiming.Turn turn;
+        private boolean streamChecked, sealed;
 
-        private PlaybackQueue(long generation) { this.generation = generation; }
+        private PlaybackQueue(long generation, SpeechTiming.Turn turn) {
+            this.generation = generation;
+            this.turn = turn;
+        }
 
         private synchronized void accept(TtsAudioResult audio) {
             synchronized (SpeechService.this) {
-                if (speechGeneration != generation) {
+                if (sealed || !isCurrentSpeech(generation)) {
                     deleteAudioResult(audio);
                     return;
                 }
+                turn.received();
                 if (!streamChecked) {
                     streamChecked = true;
-                    if (ttsClient.supportsStreaming()) stream = audioPlayerService.openStream();
+                    try {
+                        if (ttsClient.supportsStreaming()) stream = audioPlayerService.openStream(turn);
+                        turn.output(stream != null);
+                    } catch (RuntimeException failure) {
+                        sealed = true;
+                        deleteAudioResult(audio);
+                        throw failure;
+                    }
                 }
             }
             tail = tail.thenCompose(unused -> appendAndDelete(audio))
@@ -316,11 +341,12 @@ public final class SpeechService implements AssistantSpeechService {
         }
 
         private synchronized CompletableFuture<Void> finished() {
+            sealed = true;
             return tail.thenCompose(unused->stream==null ? CompletableFuture.completedFuture(null) : stream.finish());
         }
 
         private CompletableFuture<Void> appendAndDelete(TtsAudioResult audio){
-            if(stream==null) return playAndDelete(generation,audio);
+            if(stream==null) return playAndDelete(generation, audio, turn);
             if(!isCurrentSpeech(generation)){deleteAudioResult(audio);return CompletableFuture.completedFuture(null);}
             if(audio instanceof FileTtsAudioResult file){
                 return stream.append(file.getAudioFile()).whenComplete((unused,error)->deleteTempAudio(file.getAudioFile()));
@@ -367,7 +393,8 @@ public final class SpeechService implements AssistantSpeechService {
                 && (initializationFuture == null || !initializationFuture.isCompletedExceptionally());
     }
 
-    private synchronized CompletableFuture<Void> playAndDelete(long generation, TtsAudioResult audioResult) {
+    private synchronized CompletableFuture<Void> playAndDelete(long generation, TtsAudioResult audioResult,
+                                                              SpeechTiming.Turn turn) {
         if (!isCurrentSpeech(generation)) {
             deleteAudioResult(audioResult);
             return CompletableFuture.completedFuture(null);
@@ -375,7 +402,7 @@ public final class SpeechService implements AssistantSpeechService {
 
         if (audioResult instanceof FileTtsAudioResult fileResult) {
             Path audioFile = fileResult.getAudioFile();
-            return audioPlayerService.playAndWait(audioFile)
+            return audioPlayerService.playAndWait(audioFile, turn)
                     .whenComplete((unused, error) -> deleteTempAudio(audioFile));
         }
 
@@ -400,24 +427,36 @@ public final class SpeechService implements AssistantSpeechService {
         }
     }
 
-    private long startNewSpeechRequest() {
-        CompletableFuture<Void> previousSynthesis;
-        long generation;
-        synchronized (this) {
-            speechGeneration++;
-            generation = speechGeneration;
-            previousSynthesis = activeSynthesisFuture;
-            activeSpeechFuture = null;
-            activeSynthesisFuture = null;
+    /** Invalidate before any synchronous completion from a player or provider cancellation. */
+    private long replace(SpeechTiming.Turn next) {
+        synchronized (transitions) {
+            CompletableFuture<Void> synthesis;
+            SpeechTiming.Turn previous;
+            long generation;
+            synchronized (this) {
+                generation = ++speechGeneration;
+                previous = activeTurn;
+                if (previous != null) previous.stopping();
+                activeTurn = next;
+                synthesis = activeSynthesisFuture;
+                activeSynthesisFuture = null;
+            }
+            try {
+                var stopped = audioPlayerService.stopAndWait();
+                if (previous != null) stopped.whenComplete((unused, error) -> previous.stopped(error == null));
+            } catch (RuntimeException failure) {
+                if (previous != null) previous.stopped(false);
+                if (next != null) complete(generation, next, false);
+                throw failure;
+            } finally {
+                if (synthesis != null) synthesis.cancel(true);
+            }
+            return generation;
         }
-
-        if (previousSynthesis != null) previousSynthesis.cancel(true);
-        audioPlayerService.stop();
-        return generation;
     }
 
     private synchronized boolean isCurrentSpeech(long generation) {
-        return speechGeneration == generation;
+        return speechGeneration == generation && activeTurn != null;
     }
 
     private synchronized void completeFirstPlayback(long generation) {
@@ -428,19 +467,12 @@ public final class SpeechService implements AssistantSpeechService {
         if (speechGeneration == generation) audioPlayerService.stop();
     }
 
-    private synchronized void rememberActiveSpeech(long generation, CompletableFuture<Void> speechFuture) {
-        if (speechGeneration != generation) {
-            return;
+    private void complete(long generation, SpeechTiming.Turn turn, boolean success) {
+        synchronized (this) {
+            if (speechGeneration != generation || activeTurn != turn) return;
+            activeTurn = null;
         }
-
-        activeSpeechFuture = speechFuture;
-        speechFuture.whenComplete((unused, error) -> clearActiveSpeech(generation));
-    }
-
-    private synchronized void clearActiveSpeech(long generation) {
-        if (speechGeneration == generation) {
-            activeSpeechFuture = null;
-        }
+        turn.complete(success);
     }
 
     private boolean isCancellation(Throwable error) {
