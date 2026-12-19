@@ -81,6 +81,29 @@ function observer() {
   focused = false; handlers.blur(); handlers.input(input);
   ctx.document.hidden = true; handlers.visibilitychange();
   assert.deepEqual(port.messages.slice(-2), ["BLUR", "HIDDEN"]);
+  // A real caret, even before a single input event. No text, key or cursor value.
+  const editorInput = {closest: s => s.includes(".monaco-editor"), matches: s => s.includes("textarea"),
+    get value() { throw new Error("status-only read"); },
+    get selectionStart() { throw new Error("unexpected selection"); }};
+  ctx.document.activeElement = editorInput;
+  const start = port.messages.length;
+  handlers.focusin();
+  ctx.document.hidden = false;
+  focused = true;
+  handlers.focus(); handlers.focusin(); timer(); timer();
+  ctx.document.activeElement = {closest: () => true, matches: () => true}; // find widget / read only
+  handlers.focusin();
+  ctx.document.activeElement = {closest: () => false, matches: () => true}; // unrelated textbox
+  handlers.focusin();
+  ctx.document.activeElement = {...Object.create(editorInput), matches: s => s.includes(".native-edit-context")};
+  timer();
+  focused = false; handlers.blur();
+  focused = true; handlers.focus();
+  ctx.document.activeElement = null;
+  timer();
+  assert.deepEqual(port.messages.slice(start).filter(x => x !== "TICK"), [
+    "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR", "EDITOR_FOCUS", "BLUR", "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR"
+  ]);
   ctx.location.href = href.replace("two-sum", "another");
   timer();
   assert.equal(port.closed, true);
@@ -111,16 +134,17 @@ async function worker() {
   assert.equal(answer, undefined);
   host.onMessage.fire({ready: true});
   assert.equal(answer.running, true);
-  content.onMessage.fire("EDIT");
-  assert.deepEqual(JSON.parse(JSON.stringify(host.messages)), [
-    {problem: "two-sum", event: "START"}, {problem: "two-sum", event: "EDIT"}
-  ]);
+  for (const event of ["EDITOR_FOCUS", "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR", "EDIT", "BLUR", "EDITOR_FOCUS"]) {
+    content.onMessage.fire(event);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(host.messages)),
+    ["START", "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR", "EDIT", "BLUR"].map(event => ({problem: "two-sum", event})));
   updates.fire(8, {url: "https://example.org"});
   assert.equal(content.closed, undefined);
   updates.fire(7, {url: href.replace("description", "solutions")});
   assert.ok(host.closed && content.closed);
   content.onMessage.fire("SUBMIT");
-  assert.equal(host.messages.length, 2);
+  assert.equal(host.messages.length, 6);
 }
 
 function editor() {

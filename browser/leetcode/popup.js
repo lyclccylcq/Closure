@@ -11,11 +11,11 @@ async function request(command) {
     sync.hidden = !!result.running;
     if (result.running) {
       state.textContent = (result.sync ? "已连接 · 本机代码同步" : "已连接 · 只看状态") + " · " + result.slug;
-      notice.textContent = !result.sync ? "不读取代码。要切换模式，请停止后重新开启本题。" :
+      notice.textContent = !result.sync ? "不读取代码。回到题页后，纯读题 2 分钟、光标进入 1 分钟或停笔 20 秒时可露会询问。" :
         result.source === "TOO_LONG" ? "超过 12000 个字符，没有同步。请精简代码，或在桌宠里只找思路。" :
         result.source === "UNAVAILABLE" ? "暂时读不到完整代码。请回到题目描述页，点一下编辑器。" :
-        result.source === "SOURCE" ? "代码已到本机。打开桌宠的「力扣陪练」即可检查预览，确认后才会发送。" :
-        "关闭弹窗，回到编辑器继续写题。在桌宠中预览并确认后，才会发给模型。";
+        result.source === "SOURCE" ? "代码已到本机。单击可露即可求助，卡片会标明是否发送代码。可先查看并删改。" :
+        "关闭弹窗，回到编辑器继续写题。单击可露可直接求助。卡片上确认后才发给模型。";
     } else {
       notice.textContent = explanation;
       state.textContent = result.error || (result.allowed === false ? "请打开力扣中国站的普通练习题描述页。" :

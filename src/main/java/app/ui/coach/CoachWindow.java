@@ -31,7 +31,7 @@ public final class CoachWindow extends JDialog {
     private final Path folder;
     private final Timer monitor = new Timer(500, e -> poll(now()));
     private final JWindow offer;
-    private final CoachInvitation invitation;
+    private Hint.Material invitation;
     private final Timer focusTransfer;
     private final JLabel status = label("手动模式", ACCENT, 13);
     private final JLabel connection = label("仅限日常练习。连接后，在扩展里选择同步代码或只看状态。", DIM, 12);
@@ -47,7 +47,7 @@ public final class CoachWindow extends JDialog {
     private final JButton submit = button("confirm", "确认发送并提示", true, this::confirm);
     private final JButton next = button("next", "再提示一步", false, this::next);
     private final JButton cancel = button("cancel", "停止", false, this::resetHint);
-    private final JCheckBox aloud = new JCheckBox("朗读短提示");
+    private final JCheckBox aloud = new JCheckBox("播报询问和提示");
     private final JPanel snippet = column();
     private ChatSpeechController.SpeechSession speaker;
     private CoachBridge bridge;
@@ -58,7 +58,7 @@ public final class CoachWindow extends JDialog {
     private String liveCode;
     private boolean sync, filling, modified, outdated;
     private long lastSeen, pageVisit;
-    private boolean hidden, pending, readingOffer, modeChosen;
+    private boolean hidden, pending, manualOffer, modeChosen;
     private Rectangle lastAnchor;
 
     public CoachWindow(JFrame pet, Supplier<ChatSpeechController> voice, BooleanSupplier free) {
@@ -86,14 +86,16 @@ public final class CoachWindow extends JDialog {
             }
         });
         offer = new JWindow(pet);
-        focusTransfer = new Timer(650, e -> offer.setVisible(false));
+        // macOS orders a non-activating popup above ordinary frontmost app windows.
+        offer.setType(Window.Type.POPUP);
+        focusTransfer = new Timer(650, e -> {
+            if (invitation != null && !manualOffer) hideOffer();
+        });
         focusTransfer.setRepeats(false);
         offer.setName("coach-offer");
         offer.setFocusableWindowState(false);
         offer.setAutoRequestFocus(false);
         offer.setAlwaysOnTop(true);
-        invitation = new CoachInvitation(this::open, () -> dismiss(false), () -> dismiss(true));
-        offer.setContentPane(invitation);
         if (offer.getGraphicsConfiguration().getDevice()
                 .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)) {
             offer.setBackground(new Color(0, 0, 0, 0));
@@ -115,6 +117,7 @@ public final class CoachWindow extends JDialog {
             modeChosen = true;
             mode();
         });
+        aloud.setName("aloud");
         aloud.setForeground(DIM);
         aloud.setOpaque(false);
         aloud.setSelected(true);
@@ -143,7 +146,7 @@ public final class CoachWindow extends JDialog {
         body.add(row(submit, button("local", "本地提示", false, () -> {
             resetHint();
             if (practice != null) practice.dismiss(now(), false);
-            present(new Hint.Material("", "", "", debug.isSelected()).general(), -1);
+            present(new Hint.Material("", "", "", debug.isSelected()).general(), version());
         }), Box.createHorizontalGlue(), cancel));
         body.add(Box.createVerticalStrut(6));
         body.add(row(progress, Box.createHorizontalGlue(), next));
@@ -176,33 +179,35 @@ public final class CoachWindow extends JDialog {
 
     public boolean practicing() { return practice != null && !hidden; }
 
-    /** The click is delivered after the double-click interval. It belongs only to this problem. */
+    /** The delayed single click may follow Chrome's BLUR, but not an edit or tab change. */
     public Runnable manualReviewAction() {
         Practice current = practice;
         long visit = pageVisit;
         return () -> {
-            if (practice != current || visit != pageVisit || !practicing()) return;
-            if (!offer.isVisible() && !modeChosen && !pending && card == null) {
-                // Select a starting point without firing an action that could clear a local edit.
-                boolean hasCode = !code.getText().isBlank();
-                if (debug.isSelected() != hasCode) {
-                    (hasCode ? debug : idea).setSelected(true);
-                    mode();
-                }
+            if (practice != current || visit != pageVisit || !practicing() || !fresh() || pending) return;
+            if (invitation != null) {
+                // Taking over an automatic question must not replay it or change its scope.
+                focusTransfer.stop();
+                manualOffer = true;
+                return;
             }
-            open();
+            practice.dismiss(now(), false);
+            ask(true, false, false);
         };
     }
 
+    private boolean fresh() {
+        if (now() - lastSeen <= 8_000) return true;
+        poll(now());
+        return false;
+    }
+
     public void open() {
-        if (offer.isVisible()) {
-            if (readingOffer) {
-                // Reading help needs no code. Keep a template or an edited preview available locally.
-                idea.setSelected(true);
-                mode();
-            }
+        if (invitation != null) {
+            (invitation.debug() ? debug : idea).setSelected(true);
             dismiss(false);
-        }
+            mode();
+        } else if (offer.isVisible()) hideOffer();
         Rectangle area = CoachPlacement.workArea(pet);
         setMinimumSize(new Dimension(Math.min(540, area.width), Math.min(440, area.height)));
         if (!isShowing() || !area.contains(getBounds()) || getBounds().intersects(pet.getBounds())) {
@@ -320,7 +325,11 @@ public final class CoachWindow extends JDialog {
         }
         if (practice == null || !signal.problem().equals(slug)) return;
         lastSeen = time;
-        if (event == TICK) return;
+        if (event == TICK) {
+            // Advance on browser heartbeats too, even if the desktop timer was coalesced.
+            poll(time);
+            return;
+        }
         if (event.snapshot()) {
             if (sync && practice.active()) snapshot(signal);
             return;
@@ -334,10 +343,8 @@ public final class CoachWindow extends JDialog {
             hidden = false;
             if (!pending) submit.setEnabled(canSend());
         }
-        if (event == HIDDEN) {
-            hidden = true;
-            pageVisit++;
-        }
+        if (event == EDIT || event == RUN || event == SUBMIT || event == HIDDEN) pageVisit++;
+        if (event == HIDDEN) hidden = true;
         if (sync && (event == EDIT || event == HIDDEN)) {
             if (event == HIDDEN) {
                 goal.setText("");
@@ -346,14 +353,15 @@ public final class CoachWindow extends JDialog {
             snapshot(signal);
         } else if (event == EDIT || event == RUN || event == SUBMIT || event == HIDDEN) {
             resetHint();
-            if (event == EDIT) code.setText("");
+            if (event == EDIT || event == HIDDEN) code.setText("");
+            if (event == HIDDEN) goal.setText("");
         }
-        if (!practice.offered() && offer.isVisible()) {
-            stopVoice();
+        if (invitation != null && !manualOffer) {
             // Clicking a desktop button can blur Chrome before Swing delivers mouseReleased.
-            // BLUR already paused practice. Only the existing buttons get a brief grace period.
-            if (event == BLUR) focusTransfer.start();
-            else hideOffer();
+            if (event == BLUR) {
+                stopVoice();
+                focusTransfer.restart();
+            } else if (!practice.offered()) hideOffer();
         }
         updateStatus(time);
     }
@@ -372,17 +380,51 @@ public final class CoachWindow extends JDialog {
         }
         if (offer.isVisible() && !pet.getBounds().equals(lastAnchor)) placeOffer();
         if (practice.active() && !offer.isVisible()) updateStatus(time);
-        boolean reading = practice.reading();
-        if (practice.offer(time, !isFocused() && !pending && pet.isShowing() && free.getAsBoolean())) {
-            // Keep the type of this visible invitation through the Chrome-to-Swing focus transfer.
-            readingOffer = reading;
-            String question = invitation.prepare(reading);
-            offer.pack();
-            placeOffer();
-            offer.setVisible(true);
-            status.setText(question);
-            speak(question, version());
+        boolean reading = practice.reading(), editor = practice.atEditor();
+        if (practice.offer(time, !isFocused() && !pending && !offer.isVisible()
+                && pet.isShowing() && free.getAsBoolean())) ask(false, reading, editor);
+    }
+
+    private void ask(boolean manual, boolean reading, boolean editor) {
+        resetHint();
+        if (isShowing()) setVisible(false);
+        // The quick path never attaches the scratchpad's goal or manually pasted code.
+        // With no edit, an automatic question must not silently include a starter template.
+        String snippet = sync && liveCode != null && !outdated ? code.getText() : "";
+        boolean check = !reading && (!modeChosen || debug.isSelected())
+                && !snippet.isBlank() && snippet.length() <= Practice.MAX_CODE;
+        var material = new Hint.Material(slug, "", check ? snippet : "", check);
+        invitation = material;
+        manualOffer = manual;
+        String stage = editor ? "准备动笔" : reading ? "读题" : check ? "查疏漏" : "找思路";
+        String question = check ? "博士，要不要一起查查疏漏？" : editor ? "博士，要不要一起想想第一步？"
+                : reading ? "博士，要不要一起理一下题意？" : "博士，要不要一起理理思路？";
+        String scope = check ? "向模型发送题目标识和 " + snippet.lines().count()
+                + (modified ? " 行删改后的代码" : " 行代码") : "只向模型发送题目标识，不发代码";
+        showOffer(CoachInvitation.ask(stage, question, slug, scope, check, () -> confirmInvitation(material),
+                this::open, () -> dismiss(false), () -> dismiss(true)));
+        status.setText(question);
+        speak(question, version());
+    }
+
+    private void confirmInvitation(Hint.Material material) {
+        if (material != invitation || !offer.isShowing() || pending || !practicing() || !fresh()) return;
+        if (material.debug() && (outdated || liveCode == null || !material.snippet().equals(code.getText()))) {
+            resetHint();
+            return;
         }
+        focusTransfer.stop();
+        invitation = null;
+        stopVoice();
+        showOffer(CoachInvitation.waiting(!material.debug(), this::resetHint));
+        request(material);
+    }
+
+    private void showOffer(CoachInvitation content) {
+        offer.setContentPane(content);
+        offer.pack();
+        placeOffer();
+        if (!offer.isVisible()) offer.setVisible(true);
     }
 
     private void placeOffer() {
@@ -396,13 +438,17 @@ public final class CoachWindow extends JDialog {
             practice.dismiss(now(), mute);
             status.setText(mute ? "本题不再主动询问" : "陪练中  ·  先留时间给你");
         }
-        hideOffer();
-        stopVoice();
+        resetHint();
     }
 
     private void hideOffer() {
         focusTransfer.stop();
-        offer.setVisible(false);
+        invitation = null;
+        if (offer.isVisible()) {
+            offer.setVisible(false);
+            // Release callbacks, including the one containing this offer's frozen material.
+            offer.setContentPane(new JPanel());
+        }
     }
 
     private void clearProblem(String message) {
@@ -443,6 +489,10 @@ public final class CoachWindow extends JDialog {
             hint.setText("目标最多 2000 个字符，片段最多 12000 个字符。只保留相关部分就好。");
             return;
         }
+        request(material);
+    }
+
+    private void request(Hint.Material material) {
         if (practice != null) practice.dismiss(now(), false);
         pending = true;
         submit.setEnabled(false);
@@ -464,7 +514,7 @@ public final class CoachWindow extends JDialog {
     private void next() {
         if (card != null && level < Hint.LEVELS) {
             level++;
-            showLevel(card.local() ? -1 : version());
+            showLevel(version());
         }
     }
 
@@ -473,7 +523,10 @@ public final class CoachWindow extends JDialog {
         progress.setText((card.local() ? "通用提示 · 未分析代码" : "本题提示") + "    " + level + " / " + Hint.LEVELS);
         hint.setText(text);
         next.setEnabled(level < Hint.LEVELS);
-        if (!card.local() && expected >= 0 && isShowing()) speak(text, expected);
+        if (offer.isVisible()) {
+            showOffer(CoachInvitation.hint(progress.getText(), text, level < Hint.LEVELS, this::next, this::resetHint));
+        }
+        if (offer.isShowing() || isShowing()) speak(text, expected);
     }
 
     private boolean canSend() {
@@ -481,6 +534,7 @@ public final class CoachWindow extends JDialog {
     }
 
     private void resetHint() {
+        hideOffer();
         session.cancel();
         pending = false;
         stopVoice();
@@ -499,7 +553,7 @@ public final class CoachWindow extends JDialog {
 
     private void speak(String text, long expected) {
         var controller = voice.get();
-        if (controller == null || expected < 0 || !aloud.isSelected() || !free.getAsBoolean()) return;
+        if (controller == null || expected < 0 || !aloud.isSelected() || !controller.isAutoSpeakEnabled()) return;
         if (speaker == null) speaker = controller.createSession();
         speaker.speakIfUnchanged(new AssistantReply(text, text, null), expected);
     }
