@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0102",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "在 Lambda 按文件核对写入，查看本机记录并确认撤销",
+  "objective": "把已验证的按次执行层接到项目分析。发送材料、选择文件和确认写入相互独立，用户能逐个核对修改、放弃、停止、追溯已完成与未执行项，并单独预览需要撤销的文件。",
+  "architecture": [
+    "沿用项目分析现有提案页，选择框默认为空。只向已核对的建议开放选取。点击核对写入不落盘，在单独页面列出实际项目目录、每份完整相对路径、行与增删、字节数、影响和撤销条件。最终确认使用独立位置，防止前一步连击触发。只分析、停止分析与空建议没有写入口。",
+    "工作台持有有界本机内存历史，按目录真实身份隔离。回执按次记录时间、操作、逐文件结果和仍可撤销的范围。历史页面可选择部分成功项预览反向差异并另行确认。遇到后来编辑明确显示冲突，禁止沿旧预览强行覆盖。提供清除记录入口并明确清除只影响撤销能力，不改项目。",
+    "全部读写与复核都在后台完成，按次锁定确认。停止、关闭或切换离开时取消未确认计划，已确认批次尽量在下次替换前停止，保留已完成结果。不重复请求模型。不执行自动构建或建议命令，不混入聊天、记忆和语音。",
+    "使用临时项目、受控模型与真实工作台截图复核窄窗、键盘操作、返回、重复点击、文件身份、部分范围、停止、历史隔离与撤销。更新用户说明与工程限制。"
+  ],
+  "non_goals": [
+    "不操作真实用户项目，不启用自动保存、自动执行模型指令、构建、Git 提交或持久化源文件备份。不接入力扣、历史对话、付费 API 和真实语音。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/ChatProjectMaterials.java",
+    "src/main/java/app/service/ChatProjectEdits.java",
+    "src/main/java/app/ui/chat/ProjectReviewPane.java",
+    "src/main/java/app/ui/chat/ProjectReviewProposal.java",
+    "src/main/java/app/ui/chat/ProjectReviewHistory.java",
+    "src/main/java/app/ui/chat/ProjectReviewExecution.java",
+    "src/main/java/app/ui/chat/ProjectReviewResults.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/resources/ui/project-review.css",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/ui/chat/ProjectReviewHistoryTest.java",
+    "src/test/java/app/service/ChatProjectEditsTest.java",
+    "docs/user-guide.md",
+    "docs/roadmap.md",
+    "docs/ai/project-edits.md",
+    "src/main/java/app/ui/chat/WorkbenchProjectPane.java",
+    "src/main/java/app/ui/chat/ProjectReviewFiles.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "用户从修改建议明确选中文件后还能核对完整范围和差异。只有本轮独立确认才能写入，未选、拒绝、过期和重复点击不多写。",
+      "verification": "在原生工作台从材料页进入确认，验证初始空选择、只看差异、确认位置、拒绝、切换、过期和已选子集的文件字节。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "页面逐文件呈现操作结果和可撤销范围。本机历史按项目限量隔离，选择反向差异需要单独确认，保护后续编辑。",
+      "verification": "验证相同路径不同目录身份、清空记录、关闭及返回、先后版本、部分选择、成功撤销及后续编辑冲突。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "写入和撤销不阻塞窗口、不额外调用模型、不串入聊天和语音。能停止且不误报成功，文档说明生命周期与边界。",
+      "verification": "离线替身核对调用次数，检查原生截图、窄窗口、异步结果与对应的项目分析和工作台回归。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "实际磁盘与编辑器可能存在最后一次复核后的竞争。写入只支持可信本机项目。历史有容量上限，仅保留在当前工作台内存。关闭进程、清除历史或过期后无法撤销。"
+  ],
+  "rollback": "回退界面后项目分析恢复只读。不会自动回退用户已经明确执行的修改。",
+  "review_budget": {
+    "max_diff_bytes": 113000
+  }
+}
