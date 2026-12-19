@@ -41,8 +41,12 @@ public final class Practice {
         }
     }
 
+    private enum Reading { OFF, WAITING_FOR_PAGE, TIMING }
+    private static final long READING_TIME = Duration.ofMinutes(2).toMillis();
     private static final long QUIET = Duration.ofSeconds(20).toMillis();
+    private static final long GRACE = Duration.ofSeconds(5).toMillis();
     private static final long COOLDOWN = Duration.ofMinutes(10).toMillis();
+    private Reading reading = Reading.OFF;
     private Event pending, failure;
     private boolean active, edited, muted, completed, offered;
     private int failures, offers;
@@ -53,23 +57,38 @@ public final class Practice {
     public boolean completed() { return completed; }
     public boolean muted() { return muted; }
     public boolean offered() { return offered; }
+    public boolean reading() { return reading == Reading.TIMING; }
     public String status() { return status; }
 
     public void accept(Event event, long now) {
         if (completed || event == Event.TICK) return;
         switch (event) {
-            case ACTIVE, START, START_SYNC -> {
+            case START, START_SYNC -> {
                 active = true;
-                status = "陪练中";
+                // The extension popup can still own focus when the connection opens.
+                reading = Reading.WAITING_FOR_PAGE;
+                status = "已连接，回到题页开始读题计时";
+            }
+            case ACTIVE -> {
+                active = true;
+                if (reading == Reading.WAITING_FOR_PAGE) {
+                    reading = Reading.TIMING;
+                    quietSince = now;
+                }
+                status = reading() ? "读题中" : "陪练中";
             }
             case HIDDEN, BLUR, END -> {
                 active = false;
+                if (event == Event.END) reading = Reading.OFF;
+                else if (reading()) reading = Reading.WAITING_FOR_PAGE;
                 reset();
-                status = "已暂停主动询问";
+                status = reading == Reading.WAITING_FOR_PAGE ?
+                        "读题计时已暂停，回到题页后重新计时" : "已暂停主动询问";
                 completed = event == Event.END;
             }
             case EDIT -> {
                 if (!active) return;
+                reading = Reading.OFF;
                 if (pending != null) reset(); // A result for the previous revision cannot diagnose this edit.
                 edited = true;
                 offered = false;
@@ -78,6 +97,7 @@ public final class Practice {
             }
             case RUN, SUBMIT -> {
                 if (!active) return;
+                reading = Reading.OFF;
                 if (pending != null) reset();
                 pending = event;
                 offered = false;
@@ -110,29 +130,36 @@ public final class Practice {
     }
 
     private boolean armed() {
-        return active() && !muted && offers < 2 && !offered && pending == null && (edited || failures >= 3);
+        return active() && !muted && offers < 2 && !offered && pending == null
+                && (reading() || edited || failures >= 3);
     }
+
+    private long delay() { return reading() ? READING_TIME : QUIET; }
 
     public String pauseStatus(long now) {
         if (muted) return "本题不再主动询问";
         if (offers >= 2) return "本题已提醒两次，可主动求助";
         if (offers > 0 && now - lastOffer < COOLDOWN) return "暂不打扰，可主动求助";
         int left = secondsLeft(now);
+        if (reading()) return left > 0 ? left + " 秒后询问是否需要思路" : "等待空闲";
         return left > 0 ? "继续停笔 " + left + " 秒后询问" : "";
     }
 
-    /** Countdown after the last edit or qualifying result, never after loading or a heartbeat. */
+    /** Count uninterrupted foreground reading or the quiet period after coding. */
     public int secondsLeft(long now) {
         if (!armed() || offers > 0 && now - lastOffer < COOLDOWN) return 0;
-        return (int) Math.max(0, (QUIET - (now - quietSince) + 999) / 1_000);
+        return (int) Math.max(0, (delay() - (now - quietSince) + 999) / 1_000);
     }
 
-    /** Consume an offer once. A missed opportunity is never queued up for later. */
+    /** Allow a brief busy spell at the end of reading, but never replay a stale invitation. */
     public boolean offer(long now, boolean available) {
-        if (!armed() || now - quietSince < QUIET) return false;
+        if (!armed()) return false;
+        long overdue = now - quietSince - delay();
+        if (overdue < 0 || reading() && !available && overdue <= GRACE) return false;
+        reading = Reading.OFF;
         reset();
         status = "陪练中";
-        if (!available || now - quietSince > QUIET + 5_000 ||
+        if (!available || overdue > GRACE ||
                 offers > 0 && now - lastOffer < COOLDOWN) return false;
         offered = true;
         offers++;
@@ -143,6 +170,8 @@ public final class Practice {
     public void dismiss(long now, boolean forThisProblem) {
         if (offered) lastOffer = now;
         muted |= forThisProblem;
+        if (reading != Reading.OFF) status = "陪练中";
+        reading = Reading.OFF;
         reset();
     }
 
