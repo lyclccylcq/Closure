@@ -254,7 +254,15 @@ public final class ConversationStore implements AutoCloseable {
     }
 
     private void learnFact(String scope, Exchange turn, AutomaticMemory.Fact fact) throws SQLException {
-        var current = queryMemories(" WHERE m.scope=? AND m.key=?",scope,fact.key());
+        String key = fact.key();
+        var current = queryMemories(" WHERE m.scope=? AND m.key=?",scope,key);
+        if (current.isEmpty() && fact.work()) {
+            // Older builds kept the issue suffix. Reuse one exact scoped spelling in place.
+            current = queryMemories(" WHERE m.scope=? AND m.key IN (?,?,?) AND m.expires>?",
+                    scope,key + "的问题",key + "的那个问题",key + "的这个问题",now());
+            if (current.size() > 1) return;
+            if (!current.isEmpty()) key = current.getFirst().key();
+        }
         String id = UUID.randomUUID().toString();
         if (!current.isEmpty()) {
             var old = current.getFirst();
@@ -286,7 +294,7 @@ public final class ConversationStore implements AutoCloseable {
         update("""
                 INSERT INTO memories VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET
                 value=excluded.value,source=excluded.source,updated=excluded.updated,expires=excluded.expires
-                """,id,scope,fact.key(),fact.value(),turn.id(),time,expires);
+                """,id,scope,key,fact.value(),turn.id(),time,expires);
         update("INSERT INTO learned(memory,kind) VALUES(?,?) ON CONFLICT(memory) DO UPDATE SET kind=excluded.kind",id,fact.kind());
         update("INSERT OR IGNORE INTO uses(exchange,memory) VALUES(?,?)",turn.id(),id);
     }

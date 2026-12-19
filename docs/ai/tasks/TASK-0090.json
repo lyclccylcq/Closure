@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0090",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "让 Lambda 接续同一项目的问题并按原话更新工作状态",
+  "objective": "落实产品计划第 01 阶段。换会话说「我上回遇到的那个问题」时能取回近期工作线索。说「我把启动速度的问题解决了」后，同一项目的「启动速度还需要优化」不再作为待办重复出现。",
+  "architecture": [
+    "Codex direct implementation。沿用 ConversationStore、ContextBuilder 与 AutomaticMemory，依据本机明确的原句和完整项目路径判断，保留来源。",
+    "只对有足够辨识度的主题做有限规范化。多义指代仅用于优先召回和引导澄清，不能仅凭相似词把不同工作合并或把不确定表述写成已完成。",
+    "沿用 v1 数据库与手动更正、过期和撤销机制。保持历史原文、手写交接与当前预算上限，提示和存储都不增加外部调用。"
+  ],
+  "non_goals": [
+    "不访问真实私人对话、账户或在线模型，不引入向量检索、跨项目猜测、额外推理、历史批量重写或 UI 大改。人工一周体验仍待观察。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/memory/AutomaticMemory.java",
+    "src/main/java/app/memory/WorkTopic.java",
+    "src/main/java/app/memory/ConversationStore.java",
+    "src/main/java/app/memory/ContextBuilder.java",
+    "src/test/java/app/memory/AutomaticMemoryTest.java",
+    "src/test/java/app/memory/WorkContinuityTest.java",
+    "docs/roadmap.md",
+    "docs/character/memory-design.md",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "在新会话中能用「上回遇到的那个问题」或相近追问接续近期同范围工作。多项或依据不足时要求澄清，避免把助手猜测当成用户决定。",
+      "verification": "在临时 SQLite 和模拟模型中核对实际请求、来源、过期、同名路径、日常与自动记忆关闭、数量与字节预算。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "带动词、指代修饰和「的问题」的明确同题表述更新同一条近期工作，保留新状态和出处。不同主题、否定、疑问、含糊完成及过时回复不误关任务。",
+      "verification": "复现旧版冲突，用模拟多日的重启、连续更新、延迟回调、不同限定词、手动固定与原文检查确认新旧数据兼容。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "更正、遗忘和过期后旧状态不会在后续工作上下文里复活。手写交接与可见原文仍遵循已有规则。文档区分实际能力和真人体验。",
+      "verification": "验证依赖排除和跨会话生命周期、无额外模型调用、相关原生界面和安装版启动，记录回归与尚未执行的人体验收。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "有限的中文句式无法覆盖所有同义词。含糊的提问需补充线索。旧库中本已互相矛盾的多条记录不会批量改写。"
+  ],
+  "rollback": "关闭自动记忆或切回上个已验证安装版本。保留既有 v1 会话、记忆、交接与配置。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
