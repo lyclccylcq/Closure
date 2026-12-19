@@ -16,6 +16,8 @@
 
 调度器通过 `CLOSURE_TEST_BASE` / `CLOSURE_TEST_HEAD` 绑定范围并先提交待测源码。CI 明确检出 PR head 或 main 的实际提交，以事件中的 base/before 计算变更。手工运行可显式设置 `CLOSURE_TEST_BASE`；在 main 当前检出且没有事件时，默认比较第一父提交，不把整个历史当成改动。
 
+角色卡、对话提示与 `ChatCadence` 使用 `dialogue` 组，验证请求、回复协议、朗读文本与对话窗口。项目分析有独立入口和请求，改对话措辞无需读取项目文件。涉及 `ChatService` 或记忆层时叠加会话与记忆检查。
+
 改动 `deploy/tts/qwen_runtime.py` 时运行 `test_qwen_voice_consistency`，使用合成模块验证分句、参考音色参数和音频分帧。无需下载模型或启动真实合成。
 
 GitHub Actions 有 Java 构建时，执行单元阶段前用 `./mvnw -B --version` 准备 Maven。若 Wrapper 下载官方发行包时收到 HTTP 429，依次等待 30 秒和 75 秒，各重试一次。其他错误和次数耗尽时正常失败。测试和打包各自只按计划运行一次。此准备步骤不会添加到本机检查和交付阶段。

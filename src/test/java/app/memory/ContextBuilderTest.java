@@ -26,6 +26,22 @@ class ContextBuilderTest {
             String text=ContextBuilder.build(s,a.id(),"角色","端口和安排").messages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining("\n"));assertTrue(text.contains("9001"));assertFalse(text.contains("9002"));assertFalse(text.contains("今晚不开会"));
         }
     }
+    @Test void reportsOnlyUnusedInputBytesAfterSelectingMessages() {
+        try (var store = new ConversationStore(temp)) {
+            store.putSetting("context-window", "12000");
+            int budget = 12000 - 4096;
+            var selected = ContextBuilder.build(store, "daily", "角色", "临时提问");
+            assertEquals(budget, selected.remainingBytes() + ContextBuilder.total(selected.messages()));
+            assertEquals(0, new ContextBuilder.Context(selected.messages(), List.of(), 0).remainingBytes());
+            int n = budget - ContextBuilder.estimate("角色") - ContextBuilder.estimate("问");
+            var exact = ContextBuilder.build(store, "daily", "角色", "问" + "x".repeat(n));
+            assertEquals(0, exact.remainingBytes());
+            assertEquals(budget, ContextBuilder.total(exact.messages()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> ContextBuilder.build(store, "daily", "角色", "问" + "x".repeat(n + 1)));
+        }
+    }
+
     @Test void oversizedCurrentInputIsRejectedWithoutSilentTruncation(){
         try(var s=new ConversationStore(temp)){
             s.putSetting("context-window","12000");assertThrows(IllegalArgumentException.class,()->ContextBuilder.build(s,"daily","角色","中".repeat(6000)));

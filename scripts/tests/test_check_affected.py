@@ -12,6 +12,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_affected as checks
 
 
+class DialogueScopeTests(unittest.TestCase):
+    def test_dialogue_guidance_observes_the_response_contract_without_project_file_access(self):
+        for path in ("src/main/resources/prompts/closure-system-prompt.txt",
+                     "src/main/resources/prompts/closure-role-card.zh-CN.txt",
+                     "src/main/java/app/service/ChatCadence.java"):
+            scope = checks.select([path])
+            self.assertEqual(["dialogue"], scope["groups"])
+            self.assertTrue(scope["build"])
+            self.assertEqual(["ChatWindowLifecycleTest"], scope["native"])
+            for name in ("ChatServiceTest", "ChatCadenceTest", "AssistantReplyParserTest",
+                         "ConversationHistoryTest", "SpeechTextSanitizerTest"):
+                self.assertIn("app.service." + name, scope["java"])
+            self.assertFalse(any(".ChatProject" in t or ".ChatSpeechController" in t for t in scope["java"]))
+        combined = checks.select(["src/main/java/app/service/ChatCadence.java",
+                                  "src/main/java/app/service/ChatService.java"])
+        self.assertIn("app.memory.MemoryServiceTest", combined["java"])
+        self.assertIn("MemoryWindowTest", combined["native"])
+
+
 class CoachScopeTests(unittest.TestCase):
     def test_coach_and_browser_have_independent_checks(self):
         for path in ("src/main/java/app/coach/Practice.java", "src/main/java/app/ui/coach/CoachWindow.java"):

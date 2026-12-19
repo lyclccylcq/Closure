@@ -11,7 +11,12 @@ import java.util.Set;
 
 /** Source-attributed local extraction; no summarization model or embedding calls. */
 public final class ContextBuilder {
-    public record Context(List<AiChatMessage> messages,List<String> memories,long version) { }
+    /** Room for optional, fixed system guidance after the complete request has been selected. */
+    public record Context(List<AiChatMessage> messages,List<String> memories,long version,int remainingBytes) {
+        public Context(List<AiChatMessage> messages,List<String> memories,long version) {
+            this(messages, memories, version, 0);
+        }
+    }
     private ContextBuilder() { }
     // UTF-8 byte count is a deliberately conservative token upper estimate, not an exact tokenizer.
     public static int estimate(String text) { return text.getBytes(StandardCharsets.UTF_8).length+24; }
@@ -89,9 +94,10 @@ public final class ContextBuilder {
         messages.addAll(recent);messages.add(AiChatMessage.user(input));
         // Material headings/message framing are included in the final check as well.
         while(total(messages)>inputLimit && messages.size()>3){messages.remove(1);if(messages.get(1).getRole()==app.ai.AiChatRole.ASSISTANT)messages.remove(1);}
-        if(total(messages)>inputLimit)throw new IllegalArgumentException("上下文预算不足，请缩短输入或调整设置。");
+        int remaining = inputLimit - total(messages);
+        if(remaining<0)throw new IllegalArgumentException("上下文预算不足，请缩短输入或调整设置。");
         var dependencies=new LinkedHashSet<>(selectedIds);dependencies.addAll(store.dependencies(ancestors));
-        return new Context(List.copyOf(messages),List.copyOf(dependencies),store.version());
+        return new Context(List.copyOf(messages),List.copyOf(dependencies),store.version(),remaining);
     }
     public static int total(List<AiChatMessage> messages){return messages.stream().mapToInt(m->estimate(m.getContent())).sum();}
     private static String summary(List<ConversationStore.Exchange> older){

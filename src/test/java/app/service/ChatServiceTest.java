@@ -81,6 +81,118 @@ class ChatServiceTest {
         }
     }
 
+    private static void finish(ManualClient.Call call, String display, String speech, String emotion) {
+        call.listener().onToken("""
+                {"displayText":"%s","speechText":"%s","dominantEmotion":"%s"}
+                """.formatted(display, speech, emotion));
+        call.listener().onComplete();
+    }
+
+    @Test void sixSyntheticConversationsUseOneContractAndNoScriptedAnswers() throws Exception {
+        record Scene(String name, String input, String display, String speech, String emotion) { }
+        var scenes = List.of(
+                new Scene("日常", "橘猫又坐在我刚拆的快递箱里了。",
+                        "箱子一打开就有住户了。",
+                        "箱子一打开就有住户了。", "NEUTRAL"),
+                new Scene("工作", "导入了 12 个文件，只显示 11 个。给我一个检查方向。",
+                        "先核对导入日志中的文件名。把入口处的 12 个名字和列表中的 11 个对照，找出缺少的那一项。",
+                        "先对照导入的 12 个文件名和显示的 11 个，看看缺了哪一个。", "NEUTRAL"),
+                new Scene("好奇", "我捡到一个没装电池的旧八音盒，居然还能响。",
+                        "拧几下发条就能响完一曲，还是得一直摇着手柄呢？",
+                        "拧几下发条就能响完一曲，还是得一直摇着手柄呢？", "QUESTION"),
+                new Scene("无奈", "补丁又把旧开关加回来了，已经第三次了。",
+                        "这开关还真舍不得下班。先看看哪次合并把它带回来的吧。",
+                        "这开关还真舍不得下班。先看看哪次合并把它带回来的吧。", "TEASING"),
+                new Scene("关心", "今天很累，我想先歇会儿，不用帮我排计划。",
+                        "好，歇一会儿吧。想聊的时候我在。",
+                        "好，歇一会儿吧。想聊的时候我在。", "NEUTRAL"),
+                new Scene("得意", "照咱们刚才想的，我去掉了重复加载，启动从 12 秒降到 3 秒了！",
+                        "从 12 秒压到 3 秒！你揪出的那次重复加载，果然是个大头。",
+                        "从 12 秒压到 3 秒！你揪出的那次重复加载，果然是个大头。", "CHEERFUL"));
+        for (var scene : scenes) {
+            var client = new ManualClient();
+            try (var service = new ChatService(client)) {
+                var outcome = new Outcome();
+                service.streamReply(scene.input(), outcome);
+                var call = client.take();
+                var messages = call.request().getMessages();
+                var system = messages.getFirst().getContent();
+                assertEquals(scene.input(), messages.getLast().getContent());
+                assertFalse(system.contains(scene.display()));
+                assertFalse(system.contains(scene.speech()));
+                assertTrue(system.contains("说话的分寸"));
+                var style = system.substring(system.indexOf("说话的分寸"), system.indexOf("现实信息的来源"));
+                assertTrue(style.contains("- " + scene.name()), scene.name());
+                assertTrue(system.contains("称呼按用户最新确认的写法逐字沿用"));
+                assertFalse(system.contains(ChatCadence.HINT));
+                for (var word : List.of("displayText", "speechText", "dominantEmotion",
+                        "NEUTRAL", "QUESTION", "CHEERFUL", "TEASING", "SERIOUS")) {
+                    assertTrue(system.contains(word));
+                }
+                finish(call, scene.display(), scene.speech(), scene.emotion());
+                var reply = outcome.success();
+                assertEquals(scene.display(), reply.getDisplayText());
+                assertEquals(scene.speech(), reply.getSpeechText());
+                assertEquals(scene.emotion(), reply.getDominantEmotion().name());
+                assertTrue(client.calls.isEmpty());
+            }
+        }
+    }
+
+    @Test void repeatedVisibleRepliesPromptOnceAndIgnoreFailedOrCancelledTurns() throws Exception {
+        var client = new ManualClient();
+        try (var service = new ChatService(client)) {
+            var a = new Outcome();
+            service.streamReply("第一组呢？", a);
+            finish(client.take(), "雨燕，第一组有五个。", "数到了五个。", "NEUTRAL");
+            a.success();
+
+            var failed = new Outcome();
+            service.streamReply("失败的输入", failed);
+            var lost = client.take();
+            lost.listener().onToken("{\"displayText\":\"雨燕，还有");
+            lost.listener().onError(new IllegalStateException("synthetic"));
+            assertInstanceOf(IllegalStateException.class, failed.failure());
+            var cancelled = new Outcome();
+            var handle = service.streamReply("放弃的输入", cancelled);
+            var old = client.take();
+            service.cancelReplies(List.of(handle));
+            assertInstanceOf(CancellationException.class, cancelled.failure());
+            finish(old, "雨燕，过时了。", "过时了。", "NEUTRAL");
+
+            var b = new Outcome();
+            service.streamReply("第二组呢？", b);
+            var second = client.take();
+            assertFalse(second.request().getMessages().getFirst().getContent().contains(ChatCadence.HINT));
+            finish(second, "雨燕！第二组有三个。", "还有三个。", "NEUTRAL");
+            b.success();
+
+            var c = new Outcome();
+            service.streamReply("这次叫我雨燕，只报总数。", c);
+            var third = client.take();
+            var messages = third.request().getMessages();
+            var system = messages.getFirst().getContent();
+            assertEquals(6, messages.size());
+            assertTrue(system.endsWith(ChatCadence.HINT));
+            assertEquals(system.indexOf(ChatCadence.HINT), system.lastIndexOf(ChatCadence.HINT));
+            assertFalse(system.contains("雨燕"));
+            assertEquals("雨燕，第一组有五个。", messages.get(2).getContent());
+            assertEquals("雨燕！第二组有三个。", messages.get(4).getContent());
+            assertEquals("这次叫我雨燕，只报总数。", messages.getLast().getContent());
+            finish(third, "一共八个，雨燕。", "一共八个，雨燕。", "NEUTRAL");
+            assertEquals("一共八个，雨燕。", c.success().getDisplayText());
+
+            var d = new Outcome();
+            service.streamReply("下一组", d);
+            var fourth = client.take();
+            assertFalse(fourth.request().getMessages().getFirst().getContent().contains(ChatCadence.HINT));
+            fourth.complete();
+            d.success();
+            assertEquals(4, service.completedTurns().size());
+            assertTrue(client.calls.isEmpty());
+        }
+    }
+
     @Test
     void queuedRequestIsBuiltAfterCommitAndContainsTheVisibleReplyOnlyOnce() throws Exception {
         var client=new ManualClient();

@@ -71,6 +71,53 @@ class MemoryServiceTest {
         store.learn(turn,"");
     }
 
+    @Test void onlySelectedRepliesFromTheReopenedConversationGuideTheNextRequest() throws Exception {
+        var client = new Client();
+        String marker = "前两次接话相似";
+        try (var registry = new Conversations(temp, () -> client)) {
+            for (String detail : List.of("有两盆。", "都开了花。")) {
+                var result = send(registry.daily(), "花架呢？");
+                var call = client.take();
+                assertFalse(call.request().getMessages().getFirst().getContent().contains(marker));
+                call.listener().onToken("""
+                        {"displayText":"青雀，%s","speechText":"%s","dominantEmotion":"NEUTRAL"}
+                        """.formatted(detail, detail));
+                call.listener().onComplete();
+                assertEquals("青雀，" + detail, result.get().getDisplayText());
+            }
+        }
+        try (var registry = new Conversations(temp, () -> client)) {
+            // Archived excerpts in a user-role material block are not assistant turns.
+            try (var temporary = registry.temporary()) {
+                for (var other : List.of(temporary, registry.create("").get())) {
+                    var next = send(other, "花架呢？");
+                    var call = client.take();
+                    var messages = call.request().getMessages();
+                    assertFalse(messages.getFirst().getContent().contains(marker));
+                    assertTrue(messages.stream().noneMatch(m -> m.getRole() == AiChatRole.ASSISTANT));
+                    if (other != temporary) {
+                        assertTrue(messages.stream().anyMatch(m -> m.getRole() == AiChatRole.USER
+                                && m.getContent().contains("青雀")));
+                    }
+                    call.complete();
+                    next.get();
+                }
+            }
+            var result = send(registry.daily(), "花架在什么地方？");
+            var call = client.take();
+            var messages = call.request().getMessages();
+            assertTrue(messages.getFirst().getContent().contains(marker));
+            assertFalse(messages.getFirst().getContent().contains("青雀"));
+            assertEquals(2, messages.stream().filter(m -> m.getRole() == AiChatRole.ASSISTANT).count());
+            assertTrue(messages.stream().skip(1).noneMatch(m -> m.getContent().contains(marker)));
+            call.complete();
+            result.get();
+            assertTrue(registry.read(s -> s.historySearch("", marker).isEmpty()).get());
+            assertTrue(registry.read(s -> s.memories("").isEmpty()).get());
+            assertTrue(client.calls.isEmpty());
+        }
+    }
+
     @Test void newConversationsArchiveAndTemporaryChatsNeverTouchDurableMemory()throws Exception{
         Client client=new Client();try(var registry=new Conversations(temp,()->client)){
             var daily=registry.daily();var first=send(daily,"日常输入");client.take().complete();first.get();daily.newConversation().get();assertTrue(daily.snapshot().get().exchanges().isEmpty());assertEquals(2,registry.sessions().get().size());
