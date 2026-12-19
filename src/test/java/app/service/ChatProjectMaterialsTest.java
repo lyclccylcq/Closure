@@ -1,0 +1,147 @@
+package app.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Collections;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ChatProjectMaterialsTest {
+    @TempDir Path temp;
+    Path root;
+    ChatProjectMaterials project;
+
+    @BeforeEach void setup() throws Exception {
+        root = Files.createDirectories(temp.resolve("工作/小项目"));
+        project = new ChatProjectMaterials(root);
+    }
+
+    Path write(String file, String text) throws IOException {
+        return Files.writeString(Files.createDirectories(root.resolve(file).getParent()).resolve(root.resolve(file).getFileName()), text);
+    }
+
+    @Test void exactUtf8BudgetAbsoluteLineNumbersAndRemovalPreserveOnlyTheChosenSlice() throws Exception {
+        var left = project.select(write("源代码/A.java", "\uFEFF不发的第一行\r\n语句 🐳\r\n\r\nreturn;\r\n尾部\n"));
+        var right = project.select(write("B.java", "另外一个文件\n"));
+        write("未选择.java", "不在请求里");
+        var selected = left.range(2, 4);
+        assertEquals(5, selected.totalLines());
+        assertEquals("2 │ 语句 🐳\n3 │ \n4 │ return;", selected.numbered());
+        assertEquals("语句 🐳", selected.line(2));
+        assertThrows(IllegalArgumentException.class, () -> selected.line(1));
+        assertThrows(IOException.class, () -> left.range(0, 2));
+        assertThrows(IOException.class, () -> selected.range(4, 3));
+        assertThrows(IOException.class, () -> selected.range(1, 6));
+        var review = project.preview(List.of(selected, right), root + "/B.java:1\n/Users/test-fixture/other", "为什么？");
+        assertEquals("我的问题\n为什么？\n\n附上的报错\n./B.java:1\n~/other"
+                + "\n\n材料 1 · 源代码/A.java · 第 2–4 行\n" + selected.numbered()
+                + "\n\n材料 2 · B.java · 第 1–1 行\n1 │ 另外一个文件", review.payload());
+        assertEquals(review.size(), review.payload().getBytes(StandardCharsets.UTF_8).length);
+        assertEquals(selected.numbered().getBytes(StandardCharsets.UTF_8).length, selected.size());
+        var smaller = project.preview(List.of(selected), "", "只看这里");
+        for (String value : List.of("不发的第一行", "尾部", "另外一个文件", "未选择", root.toString(), "附上的报错"))
+            assertFalse(smaller.payload().contains(value));
+        assertThrows(UnsupportedOperationException.class, () -> review.sources().clear());
+        review.verify();
+        assertThrows(IOException.class, () -> project.preview(List.of(), "", "问题"));
+        assertThrows(IOException.class, () -> project.preview(List.of(left), "", "   "));
+        assertThrows(IOException.class, () -> project.preview(List.of(selected, left), "", "问题"));
+        assertThrows(IOException.class, () -> project.preview(Collections.nCopies(7, left), "", "问题"));
+    }
+
+    @Test void refusesSiblingNestedRepositoryTraversalAndAnotherSelectionWithTheSameName() throws Exception {
+        Path outside = Files.createDirectories(temp.resolve("其他/小项目"));
+        Path file = Files.writeString(outside.resolve("source.java"), "别的项目");
+        var other = new ChatProjectMaterials(outside).select(file);
+        assertThrows(IOException.class, () -> project.preview(List.of(other), "", "问题"));
+        assertThrows(IOException.class, () -> project.select(file));
+        write("src/A.java", "文本");
+        assertThrows(IOException.class, () -> project.select(root.resolve("src/../src/A.java")));
+        assertThrows(IOException.class, () -> project.select(Path.of("src/A.java")));
+        write("vendor/lib/.git", "gitdir: elsewhere");
+        var sub = write("vendor/lib/file.txt", "其他仓库");
+        assertThrows(IOException.class, () -> project.select(sub));
+        assertThrows(IOException.class, () -> project.select(root.resolve("src")));
+        Path link = Files.createSymbolicLink(temp.resolve("alias"), root);
+        assertThrows(IOException.class, () -> new ChatProjectMaterials(link));
+    }
+
+    @Test void neverFollowsFileLinksDirectoryLinksOrHardLinks() throws Exception {
+        Path other = Files.createDirectories(temp.resolve("other"));
+        Path file = Files.writeString(other.resolve("sample.txt"), "外面的材料");
+        var link = Files.createSymbolicLink(root.resolve("link"), file);
+        var folder = Files.createSymbolicLink(root.resolve("dir"), other);
+        var hard = Files.createLink(root.resolve("duplicate.txt"), file);
+        for (Path path : List.of(link, folder.resolve("sample.txt"), hard))
+            assertThrows(IOException.class, () -> project.select(path));
+        assertEquals("外面的材料", Files.readString(file));
+        var inside = write("regular.txt", "项目内");
+        var alias = Files.createSymbolicLink(root.resolve("alias"), inside);
+        assertThrows(IOException.class, () -> project.select(alias));
+    }
+
+    @Test void rechecksDirectoryAndFileIdentityContentsAndLinksEvenOutsideTheRange() throws Exception {
+        var original = write("abc/sample.txt", "之前\n固定行\n");
+        var review = project.preview(List.of(project.select(original).range(2,2)), "", "情况？");
+        FileTime old = Files.getLastModifiedTime(original);
+        Files.writeString(original, "之后\n固定行\n");
+        Files.setLastModifiedTime(original, old);
+        assertThrows(IOException.class, review::verify);
+        assertFalse(review.payload().contains("之后"));
+        var next = project.preview(List.of(project.select(original)), "", "情况？");
+        Files.move(original, root.resolve("backup.txt"));
+        Files.writeString(original, "之后\n固定行\n");
+        Files.setLastModifiedTime(original, old);
+        assertThrows(IOException.class, next::verify);
+        var snapshot = project.preview(List.of(project.select(original)), "", "情况？");
+        Files.createLink(root.resolve("copy"), original);
+        assertThrows(IOException.class, snapshot::verify);
+        var third = project.preview(List.of(project.select(write("X", "下一条"))), "", "情况？");
+        Files.move(root, temp.resolve("moved"));
+        Files.createDirectories(root);
+        write("X", "下一条");
+        assertThrows(IOException.class, third::verify);
+        assertThrows(IOException.class, () -> project.select(root.resolve("X")));
+    }
+
+    @Test void blocksRiskyNamesCommonCredentialFormatsAndInvisibleControlsAtEveryInput() throws Exception {
+        for (String name : List.of(".env", ".github/workflows/ci.yml", ".git/config", "id_ed25519", "key.pem",
+                "Service-Account.json", "staging-credentials.yml", "local-ai.properties", "env.local", "私人\u202E.txt")) {
+            var path = write(name, "样例");
+            assertThrows(IOException.class, () -> project.select(path), name);
+        }
+        var safe = project.select(write("safe.java", "示例"));
+        for (String value : List.of("{\"api_key\": \"fixture-only\"}", "Bearer sample", "password=demo",
+                "-----BEGIN RSA PRIVATE KEY-----", "Authorization: sample", "密钥：例子", "ghp_" + "x".repeat(24),
+                "abc\u0000def", "方向\u202E倒转", "https://reader:sample@local.invalid", "x-api-key: demo")) {
+            var path = write("src/Example.java", value);
+            assertThrows(IOException.class, () -> project.select(path));
+            assertThrows(IOException.class, () -> project.preview(List.of(safe), value, "检查"));
+            assertThrows(IOException.class, () -> project.preview(List.of(safe), "", value));
+        }
+        var pathSource = project.select(write("aaa.java", "path = \"/Users/fixture/local\""));
+        assertThrows(IOException.class, () -> project.preview(List.of(pathSource), "", "检查"));
+    }
+
+    @Test void boundedStrictDecodingAndNumberedRequestBudgetRejectPartialTransmission() throws Exception {
+        assertThrows(IOException.class, () -> project.select(write("too.txt", "a".repeat(262145))));
+        assertThrows(IOException.class, () -> project.select(write("lines.txt", "x\n".repeat(12001))));
+        assertThrows(IOException.class, () -> project.select(write("blank.txt", "  ")));
+        var invalid = Files.write(root.resolve("legacy"), new byte[] {(byte)0xff,(byte)0xfe});
+        assertThrows(IOException.class, () -> project.select(invalid));
+        var source = project.select(write("wide.txt", "中".repeat(7000) + "\n短行"));
+        assertThrows(IOException.class, () -> project.preview(List.of(source), "", "检查"));
+        var valid = source.range(2, 2);
+        int rest = ChatProjectMaterials.MAX_BYTES - project.preview(List.of(valid), "", "q").size();
+        assertEquals(ChatProjectMaterials.MAX_BYTES, project.preview(List.of(valid), "", "q".repeat(rest + 1)).size());
+        assertThrows(IOException.class, () -> project.preview(List.of(valid), "", "q".repeat(rest + 2)));
+        assertThrows(IOException.class, () -> project.preview(List.of(valid), "测".repeat(rest), "检查"));
+    }
+}

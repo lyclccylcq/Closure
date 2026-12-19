@@ -1,0 +1,220 @@
+package app.service;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+
+import static app.service.ChatProjectPolicy.*;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardOpenOption.READ;
+
+/** One explicit directory selection. No directory walk or implicit project context. */
+public final class ChatProjectMaterials {
+    public static final int MAX_FILES = 6;
+    public static final int MAX_BYTES = 20 * 1024;
+    private static final int MAX_FILE = 256 * 1024;
+    private static final int MAX_LINES = 12_000;
+
+    private final Path selected;
+    private final Path root;
+    private final Object directoryId;
+
+    public ChatProjectMaterials(Path directory) throws IOException {
+        selected = directory.toAbsolutePath().normalize();
+        if (selected.getParent() == null || Files.isSymbolicLink(selected)) throw unsafePath();
+        root = selected.toRealPath();
+        directoryId = directoryIdentity(root);
+    }
+
+    private static Object directoryIdentity(Path directory) throws IOException {
+        var attr = Files.readAttributes(directory, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        if (!attr.isDirectory() || attr.fileKey() == null) throw unsafePath();
+        return attr.fileKey();
+    }
+
+    private void verifyDirectory() throws IOException {
+        if (Files.isSymbolicLink(selected) || !selected.toRealPath().equals(root)
+                || !directoryIdentity(root).equals(directoryId)) throw changed();
+    }
+
+    private record Stamp(List<Object> parents, Object key, FileTime modified, long length) { }
+
+    private Stamp inspect(Path relative) throws IOException {
+        verifyDirectory();
+        Path file = root;
+        var parents = new ArrayList<>();
+        for (int i = 0; i < relative.getNameCount() - 1; i++) {
+            file = file.resolve(relative.getName(i));
+            parents.add(directoryIdentity(file));
+            try {
+                Files.readAttributes(file.resolve(".git"), BasicFileAttributes.class, NOFOLLOW_LINKS);
+                throw new IOException("这个文件属于另一个 Git 项目，请单独打开该项目。");
+            } catch (NoSuchFileException absent) {
+                // Only an absent marker permits descending further.
+            }
+        }
+        file = file.resolve(relative.getFileName());
+        var attr = Files.readAttributes(file, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        if (!attr.isRegularFile() || attr.fileKey() == null || !file.toRealPath().equals(file)) throw unsafePath();
+        try {
+            if (!Integer.valueOf(1).equals(Files.getAttribute(file, "unix:nlink", NOFOLLOW_LINKS))) throw unsafePath();
+        } catch (UnsupportedOperationException | IllegalArgumentException unsupported) {
+            throw new IOException("当前文件系统无法核对文件链接，请选择本机项目。");
+        }
+        if (attr.size() > MAX_FILE) throw tooLarge();
+        return new Stamp(List.copyOf(parents), attr.fileKey(), attr.lastModifiedTime(), attr.size());
+    }
+
+    private static IOException tooLarge() {
+        return new IOException("单个文件最多 256 KiB、12 000 行，请选择更小的文本文件。");
+    }
+
+    private static IOException changed() {
+        return new IOException("文件或项目已变化，未发送。请移除旧材料并重新选择。");
+    }
+
+    private record FileData(Path relative, Stamp stamp, String digest, List<String> lines) { }
+
+    private FileData read(Path relative) throws IOException {
+        if (Thread.currentThread().isInterrupted()) throw new IOException("已停止读取。");
+        path(relative);
+        Stamp before = inspect(relative);
+        byte[] data;
+        try (var input = Files.newInputStream(root.resolve(relative), READ, NOFOLLOW_LINKS)) {
+            data = input.readNBytes(MAX_FILE + 1);
+        }
+        if (data.length > MAX_FILE) throw tooLarge();
+        if (before.length() != data.length || !before.equals(inspect(relative))) throw changed();
+        String decoded;
+        try {
+            decoded = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString();
+        } catch (CharacterCodingException invalid) {
+            throw new IOException("无法读取该文件，请选择 UTF-8 编码的文本。");
+        }
+        if (decoded.startsWith("\uFEFF")) decoded = decoded.substring(1);
+        text(decoded);
+        if (decoded.isBlank()) throw new IOException("这个文件没有可以分析的内容。");
+        var lines = decoded.lines().limit(MAX_LINES + 1).toList();
+        if (lines.size() > MAX_LINES) throw tooLarge();
+        try {
+            var digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+            return new FileData(relative, before, digest, lines);
+        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    public Source select(Path chosen) throws IOException {
+        try {
+            if (!chosen.isAbsolute() || !chosen.normalize().equals(chosen)) throw unsafePath();
+            Path relative = chosen.startsWith(selected) ? selected.relativize(chosen) :
+                    chosen.startsWith(root) ? root.relativize(chosen) : null;
+            if (relative == null) throw unsafePath();
+            var file = read(relative);
+            return new Source(file, 1, file.lines().size());
+        } catch (java.nio.file.FileSystemException | SecurityException inaccessible) {
+            throw new IOException("文件无法访问，请检查所选路径、权限和链接。");
+        }
+    }
+
+    /** The selection retains original line numbers even when the visible slice changes. */
+    public final class Source {
+        private final FileData file;
+        private final int first, last;
+
+        private Source(FileData file, int first, int last) {
+            this.file = file;
+            this.first = first;
+            this.last = last;
+        }
+
+        public String name() { return file.relative().toString(); }
+        public int first() { return first; }
+        public int last() { return last; }
+        public int totalLines() { return file.lines().size(); }
+        public boolean contains(int line) { return first <= line && line <= last; }
+        public String line(int line) {
+            if (!contains(line)) throw new IllegalArgumentException("引用行不在已选范围内。");
+            return file.lines().get(line - 1);
+        }
+        public Source range(int from, int to) throws IOException {
+            if (from < 1 || to > totalLines() || from > to)
+                throw new IOException("行范围应在第 1 到第 " + totalLines() + " 行之间，起始行不能大于结束行。");
+            return new Source(file, from, to);
+        }
+
+        public String numbered() {
+            var text = new StringBuilder();
+            for (int i = first; i <= last; i++) {
+                if (i > first) text.append('\n');
+                text.append(i).append(" │ ").append(line(i));
+            }
+            return text.toString();
+        }
+        public int size() { return bytes(numbered()); }
+        private ChatProjectMaterials owner() { return ChatProjectMaterials.this; }
+        private void verify() throws IOException {
+            var now = read(file.relative());
+            if (!file.stamp().equals(now.stamp()) || !file.digest().equals(now.digest())) throw changed();
+        }
+    }
+
+    /** Frozen bytes reviewed by the user. Verification never substitutes fresh text into this request. */
+    public static final class Review {
+        private final List<Source> sources;
+        private final String payload;
+        private final java.util.concurrent.atomic.AtomicBoolean confirmed = new java.util.concurrent.atomic.AtomicBoolean();
+
+        private Review(List<Source> sources, String payload) {
+            this.sources = List.copyOf(sources);
+            this.payload = payload;
+        }
+
+        public List<Source> sources() { return sources; }
+        public String payload() { return payload; }
+        public int size() { return bytes(payload); }
+        boolean claim() { return confirmed.compareAndSet(false, true); }
+
+        public void verify() throws IOException {
+            try {
+                for (var source : sources) source.verify();
+            } catch (IOException | RuntimeException stale) { throw changed(); }
+        }
+    }
+
+    public Review preview(List<Source> sources, String error, String question) throws IOException {
+        if (sources.isEmpty() || sources.size() > MAX_FILES)
+            throw new IOException("请加入 1 到 " + MAX_FILES + " 个项目文件。");
+        var problem = pasted(question, selected, root);
+        if (problem.isBlank()) throw new IOException("请先写下希望可露检查的问题。");
+        var trace = pasted(error, selected, root);
+        StringBuilder payload = new StringBuilder("我的问题\n").append(problem);
+        if (!trace.isBlank()) payload.append("\n\n附上的报错\n").append(trace);
+        Set<String> names = new HashSet<>();
+        Set<Object> identities = new HashSet<>();
+        int index = 0;
+        for (Source source : sources) {
+            if (source.owner() != this) throw unsafePath();
+            if (!names.add(source.name()) || !identities.add(source.file.stamp().key()))
+                throw new IOException("同一个文件只需加入一次，可以调整已选行范围。");
+            if (source.size() > MAX_BYTES) throw overBudget();
+            payload.append("\n\n材料 ").append(++index).append(" · ").append(source.name())
+                    .append(" · 第 ").append(source.first()).append("–").append(source.last()).append(" 行\n")
+                    .append(source.numbered());
+        }
+        String exact = payload.toString();
+        outgoing(exact, selected, root);
+        return new Review(sources, exact);
+    }
+}

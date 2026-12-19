@@ -69,6 +69,191 @@ class WorkbenchWindowTest {
         else System.setProperty("closure.workbenchMascotDirectory", previousMascotDirectory);
     }
 
+    private void prepareSpeech() {
+        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
+                new VoiceProfile("synthetic", temporary.resolve("unused.wav"), "Synthetic", "zh")),
+                message -> {}, true);
+        speech = new ChatSpeechController(new AssistantSpeechService() {
+            @Override public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
+                spoken.add(text);
+                return new CompletableFuture<>();
+            }
+            @Override public void stop() { speechStops.incrementAndGet(); }
+        }, profiles, true, message -> {});
+    }
+
+    private TextArea material(String id) { return (TextArea)view().lookup("#review-" + id); }
+    private ListView<?> materials() { return (ListView<?>)view().lookup("#review-files"); }
+    private Label reviewStatus() { return (Label)view().lookup("#review-status"); }
+    private void range(String from, String to) {
+        ((javafx.scene.control.TextField)view().lookup("#review-from")).setText(from);
+        ((javafx.scene.control.TextField)view().lookup("#review-to")).setText(to);
+    }
+    private void readyReview() throws Exception {
+        fx(() -> { button("workbench-project-review").fire(); return null; });
+        await(() -> button("review-add") != null && !button("review-add").isDisabled());
+    }
+
+    @Test void projectAnalysisUsesOnlyReviewedLinesAndDiscardsLateRepliesOnSwitch() throws Exception {
+        previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
+        prepareSpeech();
+        var folder = Files.createDirectories(temporary.resolve("示例项目/src"));
+        git(folder.getParent(), "init", "-q");
+        var first = Files.writeString(folder.resolve("Queue.java"), "未选择的开头\nclass Queue {\n"
+                + "    int head(List<Integer> xs) {\n        return xs.getFirst();\n    }\n}\n");
+        var second = Files.writeString(folder.resolve("Checkout.java"), "var queue = new Queue();\nqueue.head(List.of());\n");
+        var third = Files.writeString(folder.resolve("Debug.java"), "准备移除的内容");
+        Files.writeString(folder.resolve("Ignored.java"), "未选择的其他文件");
+        var other = Files.createDirectories(temporary.resolve("另一个项目/src"));
+        var next = Files.writeString(other.resolve("Queue.java"), "另一个项目的文件");
+        var picks = new java.util.concurrent.atomic.AtomicReference<>(List.of(first, second, third));
+        var created = new LinkedBlockingQueue<ChatWindowLifecycleTest.Client>();
+        var registry = new app.memory.Conversations(temporary.resolve("dialogs"), () -> {
+            var client = new ChatWindowLifecycleTest.Client();
+            created.add(client);
+            return client;
+        });
+        try {
+            registry.read(store -> {
+                store.draft("daily", "原会话草稿");
+                store.remember("", "旧偏好", "记忆不自动附带", "manual:fixture", 0);
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+            swing(() -> {
+                window = new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE);
+                window.setSize(904, 590);
+                window.setVisible(true);
+                return null;
+            });
+            window.whenReady().get(10, TimeUnit.SECONDS);
+            await(() -> editor() != null && "原会话草稿".equals(editor().getText()));
+            var chat = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(chat);
+            fx(() -> {
+                view().setSourceChooser((directory, accept) -> {
+                    assertEquals(picks.get().getFirst().getParent(), directory);
+                    accept.accept(picks.get());
+                });
+                view().openProject(folder);
+                return null;
+            });
+            await(() -> !button("workbench-refresh-summary").isDisabled());
+            readyReview();
+            fx(() -> { button("review-add").fire(); return null; });
+            await(() -> materials().getItems().size() == 3);
+            fx(() -> {
+                view().applyCss(); view().layout();
+                button("review-remove-2").fire();
+                assertEquals(2, materials().getItems().size());
+                materials().getSelectionModel().select(0);
+                material("question").setText("为什么在队列为空时失败？");
+                material("error").setText("NoSuchElementException\n    at Queue.head(Queue.java:4)");
+                range("4", "2");
+                button("review-check").fire();
+                assertNull(material("payload"));
+                range("2", "5");
+                assertFalse(material("source").getText().contains("开头"));
+                capture("project-review-narrow");
+                assertTrue(material("source").getWidth() > 370);
+                assertTrue(material("source").getHeight() > 95);
+                button("review-check").fire();
+                assertTrue(material("payload").getText().contains("NoSuchElementException"));
+                button("review-edit").fire();
+                assertEquals(2, materials().getItems().size());
+                button("review-check").fire();
+                capture("project-confirm-narrow");
+                assertFalse(material("payload").isEditable());
+                return null;
+            });
+            assertTrue(created.isEmpty());
+            Files.writeString(first, Files.readString(first) + "又有编辑\n");
+            fx(() -> { button("review-send").fire(); return null; });
+            await(() -> reviewStatus().getText().contains("未发送"));
+            assertTrue(created.isEmpty());
+            fx(() -> { button("review-clear").fire(); return null; });
+            assertEquals(0, fx(() -> materials().getItems().size()));
+            picks.set(List.of(first, second));
+            fx(() -> { button("review-add").fire(); return null; });
+            await(() -> materials().getItems().size() == 2);
+            String payload = fx(() -> {
+                materials().getSelectionModel().select(0);
+                range("2", "5");
+                material("question").setText("为什么在队列为空时失败？");
+                material("error").setText("NoSuchElementException\n    at Queue.head(Queue.java:4)");
+                button("review-check").fire();
+                String text = material("payload").getText();
+                button("review-send").fire();
+                assertNull(button("review-send"));
+                return text;
+            });
+            var model = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(model);
+            var call = model.take();
+            var messages = call.request().getMessages();
+            assertEquals(2, messages.size());
+            assertEquals(payload, messages.getLast().getContent());
+            for (String absent : List.of("准备移除", "未选择", "记忆不自动附带", "原会话草稿", temporary.toString(), "又有编辑"))
+                assertFalse(payload.contains(absent), absent);
+            String answer = """
+                    {"observations":[{"source":1,"line":4,"text":"这里直接取列表的第一个元素。"},
+                    {"source":2,"line":2,"text":"调用方传入的是空列表。"}],
+                    "hypotheses":["队列为空时没有首元素，可能触发这次异常。"],
+                    "checks":["用空列表复现，再确认空队列应该返回什么。"]}
+                    """;
+            call.listener().onToken(answer);
+            call.listener().onComplete();
+            await(() -> button("review-ref-2") != null);
+            fx(() -> {
+                assertTrue(material("evidence").getSelectedText().contains("getFirst"));
+                button("review-ref-2").fire();
+                assertTrue(material("evidence").getSelectedText().contains("queue.head"));
+                assertFalse(material("evidence").isEditable());
+                capture("project-analysis-narrow");
+                return null;
+            });
+            assertTrue(chat.calls.isEmpty());
+            assertTrue(created.isEmpty());
+            assertTrue(spoken.isEmpty());
+            assertTrue(registry.read(s -> s.transcript("daily", false).isEmpty()).get(5, TimeUnit.SECONDS));
+            assertEquals(1, registry.read(s -> s.memories("").size()).get(5, TimeUnit.SECONDS));
+            fx(() -> {
+                button("review-edit").fire();
+                button("review-check").fire();
+                button("review-send").fire();
+                return null;
+            });
+            var delayed = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(delayed);
+            var stale = delayed.take();
+            fx(() -> { view().openProject(other); return null; });
+            stale.cancelled().get(5, TimeUnit.SECONDS);
+            assertEquals("原会话草稿", fx(() -> editor().getText()));
+            picks.set(List.of(next));
+            readyReview();
+            stale.listener().onToken(answer);
+            stale.listener().onComplete();
+            fx(() -> {
+                assertEquals(0, materials().getItems().size());
+                assertTrue(material("question").getText().isEmpty());
+                assertTrue(material("error").getText().isEmpty());
+                assertNull(button("review-ref-1"));
+                button("review-add").fire();
+                return null;
+            });
+            await(() -> material("source").getText().contains("另一个项目的文件"));
+            swing(() -> { window.setVisible(false); return null; });
+            await(() -> view().lookup("#review-page") == null);
+            assertFalse(Files.readString(second).isBlank());
+            assertEquals("另一个项目的文件", Files.readString(next));
+        } finally {
+            if (window != null) {
+                swing(() -> { window.dispose(); return null; });
+                fx(() -> null);
+            }
+            registry.close();
+        }
+    }
+
     @Test
     void workbenchRetainsSessionsAndPreviewsOnlySelectedProjectChanges() throws Exception {
         previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
@@ -109,16 +294,7 @@ class WorkbenchWindowTest {
         git(project,"add","src","README.md","sample.bin");git(project,"commit","-qm","initial");
         Files.writeString(sources.resolve("WorkspaceTask.java"),source);Files.write(project.resolve("sample.bin"),new byte[]{0,3,4});
 
-        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
-                new VoiceProfile("synthetic", temporary.resolve("unused.wav"), "Synthetic", "zh")),
-                message -> {}, true);
-        speech = new ChatSpeechController(new AssistantSpeechService() {
-            @Override public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
-                spoken.add(text);
-                return new CompletableFuture<>();
-            }
-            @Override public void stop() { speechStops.incrementAndGet(); }
-        }, profiles, true, message -> {});
+        prepareSpeech();
 
         swing(() -> {
             window = new WorkbenchWindow(() -> {

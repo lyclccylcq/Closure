@@ -39,17 +39,26 @@ final class WorkbenchProjectPane extends VBox {
     private final Button refresh = new Button("刷新", WorkbenchTheme.refreshIcon());
     private final ReadOnlyObjectWrapper<Path> root = new ReadOnlyObjectWrapper<>();
     private final Consumer<Consumer<Path>> chooseProject;
+    private Path explicitSelection;
     private ProjectChanges.Snapshot snapshot;
     private Future<?> summaryTask, previewTask;
     private long projectRevision, previewRevision;
     private boolean closed, updating;
 
-    WorkbenchProjectPane(Consumer<Consumer<Path>> chooseProject) {
+    WorkbenchProjectPane(Consumer<Consumer<Path>> chooseProject, Consumer<Path> review) {
         super(10); this.chooseProject = chooseProject; getStyleClass().add("workbench-project");
         Label caption = WorkbenchTheme.heading("改动摘要"); caption.setMaxWidth(Double.MAX_VALUE); HBox.setHgrow(caption, Priority.ALWAYS);
         refresh.setId("workbench-refresh-summary"); refresh.getStyleClass().add("workbench-action"); refresh.setDisable(true);
         refresh.setOnAction(event -> refresh());
-        HBox heading = new HBox(8, caption, refresh); heading.setAlignment(Pos.CENTER_LEFT);
+        Button analyze = new Button("项目分析");
+        analyze.setId("workbench-project-review");
+        analyze.getStyleClass().add("workbench-action");
+        analyze.setMinWidth(Region.USE_PREF_SIZE);
+        analyze.setTooltip(new Tooltip("选择本轮文件和行范围，核对后再发送"));
+        analyze.disableProperty().bind(root.isNull());
+        analyze.setOnAction(event -> review.accept(explicitSelection));
+        caption.setMinWidth(0);
+        HBox heading = new HBox(6, caption, analyze, refresh); heading.setAlignment(Pos.CENTER_LEFT);
         location.setId("workbench-summary-project"); location.getStyleClass().add("workbench-path"); location.setMinWidth(0); location.setMaxWidth(Double.MAX_VALUE); HBox.setHgrow(location, Priority.ALWAYS);
         Button choose = new Button("选择项目", WorkbenchTheme.icon(WorkbenchTheme.ADD_PROJECT));
         choose.setId("workbench-open-project"); choose.getStyleClass().add("workbench-project-entry"); choose.setOnAction(event -> chooseDirectory());
@@ -118,7 +127,9 @@ final class WorkbenchProjectPane extends VBox {
     void chooseDirectory() { chooseProject.accept(this::openProject); }
     void openProject(Path directory) {
         if (closed || directory == null) return;
-        root.set(directory.toAbsolutePath().normalize()); location.setText(fileName(root.get())); location.setTooltip(new Tooltip(root.get().toString()));
+        // A Git summary may resolve to its parent repository. Keep the user's narrower choice for analysis.
+        explicitSelection = directory.toAbsolutePath().normalize();
+        root.set(explicitSelection); location.setText(fileName(root.get())); location.setTooltip(new Tooltip(root.get().toString()));
         files.getItems().clear(); snapshot = null; clearPreview(); refresh();
     }
     void refresh() {

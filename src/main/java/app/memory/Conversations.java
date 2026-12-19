@@ -46,6 +46,14 @@ public final class Conversations implements AutoCloseable {
     }
     public CompletableFuture<ChatService> create(String project) { return read(s->s.create(project)).thenApply(this::service); }
     public ChatService temporary() { return new ChatService(clients.get()); }
+
+    /** Share only the configured client factory. No conversation is opened for a project analysis. */
+    public app.service.ChatProjectAnalysis projectAnalysis() {
+        return new app.service.ChatProjectAnalysis(() -> {
+            if (closed || closing) throw new IllegalStateException("工作台已关闭");
+            return clients.get();
+        });
+    }
     public CompletableFuture<List<ConversationStore.Session>> sessions() { return read(ConversationStore::sessions); }
     public CompletableFuture<String> active() { return read(s->s.setting("active-session","daily")); }
     public void active(String id) { read(s->{s.putSetting("active-session",id);return null;}); }
