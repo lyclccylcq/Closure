@@ -14,6 +14,9 @@ public final class GitHubBrief implements AutoCloseable {
     @FunctionalInterface public interface Speaker {
         CompletableFuture<Void> enqueue(String text, BooleanSupplier allowed);
     }
+    @FunctionalInterface public interface Presenter {
+        CompletableFuture<Void> enqueue(String text, BooleanSupplier allowed, boolean automatic);
+    }
     public record Status(boolean loaded, boolean enabled, boolean busy, boolean queued, Instant checkedAt,
                          Edition edition, LocalDate delivered, String message) { }
 
@@ -26,7 +29,8 @@ public final class GitHubBrief implements AutoCloseable {
     private volatile Status status = new Status(false, true, false, false, null, null, null, "正在读取速报设置…");
     private volatile Consumer<Status> listener = ignored -> {};
     private volatile boolean closed, enabled = true;
-    private Speaker speaker;
+    private Presenter speaker;
+    private BooleanSupplier startupAllowed;
     private LocalDate delivered;
     private Edition edition;
     private Instant checked;
@@ -46,8 +50,14 @@ public final class GitHubBrief implements AutoCloseable {
     private LocalDate day() { return LocalDate.now(clock); }
     private boolean current() { return checked != null && day().equals(checked.atZone(clock.getZone()).toLocalDate()); }
 
-    public synchronized void start(CompletableFuture<Void> resetReady, Speaker speaker) {
+    public void start(CompletableFuture<Void> resetReady, Speaker speaker) {
+        Objects.requireNonNull(speaker);
+        start(resetReady, () -> true, (text, allowed, automatic) -> speaker.enqueue(text, allowed));
+    }
+
+    public synchronized void start(CompletableFuture<Void> resetReady, BooleanSupplier startupAllowed, Presenter speaker) {
         if (this.speaker != null) return;
+        this.startupAllowed = Objects.requireNonNull(startupAllowed);
         this.speaker = Objects.requireNonNull(speaker);
         execute(() -> {
             try { read(); }
@@ -57,12 +67,14 @@ public final class GitHubBrief implements AutoCloseable {
                 return;
             }
             if (!enabled || day().equals(delivered)) { idle(); return; }
+            if (!startupAllowed.getAsBoolean()) { skipped(); return; }
             // Fetch in parallel with weather and reset. Only enqueue after reset has submitted its item.
             if (!current() && !fetch()) return;
             queued = true;
             publish(false, "速报已就绪，等待天气与重置提醒结束。");
             resetReady.whenComplete((ok, error) -> execute(() -> {
                 if (!queued || !enabled || !current()) { queued = false; idle(); return; }
+                if (!startupAllowed.getAsBoolean()) { skipped(); return; }
                 play(true);
             }));
         });
@@ -97,14 +109,20 @@ public final class GitHubBrief implements AutoCloseable {
             return false;
         }
     }
+    private void skipped() {
+        queued = false;
+        publish(false, "本次自动速报已跳过，仍可手动播报。");
+    }
     private void play(boolean automatic) {
         queued = true;
         publish(false, "正在排队或播报…");
         LocalDate date = day();
         try {
-            speaker.enqueue(edition.speech(), () -> !closed && day().equals(date) && (!automatic || enabled))
+            speaker.enqueue(edition.speech(), () -> !closed && day().equals(date)
+                            && (!automatic || (enabled && startupAllowed.getAsBoolean())), automatic)
                     .whenComplete((ok, error) -> execute(() -> {
                         queued = false;
+                        if (automatic && !startupAllowed.getAsBoolean()) { skipped(); return; }
                         if (error == null && automatic) {
                             delivered = date;
                             if (!save()) { publish(false, "无法保存播报记录，重启后可能再次播报。"); return; }

@@ -194,9 +194,23 @@ public final class Practice {
         reset();
     }
 
-    private void reset() {
+    /** Switching desktop focus is not a dismissal, a new edit, or a new submission. */
+    public void restartAutomaticClock(long now) {
+        if (completed) return;
+        if (offered) lastOffer = now;
+        clearPause();
+        quietSince = now;
+        if (pending == null && active && reading == Reading.OFF) status = "陪练中";
+    }
+
+    private void clearPause() {
         offered = edited = false;
         failures = 0;
-        pending = failure = null;
+        failure = null;
+    }
+
+    private void reset() {
+        clearPause();
+        pending = null;
     }
 }

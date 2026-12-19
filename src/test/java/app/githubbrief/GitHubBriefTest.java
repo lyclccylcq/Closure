@@ -30,6 +30,39 @@ class GitHubBriefTest {
         if (!allowed.getAsBoolean()) return CompletableFuture.failedFuture(new CancellationException());
         spoken.add(text); return CompletableFuture.completedFuture(null);
     }
+    @Test void quietStartupDoesNotFetchOrMarkDeliveredAndManualReplayStillWorks() throws Exception {
+        try (var brief = create(clock)) {
+            brief.start(CompletableFuture.completedFuture(null), () -> false, (text, allowed, automatic) -> {
+                assertFalse(automatic);
+                return say(text,allowed);
+            });
+            await(() -> brief.status().loaded());
+            assertEquals(0,requests.get());
+            assertTrue(spoken.isEmpty());
+            assertNull(brief.status().delivered());
+            brief.replay();
+            await(() -> !spoken.isEmpty() && !brief.status().queued());
+            assertEquals(1,requests.get());
+            assertNull(brief.status().delivered());
+        }
+    }
+    @Test void focusStartsWhileTheBriefIsWaitingForResetAndDoesNotQueueItForLater() throws Exception {
+        var reset = new CompletableFuture<Void>();
+        var ticket = new AtomicBoolean(true);
+        try (var brief = create(clock)) {
+            brief.start(reset, ticket::get, (text, allowed, automatic) -> say(text,allowed));
+            await(() -> brief.status().queued());
+            ticket.set(false);
+            reset.complete(null);
+            await(() -> !brief.status().queued());
+            assertTrue(spoken.isEmpty());
+            assertNull(brief.status().delivered());
+            brief.replay();
+            await(() -> spoken.size() == 1);
+            assertEquals(1,requests.get());
+        }
+    }
+
     private static void await(BooleanSupplier check) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
         while (!check.getAsBoolean() && System.nanoTime() < end) Thread.sleep(10);

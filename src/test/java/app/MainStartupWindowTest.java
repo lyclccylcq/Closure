@@ -166,6 +166,62 @@ class MainStartupWindowTest {
         }
     }
 
+    @Test void quietMenuIsReachableAtTheEdgeAndDoesNotChangeMuteOrOpenLambda() throws Exception {
+        Main.preparePetModel();
+        var pet = swing(() -> {
+            var owner = PetWindow.startupSmokeWindow(() -> { throw new AssertionError("No workbench"); });
+            var bounds = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            owner.setLocation(bounds.x + bounds.width - 125,bounds.y + bounds.height - 125);
+            owner.setVisible(true);
+            return owner;
+        });
+        try {
+            pet.firstPaint().get(10,TimeUnit.SECONDS);
+            swing(() -> {
+                openContextMenu(pet);
+                var menu = (JPopupMenu)field(pet,"popupMenu");
+                var quiet = (javax.swing.JMenu)field(pet,"quietMenu");
+                var mute = (javax.swing.JCheckBoxMenuItem)field(pet,"muteItem");
+                assertTrue(quiet.isShowing() && quiet.isEnabled());
+                assertEquals("免打扰",quiet.getText());
+                quiet.setPopupMenuVisible(true);
+                var sub = quiet.getPopupMenu();
+                assertTrue(sub.isShowing());
+                var area = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+                assertTrue(area.contains(new java.awt.Rectangle(sub.getLocationOnScreen(),sub.getSize())),
+                        "An edge submenu may not extend beyond the screen");
+                var image = new java.awt.image.BufferedImage(sub.getWidth(),sub.getHeight(),java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                var g = image.createGraphics();
+                try { sub.printAll(g); } finally { g.dispose(); }
+                ImageIO.write(image,"png",Path.of("target","quiet-menu.png").toFile());
+                item(sub,"pet-quiet-25").doClick(0);
+                assertTrue(quiet.getText().contains("至 "));
+                assertFalse(((app.character.DesktopRoamingController)field(pet,"roamingController")).isEnabled());
+                item(sub,"pet-quiet-60").doClick(0);
+                var state = (app.reminder.QuietHours)field(pet,"quiet");
+                assertTrue(state.settings().until() - System.currentTimeMillis() > 59 * 60_000);
+                item(sub,"pet-quiet-manual").doClick(0);
+                assertEquals("免打扰 · 已开启",quiet.getText());
+                assertFalse(mute.isSelected());
+                mute.doClick(0);
+                item(sub,"pet-quiet-resume").doClick(0);
+                assertTrue(mute.isSelected());
+                assertTrue(((app.character.DesktopRoamingController)field(pet,"roamingController")).isEnabled());
+                assertFalse(item(sub,"pet-quiet-resume").isEnabled());
+                assertNull(field(pet,"workbenchWindow"));
+                menu.setVisible(false);
+                return null;
+            });
+        } finally {
+            swing(() -> { pet.dispose(); return null; });
+        }
+    }
+
+    private static JMenuItem item(JPopupMenu menu,String id) {
+        return Arrays.stream(menu.getComponents()).filter(c -> id.equals(c.getName()))
+                .map(JMenuItem.class::cast).findFirst().orElseThrow();
+    }
+
     private static void openContextMenu(PetWindow pet) throws Exception{
         Component panel=(Component)field(pet,"petAnimationPanel");
         panel.dispatchEvent(new MouseEvent(panel,MouseEvent.MOUSE_PRESSED,System.currentTimeMillis(),0,

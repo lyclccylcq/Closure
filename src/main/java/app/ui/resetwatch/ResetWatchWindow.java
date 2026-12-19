@@ -17,11 +17,14 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /** Shared desktop and Lambda digest. No network calls or file access on the UI thread. */
 public final class ResetWatchWindow {
     private final ResetWatch watch;
     private final ResetAnnouncements announcements;
+    private final Supplier<BooleanSupplier> dailyTicket;
     private volatile String voiceStatus = "";
     private Stage stage;
     private CheckBox enabled;
@@ -43,6 +46,12 @@ public final class ResetWatchWindow {
     }
     public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause, GitHubBrief briefing,
             java.util.function.Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
+        this(watch, greeting, pause, briefing, () -> () -> true,
+                (report, allowed, automatic) -> deliver.apply(report));
+    }
+    public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause, GitHubBrief briefing,
+            Supplier<BooleanSupplier> dailyTicket, ResetAnnouncements.Delivery deliver) {
+        this.dailyTicket = java.util.Objects.requireNonNull(dailyTicket);
         this.briefing = briefing;
         this.watch = java.util.Objects.requireNonNull(watch);
         announcements = new ResetAnnouncements(greeting, pause, deliver, error -> {
@@ -52,15 +61,17 @@ public final class ResetWatchWindow {
     }
 
     public void start(CompletableFuture<Void> resetReady) {
-        if (briefing != null) briefing.start(resetReady, (text, allowed) ->
-                announcements.enqueue(new ResetWatch.ManualReport(watch.status(), text, null), allowed));
+        if (briefing != null) briefing.start(resetReady, dailyTicket.get(), (text, allowed, automatic) ->
+                announcements.enqueue(new ResetWatch.ManualReport(watch.status(), text, null), allowed, automatic));
     }
 
     public void announce(List<Notice> news) {
         voiceStatus = "";
         var text = ResetMessages.digest(news, watch.displayClock(), ResetMessages.State.NEW);
+        var ticket = dailyTicket.get();
         announcements.submit(new ResetWatch.ManualReport(watch.status(), text, news.getFirst()),
-                () -> watch.enabled() && news.stream().allMatch(n -> n.resetAt() == null || n.pendingAt(watch.displayClock().instant())));
+                () -> ticket.getAsBoolean() && watch.enabled()
+                        && news.stream().allMatch(n -> n.resetAt() == null || n.pendingAt(watch.displayClock().instant())), true);
     }
 
     public void show(Rectangle owner) {

@@ -1,6 +1,7 @@
 package app.ui;
 
 import org.junit.jupiter.api.Test;
+import app.reminder.QuietHours;
 
 import javax.swing.SwingUtilities;
 import java.util.concurrent.CompletableFuture;
@@ -24,6 +25,30 @@ class PetStartupTest {
         assertFalse(new PetStartup.MuteSetting(path).read());
         java.nio.file.Files.writeString(path, "unknown");
         assertThrows(IllegalArgumentException.class, mute::read);
+    }
+
+    @Test void quietAndMuteAreStoredSeparatelyAndCorruptionIsReportedWithoutOverwriting(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var path = temp.resolve("app/desktop-quiet");
+        var quiet = new PetStartup.QuietSetting(path);
+        var mute = new PetStartup.MuteSetting(path.resolveSibling("speech-muted"));
+        assertEquals(QuietHours.Settings.defaults(),quiet.read());
+        mute.save(true);
+        for (int i = 1; i <= 10; i++) quiet.save(QuietHours.Settings.defaults().withUntil(i));
+        var meeting = QuietHours.Settings.defaults().withUntil(QuietHours.UNTIL_RESUMED)
+                .withChoice(QuietHours.Kind.DEADLINE,QuietHours.Delivery.NORMAL)
+                .withChoice(QuietHours.Kind.EVENT,QuietHours.Delivery.SKIP);
+        quiet.save(meeting);
+        CompletableFuture.allOf(quiet.pending(),mute.pending()).get(5,TimeUnit.SECONDS);
+        assertTrue(mute.read());
+        assertEquals(meeting,new PetStartup.QuietSetting(path).read());
+        assertEquals("v1 9223372036854775807 TEXT NORMAL SKIP",java.nio.file.Files.readString(path));
+        for (String bad : java.util.List.of("v2 0 TEXT TEXT TEXT","v1 0 TEXT BAD TEXT","v1 -1 TEXT TEXT TEXT","broken")) {
+            java.nio.file.Files.writeString(path,bad);
+            assertThrows(IllegalArgumentException.class,quiet::read);
+            assertEquals(bad,java.nio.file.Files.readString(path));
+        }
+        assertTrue(mute.read());
     }
 
     @Test void onlyFirstPaintStartsWorkAndClosedPetDiscardsALateResource() throws Exception {

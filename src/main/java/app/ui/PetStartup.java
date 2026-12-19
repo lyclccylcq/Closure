@@ -5,6 +5,7 @@ import app.reminder.CourseScheduleEntry;
 import app.reminder.CourseScheduleRepository;
 import app.reminder.EventReminderEntry;
 import app.reminder.EventReminderRepository;
+import app.reminder.QuietHours;
 
 import javax.swing.SwingUtilities;
 import java.io.IOException;
@@ -56,34 +57,62 @@ final class PetStartup implements AutoCloseable {
         painted.cancel(false);
     }
 
-    /** One local preference. Serialize rapid toggles off the UI thread. */
-    static final class MuteSetting {
+    static final class MuteSetting extends Preference<Boolean> {
+        MuteSetting(Path path) { super(path); }
+
+        @Override Boolean missing() { return false; }
+        @Override Boolean decode(String content) {
+            return switch (content) {
+                case "true" -> true;
+                case "false" -> false;
+                default -> throw new IllegalArgumentException("无法识别静音偏好");
+            };
+        }
+        @Override String encode(Boolean value) { return value.toString(); }
+    }
+
+    static final class QuietSetting extends Preference<QuietHours.Settings> {
+        QuietSetting(Path path) { super(path); }
+
+        @Override QuietHours.Settings missing() { return QuietHours.Settings.defaults(); }
+        @Override QuietHours.Settings decode(String content) {
+            String[] parts = content.split(" ", -1);
+            if (parts.length != 5 || !parts[0].equals("v1")) throw new IllegalArgumentException("无法识别免打扰偏好");
+            return new QuietHours.Settings(Long.parseLong(parts[1]), QuietHours.Delivery.valueOf(parts[2]),
+                    QuietHours.Delivery.valueOf(parts[3]), QuietHours.Delivery.valueOf(parts[4]));
+        }
+        @Override String encode(QuietHours.Settings s) {
+            return "v1 " + s.until() + " " + s.course() + " " + s.deadline() + " " + s.event();
+        }
+    }
+
+    /** Each preference has its own ordered writes. Never block first paint or overwrite a partial file. */
+    private abstract static class Preference<T> {
         private final Path path;
         private CompletableFuture<Void> writes = CompletableFuture.completedFuture(null);
 
-        MuteSetting(Path path) { this.path = path; }
+        Preference(Path path) { this.path = path; }
+        abstract T missing();
+        abstract T decode(String content);
+        abstract String encode(T value);
 
-        boolean read() {
+        T read() {
             try {
-                return switch (Files.readString(path).strip()) {
-                    case "true" -> true;
-                    case "false" -> false;
-                    default -> throw new IllegalArgumentException("无法识别静音偏好");
-                };
+                return decode(Files.readString(path).strip());
             } catch (NoSuchFileException missing) {
-                return false;
+                return missing();
             } catch (IOException failed) {
                 throw new UncheckedIOException(failed);
             }
         }
 
-        CompletableFuture<Void> save(boolean muted) {
+        CompletableFuture<Void> save(T value) {
             writes = writes.handle((done, error) -> null).thenRunAsync(() -> {
                 try {
                     Path dir = Files.createDirectories(path.getParent());
-                    Path temp = Files.createTempFile(dir, "mute-", ".tmp");
+                    Path temp = Files.createTempFile(dir, "preference-", ".tmp");
                     try {
-                        Files.writeString(temp, Boolean.toString(muted));
+                        Files.writeString(temp, encode(value));
                         Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     } finally {
                         Files.deleteIfExists(temp);

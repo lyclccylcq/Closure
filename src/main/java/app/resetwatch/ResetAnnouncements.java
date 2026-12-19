@@ -10,12 +10,15 @@ import java.util.function.*;
 /** Shared queue for reset reminders and GitHub news. The greeting and pause always come first. */
 public final class ResetAnnouncements implements AutoCloseable {
     public static final Duration STARTUP_PAUSE = Duration.ofSeconds(3);
-    private record Entry(ResetWatch.ManualReport report, BooleanSupplier allowed,
+    @FunctionalInterface public interface Delivery {
+        CompletableFuture<Void> play(ResetWatch.ManualReport report, BooleanSupplier allowed, boolean automatic);
+    }
+    private record Entry(ResetWatch.ManualReport report, BooleanSupplier allowed, boolean automatic,
                          CompletableFuture<Void> result) { }
     private final java.util.Set<CompletableFuture<Void>> pending = ConcurrentHashMap.newKeySet();
     private final Queue<Entry> waiting = new ConcurrentLinkedQueue<>();
     private final ScheduledExecutorService worker;
-    private final Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver;
+    private final Delivery deliver;
     private final Consumer<Throwable> failed;
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile CompletableFuture<Void> playing;
@@ -24,12 +27,23 @@ public final class ResetAnnouncements implements AutoCloseable {
 
     public ResetAnnouncements(CompletableFuture<?> greeting, Duration pause,
             Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver, Consumer<Throwable> failed) {
+        this(greeting, pause, adapt(deliver), failed);
+    }
+    private static Delivery adapt(Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
+        Objects.requireNonNull(deliver);
+        return (report, allowed, automatic) -> deliver.apply(report);
+    }
+    public ResetAnnouncements(CompletableFuture<?> greeting, Duration pause, Delivery deliver, Consumer<Throwable> failed) {
         this(greeting, pause, deliver, failed, Executors.newSingleThreadScheduledExecutor(task -> {
             var thread = new Thread(task, "closure-reset-announcements"); thread.setDaemon(true); return thread;
         }));
     }
     ResetAnnouncements(CompletableFuture<?> greeting, Duration pause,
             Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver, Consumer<Throwable> failed, ScheduledExecutorService worker) {
+        this(greeting, pause, adapt(deliver), failed, worker);
+    }
+    ResetAnnouncements(CompletableFuture<?> greeting, Duration pause, Delivery deliver,
+            Consumer<Throwable> failed, ScheduledExecutorService worker) {
         this.worker = Objects.requireNonNull(worker); this.deliver = Objects.requireNonNull(deliver); this.failed = Objects.requireNonNull(failed);
         if (pause.isNegative()) throw new IllegalArgumentException("Invalid pause");
         Objects.requireNonNull(greeting).whenComplete((value, error) -> execute(() -> {
@@ -38,19 +52,25 @@ public final class ResetAnnouncements implements AutoCloseable {
         }));
     }
     public void submit(ResetWatch.ManualReport report, BooleanSupplier allowed) {
-        enqueue(report, allowed).whenComplete((v, error) -> {
+        submit(report, allowed, false);
+    }
+    public void submit(ResetWatch.ManualReport report, BooleanSupplier allowed, boolean automatic) {
+        enqueue(report, allowed, automatic).whenComplete((v, error) -> {
             if (error != null && !(error instanceof CancellationException) && !closed.get()) failed.accept(error);
         });
     }
 
     /** Keep each source's delivery result separate, including a skipped or cancelled item. */
     public CompletableFuture<Void> enqueue(ResetWatch.ManualReport report, BooleanSupplier allowed) {
+        return enqueue(report, allowed, false);
+    }
+    public CompletableFuture<Void> enqueue(ResetWatch.ManualReport report, BooleanSupplier allowed, boolean automatic) {
         Objects.requireNonNull(report); Objects.requireNonNull(allowed);
         var result = new CompletableFuture<Void>();
         pending.add(result);
         result.whenComplete((v, error) -> pending.remove(result));
         if (closed.get()) result.cancel(false);
-        else execute(() -> { waiting.add(new Entry(report, allowed, result)); drain(); });
+        else execute(() -> { waiting.add(new Entry(report, allowed, automatic, result)); drain(); });
         return result;
     }
     private void drain() {
@@ -63,7 +83,7 @@ public final class ResetAnnouncements implements AutoCloseable {
                     continue;
                 }
                 active = entry;
-                playing = Objects.requireNonNull(deliver.apply(entry.report));
+                playing = Objects.requireNonNull(deliver.play(entry.report, entry.allowed, entry.automatic));
             } catch (RuntimeException error) {
                 active = null;
                 entry.result.completeExceptionally(error);

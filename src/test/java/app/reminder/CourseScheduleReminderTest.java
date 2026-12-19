@@ -14,6 +14,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CourseScheduleReminderTest {
+    @Test void typedDispatchKeepsCourseAndDeadlineDistinctWithoutLookingAtTheirText() {
+        var clock = Clock.fixed(Instant.parse("2026-12-01T08:45:00Z"),ZoneId.of("UTC"));
+        var at = LocalDateTime.now(clock).plusMinutes(15);
+        var course = new CourseScheduleEntry("Deadline",at,null,CourseReminderType.CLASS,Duration.ofMinutes(15),"","");
+        var due = new CourseScheduleEntry("上课",at,null,CourseReminderType.DEADLINE,Duration.ofMinutes(15),"","");
+        var seen = new ArrayList<CourseReminderType>();
+        var reminder = new CourseScheduleReminder(clock,List.of(course,due),(kind,text) -> seen.add(kind));
+        reminder.checkNow();
+        reminder.checkNow();
+        assertEquals(List.of(CourseReminderType.CLASS,CourseReminderType.DEADLINE),seen);
+    }
+
     @Test
     void findsEntriesInsideReminderWindow() {
         CourseScheduleEntry entry = new CourseScheduleEntry(

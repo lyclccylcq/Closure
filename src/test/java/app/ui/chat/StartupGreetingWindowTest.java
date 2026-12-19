@@ -5,6 +5,12 @@ import app.githubbrief.GitHubFeed.*;
 import app.service.AssistantSpeechService;
 import app.service.ChatSpeechController;
 import app.ui.PetWindow;
+import app.reminder.CourseReminderType;
+import app.reminder.EventReminder;
+import app.reminder.EventReminderEntry;
+import app.reminder.EventReminderRepository;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
 import app.voice.VoiceProfileRegistry;
 import app.voice.model.SpeechEmotion;
 import app.voice.model.VoiceProfile;
@@ -76,6 +82,112 @@ class StartupGreetingWindowTest {
         System.out.println("CLOSURE_STARTUP_GREETING_NATIVE_PASS oneGreeting=true time=true localWeather=true noPlace=true warmupFailure=true mute=true disposed=true petOnly=true");
     }
     @org.junit.jupiter.api.io.TempDir Path temp;
+    @Test void quietSkipsLateGreetingsAndBreaksButUsesTheSelectedSchedulePriorities() throws Exception {
+        var spoken = new CopyOnWriteArrayList<String>();
+        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
+                new VoiceProfile("synthetic",Path.of("unused.wav"),"样例","zh")),message -> {},true);
+        var speech = new ChatSpeechController(new AssistantSpeechService() {
+            public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
+                spoken.add(text);
+                return CompletableFuture.completedFuture(null);
+            }
+            public void stop() { }
+        },profiles,true,message -> {});
+        var late = new CompletableFuture<String>();
+        var course = PetWindow.class.getDeclaredMethod("showCourseScheduleReminder",CourseReminderType.class,String.class);
+        var rest = PetWindow.class.getDeclaredMethod("showWorkBreakReminder",String.class);
+        var event = PetWindow.class.getDeclaredMethod("showEventReminder",EventReminderEntry.class);
+        course.setAccessible(true);
+        rest.setAccessible(true);
+        event.setAccessible(true);
+        var repo = new EventReminderRepository(temp.resolve("test-events.csv"));
+        var at = java.time.LocalDateTime.of(2099,10,10,9,30);
+        var first = new EventReminderEntry("临时事项一",at,"第一条不应出现。");
+        var second = new EventReminderEntry("临时事项二",at,"第二条不应出现。");
+        var later = new EventReminderEntry("后续",at.plusMinutes(30),"还没到时间。");
+        var saved = List.of(first,second,later);
+        repo.save(saved);
+        var events = new EventReminder(saved,entry -> fail("This test drives due callbacks explicitly"));
+        var pet = swing(() -> {
+            var owner = PetWindow.startupSmokeWindow(() -> { throw new AssertionError("No workbench"); });
+            set(owner,"speechController",speech);
+            set(owner,"startupWeatherGreetingFuture",late);
+            set(owner,"eventReminderRepository",repo);
+            set(owner,"eventReminder",events);
+            owner.setVisible(true);
+            begin(owner);
+            return owner;
+        });
+        try {
+            var menu = (JMenu)field(pet,"quietMenu");
+            swing(() -> {
+                pick(menu,"pet-quiet-manual");
+                assertTrue(((CompletableFuture<?>)field(pet,"startupWeatherGreetingFuture")).isDone(),
+                        "Manual requests must not wait on obsolete weather");
+                pick(menu,"pet-quiet-deadline-normal");
+                pick(menu,"pet-quiet-event-skip");
+                assertTrue(named(menu,"pet-quiet-course-text").isSelected());
+                assertTrue(named(menu,"pet-quiet-deadline-normal").isSelected());
+                assertTrue(named(menu,"pet-quiet-event-skip").isSelected());
+                rest.invoke(pet,"别在开会时打扰。");
+                event.invoke(pet,first);
+                event.invoke(pet,second);
+                return null;
+            });
+            await(() -> events.entries().equals(List.of(later)));
+            assertEquals(List.of(later),repo.load());
+            assertNull(field(pet,"speechBubbleWindow"));
+            assertTrue(spoken.isEmpty());
+            swing(() -> { course.invoke(pet,CourseReminderType.CLASS,"课堂提醒。"); return null; });
+            awaitBubble(pet,"课堂提醒。");
+            assertTrue(spoken.isEmpty());
+            swing(() -> { course.invoke(pet,CourseReminderType.DEADLINE,"截止提醒。"); return null; });
+            awaitBubble(pet,"截止提醒。");
+            assertEquals(List.of("截止提醒。"),spoken);
+            swing(() -> {
+                ((JMenuItem)field(pet,"muteItem")).doClick(0);
+                course.invoke(pet,CourseReminderType.DEADLINE,"静音时限。");
+                return null;
+            });
+            awaitBubble(pet,"静音时限。");
+            assertEquals(1,spoken.size());
+            swing(() -> {
+                ((JMenuItem)field(pet,"muteItem")).doClick(0);
+                pick(menu,"pet-quiet-resume");
+                rest.invoke(pet,"刚恢复先别打扰。");
+                late.complete("已经过期的早安。");
+                return null;
+            });
+            swing(() -> null);
+            assertEquals("静音时限。",bubbleText(pet));
+            assertEquals(1,spoken.size());
+            swing(() -> { course.invoke(pet,CourseReminderType.CLASS,"正常的日程。"); return null; });
+            awaitBubble(pet,"正常的日程。");
+            assertEquals(List.of("截止提醒。","正常的日程。"),spoken);
+            swing(() -> { pick(menu,"pet-quiet-25"); return null; });
+            awaitHidden(pet,2000);
+        } finally {
+            swing(() -> { pet.dispose(); return null; });
+            speech.close();
+        }
+    }
+
+    private static void pick(JMenu menu, String name) {
+        var item = named(menu,name);
+        assertNotNull(item,name);
+        item.doClick(0);
+    }
+    private static JMenuItem named(JMenu menu, String name) {
+        for (var child : menu.getMenuComponents()) {
+            if (child instanceof JMenuItem item && name.equals(item.getName())) return item;
+            if (child instanceof JMenu sub) {
+                JMenuItem found = named(sub,name);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     @Test void hostedResetWaitsForActualGreetingCompletionAndThenThreeSeconds() throws Exception {
         var spoken = new CopyOnWriteArrayList<String>();
         var warmup = new CompletableFuture<Void>(); var weather = new CompletableFuture<String>(); var audio = new CompletableFuture<Void>();

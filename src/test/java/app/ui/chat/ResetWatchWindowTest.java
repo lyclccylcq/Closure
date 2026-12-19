@@ -39,6 +39,49 @@ class ResetWatchWindowTest {
         public Clock withZone(ZoneId zone) { return this; }
         void advance() { now.updateAndGet(value -> value.plusSeconds(61)); }
     }
+    @Test void queuedResetAndNewsAreDroppedOnFocusButManualReplayCanStillReachThePet() throws Exception {
+        var clock = new Time();
+        var news = notice("10222",clock.instant());
+        var watch = new ResetWatch(temp.resolve("synthetic-reset.properties"),
+                () -> new ResetFeed.Snapshot(clock.instant(),List.of(news)),clock);
+        var edition = new Edition(Origin.TRENDING,List.of(
+                new Project("demo/A","Example one","Java",101),
+                new Project("demo/B","Example two","Rust",102),
+                new Project("demo/C","Example three","Go",103)));
+        var brief = new GitHubBrief(temp.resolve("synthetic-brief.properties"),() -> edition,clock);
+        var speech = new LinkedBlockingQueue<String>();
+        var greeting = new CompletableFuture<Void>();
+        var quiet = new app.reminder.QuietHours(clock);
+        var window = new app.ui.resetwatch.ResetWatchWindow(watch,greeting,Duration.ZERO,brief,quiet::ticket,
+                (report,allowed,automatic) -> {
+                    if (allowed.getAsBoolean()) speech.add((automatic ? "自动" : "手动") + report.text());
+                    return CompletableFuture.completedFuture(null);
+                });
+        try {
+            var ready = watch.start();
+            ready.get(6,TimeUnit.SECONDS);
+            window.announce(List.of(news));
+            window.start(ready);
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+            while (!brief.status().queued() && System.nanoTime() < end) Thread.sleep(15);
+            assertTrue(brief.status().queued());
+            quiet.untilResumed();
+            greeting.complete(null);
+            while (brief.status().queued() && System.nanoTime() < end) Thread.sleep(15);
+            assertFalse(brief.status().queued());
+            assertNull(brief.status().delivered());
+            brief.replay();
+            String replay = speech.poll(4,TimeUnit.SECONDS);
+            assertNotNull(replay);
+            assertTrue(replay.startsWith("手动") && replay.contains("GitHub"),replay);
+            quiet.resume();
+            clock.advance();
+            clock.advance();
+            assertTrue(quiet.everydayAllowed());
+            assertTrue(speech.isEmpty());
+        } finally { window.dispose(); watch.close(); }
+    }
+
     @Test void nativeDesktopWorkbenchAndSettingsShareSyntheticResetNotices() throws Exception {
         var clock = new Time(); var current = new AtomicReference<>(notice("10001", clock.instant())); var calls = new AtomicInteger();
         var extras = new AtomicReference<List<ResetFeed.Notice>>(List.of());
