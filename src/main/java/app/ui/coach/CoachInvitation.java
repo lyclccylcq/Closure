@@ -53,7 +53,7 @@ final class CoachInvitation extends JPanel {
     String prepare(boolean reading) {
         var accent = reading ? MINT : LILAC;
         context.setIcon(new TopicIcon(reading));
-        context.setText(reading ? "力扣陪练  ·  读题" : "力扣陪练  ·  看代码");
+        context.setText(reading ? "力扣陪练  ·  读题" : "力扣陪练  ·  解题");
         context.setForeground(accent);
         review.setBackground(accent);
         question.setText(reading ? "博士，要不要一起理一下题意？" : "博士，要不要一起看看这一步？");

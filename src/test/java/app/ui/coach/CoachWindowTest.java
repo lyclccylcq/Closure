@@ -433,11 +433,43 @@ class CoachWindowTest {
             panel.onSignal(new Practice.Signal("demo", HIDDEN), now());
             click.run();
             assertFalse(panel.isShowing());
-            panel.onSignal(new Practice.Signal("demo", START), now());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
             click.run();
+            assertFalse(panel.isShowing(), "A quick tab round trip still revokes the old click");
+            var nextClick = panel.manualReviewAction();
+            panel.onSignal(new Practice.Signal("demo", START), now());
+            nextClick.run();
             assertFalse(panel.isShowing(), "Even a new session on the same problem requires a new click");
             panel.manualReviewAction().run();
             assertTrue(panel.isShowing() && button("idea").isSelected());
+            return null;
+        });
+    }
+
+    @Test void aStillOpenPanelCanOfferIdeasAndPreserveTheUsersChosenMode() throws Exception {
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(100, 300, 180, 180);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+            panel.open();
+            panel.onSignal(new Practice.Signal("demo", START_SYNC), now());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, ""), now());
+            assertTrue(button("debug").isSelected());
+            assertFalse(button("confirm").isEnabled());
+            panel.manualReviewAction().run();
+            assertTrue(button("idea").isSelected() && button("confirm").isEnabled());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "private"), now());
+            panel.manualReviewAction().run();
+            assertTrue(button("debug").isSelected() && area("snippet").isShowing());
+            button("idea").doClick(0);
+            button("hide").doClick(0);
+            panel.manualReviewAction().run();
+            assertTrue(button("idea").isSelected());
+            assertFalse(area("snippet").isShowing());
+            assertEquals("private", area("snippet").getText());
             return null;
         });
     }
@@ -534,7 +566,8 @@ class CoachWindowTest {
 
     private static void capture(Window view, String name) throws Exception {
         view.validate();
-        var image = new BufferedImage(view.getWidth(), view.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(view.getWidth(), view.getHeight(),
+                view instanceof JWindow ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         var g = image.createGraphics();
         try { view.printAll(g); } finally { g.dispose(); }
         ImageIO.write(image, "png", Path.of("target", name + ".png").toFile());

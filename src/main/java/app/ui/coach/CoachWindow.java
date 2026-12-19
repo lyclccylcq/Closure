@@ -57,7 +57,7 @@ public final class CoachWindow extends JDialog {
     private String slug = "";
     private String liveCode;
     private boolean sync, filling, modified, outdated;
-    private long lastSeen;
+    private long lastSeen, pageVisit;
     private boolean hidden, pending, readingOffer, modeChosen;
     private Rectangle lastAnchor;
 
@@ -179,9 +179,10 @@ public final class CoachWindow extends JDialog {
     /** The click is delivered after the double-click interval. It belongs only to this problem. */
     public Runnable manualReviewAction() {
         Practice current = practice;
+        long visit = pageVisit;
         return () -> {
-            if (practice != current || !practicing()) return;
-            if (!isShowing() && !offer.isVisible() && !modeChosen && !pending && card == null) {
+            if (practice != current || visit != pageVisit || !practicing()) return;
+            if (!offer.isVisible() && !modeChosen && !pending && card == null) {
                 // Select a starting point without firing an action that could clear a local edit.
                 boolean hasCode = !code.getText().isBlank();
                 if (debug.isSelected() != hasCode) {
@@ -333,7 +334,10 @@ public final class CoachWindow extends JDialog {
             hidden = false;
             if (!pending) submit.setEnabled(canSend());
         }
-        if (event == HIDDEN) hidden = true;
+        if (event == HIDDEN) {
+            hidden = true;
+            pageVisit++;
+        }
         if (sync && (event == EDIT || event == HIDDEN)) {
             if (event == HIDDEN) {
                 goal.setText("");
