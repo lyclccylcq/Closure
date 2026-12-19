@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0100",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "在项目分析中按次请求修改建议，核对逐文件差异和关联测试",
+  "objective": "推进说明书第 05 阶段的只读预览。在 Lambda 项目分析中用户能主动选择只分析或请求修改建议。修改建议只针对本人已核对的文件行，能看到每组原文、拟改内容、理由及可验证的测试，不会触发写入、命令或力扣解题。",
+  "architecture": [
+    "沿用现有显式材料、行范围与核对界面。新操作和原分析入口分开，确认前显示完整用户材料、模式和本轮影响。复用一次性请求和二次核验、取消与超时路径，绑定本轮模式。模型只拿到本次确认的资料，项目上下文与历史、记忆、朗读隔离。",
+    "增加只读提案类型。模型回复须是严格受限的 JSON，修改目标只能用这轮普通文件材料编号与原行号，原文逐行对照。拒绝越界、规则外字段、重叠、无变化、超长、控制字符、疑似凭据及伪造来源。差异、报错和结构摘要只作参考。测试按受影响的文件编号关联，只展示步骤和预期结果，不当作命令。允许依据不足时返回零修改。",
+    "本机渲染按文件和行排序的差异，标明发送时快照、行号、理由、测试与未执行状态。选中不同文件可阅读完整受影响原文与新内容，缺少依据或协议错误时明确反馈。拒绝或返回后不保留提案，旧请求不串入新一轮。新增项目分析专属选测，覆盖普通分析和新模式，真实窗口用模拟模型。"
+  ],
+  "non_goals": [
+    "不写入用户项目，不运行模型给出的命令、测试或任意构建，不接入力扣陪练、个人数据、真实模型或真实 TTS。按次落盘确认、执行记录和撤销由后续独立任务负责。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/ChatProjectAnalysis.java",
+    "src/main/java/app/service/ChatProjectProposal.java",
+    "src/main/java/app/service/ChatProjectMaterials.java",
+    "src/main/java/app/ui/chat/ProjectReviewPane.java",
+    "src/main/java/app/ui/chat/ProjectReviewProposal.java",
+    "src/main/resources/ui/project-review.css",
+    "src/test/java/app/service/ChatProjectAnalysisTest.java",
+    "src/test/java/app/service/ChatProjectProposalTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "docs/ai/test-scope.md",
+    "docs/roadmap.md",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "只读分析与修改建议分别说明和确认。未确认、重复点击、目标过期与取消时，不额外发请求，不改变文件、历史或其他会话。",
+      "verification": "检查材料预览和单轮真实请求组装、重读、受控客户端、超时与晚回调。验证没有调用命令或另起会话。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "建议以传入的文件行作为唯一原文。能核对多文件多个修改块和预期测试，拒绝指向其他文件、行或旧文本的响应。",
+      "verification": "模拟多文件多行和增删，验证行范围、原文、排序、重叠、敏感字符、截断、额外字段、来源、提示注入与零修改等边界。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "用户可以切换各文件读差异、原因和验证步骤，明确未执行。放弃建议和异常后可以继续调整材料，文档可复测。",
+      "verification": "对照原生工作台截图，验证布局、可达性、按次确认、切换、清空、文件与存储不变，完成受影响检查和交付。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "源代码中可能有未识别的敏感信息，发送前仍需人工核对。模型的建议和测试可能不正确。预览显示确认时的原文，不保证磁盘没有被其他编辑器修改。"
+  ],
+  "rollback": "回退后仍可使用只读项目分析。这一版没有改动用户项目文件和数据格式。",
+  "review_budget": {
+    "max_diff_bytes": 97000
+  }
+}
