@@ -25,7 +25,7 @@ import static java.nio.file.StandardOpenOption.READ;
 public final class ChatProjectMaterials {
     public static final int MAX_FILES = 6;
     public static final int MAX_BYTES = 20 * 1024;
-    private static final int MAX_FILE = 256 * 1024;
+    static final int MAX_FILE = 256 * 1024;
     private static final int MAX_LINES = 12_000;
 
     public enum Version {
@@ -199,6 +199,40 @@ public final class ChatProjectMaterials {
         }
     }
 
+    /** File identity bound to the original selection. A response can never supply a path. */
+    final class Target {
+        private final Path relative;
+        private final Stamp expected;
+        private final String fingerprint;
+
+        private Target(Path relative, Stamp expected, String fingerprint) {
+            this.relative = relative;
+            this.expected = expected;
+            this.fingerprint = fingerprint;
+        }
+
+        Path project() { return root; }
+        Path location() { return root.resolve(relative); }
+
+        void checkIdentity() throws IOException {
+            if (!expected.equals(inspect(relative, false))) throw changed();
+        }
+
+        byte[] read() throws IOException {
+            checkIdentity();
+            byte[] bytes = content(relative, expected);
+            if (!digest(bytes).equals(fingerprint)) throw changed();
+            return bytes;
+        }
+
+        Target replaced(Object key, byte[] result) throws IOException {
+            Stamp now = inspect(relative, false);
+            if (!expected.parents().equals(now.parents()) || !now.key().equals(key)
+                    || !java.util.Arrays.equals(content(relative, now), result)) throw changed();
+            return new Target(relative, now, digest(result));
+        }
+    }
+
     /** The selection retains original line numbers even when the visible slice changes. */
     public final class Source {
         private final FileData file;
@@ -208,6 +242,11 @@ public final class ChatProjectMaterials {
             this.file = file;
             this.first = first;
             this.last = last;
+        }
+
+        Target target() throws IOException {
+            if (isPatch()) throw unsafePath();
+            return new Target(file.relative(), file.stamp(), file.digest());
         }
 
         public String name() { return file.relative().toString(); }
@@ -271,6 +310,7 @@ public final class ChatProjectMaterials {
         private final List<Source> sources;
         private final String payload;
         private final boolean proposal;
+        private final java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean();
         private final java.util.concurrent.atomic.AtomicBoolean confirmed = new java.util.concurrent.atomic.AtomicBoolean();
 
         private Review(List<Source> sources, String payload, boolean proposal) {
@@ -282,6 +322,9 @@ public final class ChatProjectMaterials {
         public List<Source> sources() { return sources; }
         public String payload() { return payload; }
         public boolean isProposal() { return proposal; }
+        boolean confirmed() { return confirmed.get(); }
+        boolean available() { return !consumed.get(); }
+        boolean consume() { return consumed.compareAndSet(false, true); }
         public int size() { return bytes(payload); }
         boolean claim() { return confirmed.compareAndSet(false, true); }
 

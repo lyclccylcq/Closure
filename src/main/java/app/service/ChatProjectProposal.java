@@ -49,17 +49,21 @@ public final class ChatProjectProposal {
         }
     }
 
+    private final boolean confirmed;
     private final Review review;
     private final String summary;
     private final List<FileChange> files;
 
     private ChatProjectProposal(Review review, String summary, List<FileChange> files) {
         this.review = review;
+        this.confirmed = review.confirmed();
         this.summary = summary;
         this.files = List.copyOf(files);
     }
 
     Review review() { return review; }
+    boolean ready() { return confirmed && review.available(); }
+    boolean consume() { return confirmed && review.consume(); }
     public String summary() { return summary; }
     public List<FileChange> files() { return files; }
 
