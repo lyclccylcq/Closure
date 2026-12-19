@@ -283,3 +283,4 @@ class ChatProjectEditsTest {
         assertEquals(UPDATED_A, Files.readString(a));
         clean();
     }
+}
