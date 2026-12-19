@@ -12,6 +12,8 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -22,8 +24,6 @@ import static app.coach.Practice.Event.*;
 public final class CoachWindow extends JDialog {
     private static final Color BASE = new Color(0x151729), PANEL = new Color(0x21243a),
             TEXT = new Color(0xf0f4ff), DIM = new Color(0xb7bfdc), ACCENT = new Color(0x79e2ed);
-    private static final String QUESTION = "博士，要不要一起看看这一步？";
-    private static final String READING_QUESTION = "博士，要不要一起理一下题意？";
     private final JFrame pet;
     private final Supplier<ChatSpeechController> voice;
     private final BooleanSupplier free;
@@ -31,7 +31,7 @@ public final class CoachWindow extends JDialog {
     private final Path folder;
     private final Timer monitor = new Timer(500, e -> poll(now()));
     private final JWindow offer;
-    private final JLabel question = label(QUESTION, TEXT, 15);
+    private final CoachInvitation invitation;
     private final Timer focusTransfer;
     private final JLabel status = label("手动模式", ACCENT, 13);
     private final JLabel connection = label("仅限日常练习。连接后，在扩展里选择同步代码或只看状态。", DIM, 12);
@@ -57,8 +57,9 @@ public final class CoachWindow extends JDialog {
     private String slug = "";
     private String liveCode;
     private boolean sync, filling, modified, outdated;
-    private long asked, lastSeen;
-    private boolean hidden, pending, readingOffer;
+    private long lastSeen;
+    private boolean hidden, pending, readingOffer, modeChosen;
+    private Rectangle lastAnchor;
 
     public CoachWindow(JFrame pet, Supplier<ChatSpeechController> voice, BooleanSupplier free) {
         this(pet, voice, free, new HintSession(SwingUtilities::invokeLater),
@@ -67,7 +68,7 @@ public final class CoachWindow extends JDialog {
 
     CoachWindow(JFrame pet, Supplier<ChatSpeechController> voice, BooleanSupplier free,
                 HintSession session, Path folder) {
-        super((Frame)null, "可露 · 力扣陪练", false);
+        super(pet, "可露 · 力扣陪练", false, pet.getGraphicsConfiguration());
         this.pet = pet;
         this.voice = voice;
         this.free = free;
@@ -78,23 +79,26 @@ public final class CoachWindow extends JDialog {
         sourceInfo.setName("source-info");
         connection.setName("connection");
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        addWindowFocusListener(new WindowAdapter() {
+            @Override public void windowLostFocus(WindowEvent event) {
+                // Raise on demand, but don't pin the large preview over the editor.
+                setAlwaysOnTop(false);
+            }
+        });
         offer = new JWindow(pet);
         focusTransfer = new Timer(650, e -> offer.setVisible(false));
         focusTransfer.setRepeats(false);
         offer.setName("coach-offer");
-        question.setName("question");
         offer.setFocusableWindowState(false);
         offer.setAutoRequestFocus(false);
         offer.setAlwaysOnTop(true);
-        var ask = column();
-        ask.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ACCENT),
-                BorderFactory.createEmptyBorder(12, 14, 12, 14)));
-        ask.add(row(question));
-        ask.add(row(button("review", "帮我看看", true, this::open),
-                button("later", "我再想想", false, () -> dismiss(false)),
-                button("mute", "这题先别提醒", false, () -> dismiss(true))));
-        offer.setContentPane(ask);
-        offer.pack();
+        invitation = new CoachInvitation(this::open, () -> dismiss(false), () -> dismiss(true));
+        offer.setContentPane(invitation);
+        if (offer.getGraphicsConfiguration().getDevice()
+                .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)) {
+            offer.setBackground(new Color(0, 0, 0, 0));
+            offer.getRootPane().setOpaque(false);
+        } else offer.setBackground(BASE);
         getRootPane().registerKeyboardAction(e -> hidePanel(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
                 JComponent.WHEN_IN_FOCUSED_WINDOW);
 
@@ -103,10 +107,14 @@ public final class CoachWindow extends JDialog {
         choices.add(debug);
         idea.setSelected(true);
         idea.addActionListener(e -> {
+            modeChosen = true;
             if (!sync) code.setText("");
             mode();
         });
-        debug.addActionListener(e -> mode());
+        debug.addActionListener(e -> {
+            modeChosen = true;
+            mode();
+        });
         aloud.setForeground(DIM);
         aloud.setOpaque(false);
         aloud.setSelected(true);
@@ -140,16 +148,13 @@ public final class CoachWindow extends JDialog {
         body.add(Box.createVerticalStrut(6));
         body.add(row(progress, Box.createHorizontalGlue(), next));
         body.add(scroll(hint));
-        body.add(row(label("关窗结束并清空材料。收起后可从桌宠右键菜单返回。", DIM, 12),
+        body.add(row(label("练习中单击可露，随时求助。关窗结束并清空材料。", DIM, 12),
                 Box.createHorizontalGlue(), button("hide", "收起", false, this::hidePanel)));
         var viewport = new JScrollPane(body);
         viewport.setBorder(null);
         viewport.getVerticalScrollBar().setUnitIncrement(18);
-        viewport.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         setContentPane(viewport);
-        setMinimumSize(new Dimension(540, 440));
-        setSize(574, Math.min(704, GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height - 40));
-        setLocationRelativeTo(null);
+        setSize(574, 704);
         var invalidate = new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { changed(e); }
             public void removeUpdate(DocumentEvent e) { changed(e); }
@@ -171,6 +176,23 @@ public final class CoachWindow extends JDialog {
 
     public boolean practicing() { return practice != null && !hidden; }
 
+    /** The click is delivered after the double-click interval. It belongs only to this problem. */
+    public Runnable manualReviewAction() {
+        Practice current = practice;
+        return () -> {
+            if (practice != current || !practicing()) return;
+            if (!isShowing() && !offer.isVisible() && !modeChosen && !pending && card == null) {
+                // Select a starting point without firing an action that could clear a local edit.
+                boolean hasCode = !code.getText().isBlank();
+                if (debug.isSelected() != hasCode) {
+                    (hasCode ? debug : idea).setSelected(true);
+                    mode();
+                }
+            }
+            open();
+        };
+    }
+
     public void open() {
         if (offer.isVisible()) {
             if (readingOffer) {
@@ -180,8 +202,15 @@ public final class CoachWindow extends JDialog {
             }
             dismiss(false);
         }
+        Rectangle area = CoachPlacement.workArea(pet);
+        setMinimumSize(new Dimension(Math.min(540, area.width), Math.min(440, area.height)));
+        if (!isShowing() || !area.contains(getBounds()) || getBounds().intersects(pet.getBounds())) {
+            setBounds(CoachPlacement.beside(pet.getBounds(), area, getSize(), false));
+        }
+        setAlwaysOnTop(true);
         setVisible(true);
         toFront();
+        requestFocus();
     }
 
     private void hidePanel() {
@@ -337,24 +366,25 @@ public final class CoachWindow extends JDialog {
             status.setText("页面已失去响应，请重新连接");
             return;
         }
-        if (offer.isVisible() && time - asked >= 15_000) dismiss(false);
+        if (offer.isVisible() && !pet.getBounds().equals(lastAnchor)) placeOffer();
         if (practice.active() && !offer.isVisible()) updateStatus(time);
         boolean reading = practice.reading();
         if (practice.offer(time, !isFocused() && !pending && pet.isShowing() && free.getAsBoolean())) {
             // Keep the type of this visible invitation through the Chrome-to-Swing focus transfer.
             readingOffer = reading;
-            question.setText(reading ? READING_QUESTION : QUESTION);
+            String question = invitation.prepare(reading);
             offer.pack();
-            asked = time;
-            Rectangle area = pet.getGraphicsConfiguration().getBounds();
-            int x = Math.max(area.x, Math.min(pet.getX(), area.x + area.width - offer.getWidth()));
-            int y = pet.getY() - offer.getHeight() - 6;
-            if (y < area.y) y = pet.getY() + pet.getHeight() + 6;
-            offer.setLocation(x, Math.min(y, area.y + area.height - offer.getHeight()));
+            placeOffer();
             offer.setVisible(true);
-            status.setText(question.getText());
-            speak(question.getText(), version());
+            status.setText(question);
+            speak(question, version());
         }
+    }
+
+    private void placeOffer() {
+        lastAnchor = pet.getBounds();
+        offer.setBounds(CoachPlacement.beside(lastAnchor, CoachPlacement.workArea(pet),
+                offer.getPreferredSize(), true));
     }
 
     private void dismiss(boolean mute) {
@@ -376,7 +406,7 @@ public final class CoachWindow extends JDialog {
         practice = null;
         slug = "";
         liveCode = null;
-        sync = modified = outdated = false;
+        sync = modified = outdated = modeChosen = false;
         latest.setVisible(false);
         sourceInfo.setText("粘贴相关片段　行号以这里为准");
         connection.setText(bridge == null ? "仅限日常练习。连接后，在扩展里选择同步代码或只看状态。" :
@@ -541,7 +571,7 @@ public final class CoachWindow extends JDialog {
         return option;
     }
 
-    private static JButton button(String name, String title, boolean primary, Runnable action) {
+    static JButton button(String name, String title, boolean primary, Runnable action) {
         var button = new JButton(title) {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
@@ -551,7 +581,10 @@ public final class CoachWindow extends JDialog {
                     Color surface = !isEnabled() ? PANEL : model.isPressed() ? getBackground().darker()
                             : model.isRollover() ? getBackground().brighter() : getBackground();
                     g.setColor(surface);
-                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+                    if (surface.getAlpha() == 0 && (model.isRollover() || model.isPressed())) {
+                        g.setColor(new Color(255, 255, 255, model.isPressed() ? 38 : 20));
+                    }
+                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
                     if (hasFocus()) {
                         g.setColor(primary ? BASE : ACCENT);
                         g.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 5, 8, 8);

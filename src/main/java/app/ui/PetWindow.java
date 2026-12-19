@@ -480,12 +480,20 @@ public class PetWindow extends JFrame {
              */
             @Override
             public void mouseClicked(MouseEvent event) {
-                if (!SwingUtilities.isLeftMouseButton(event) || !isClickWithoutDrag(event)) {
+                if (!SwingUtilities.isLeftMouseButton(event) || event.isPopupTrigger()
+                        || popupMenu != null && popupMenu.isShowing() || !isClickWithoutDrag(event)) {
                     return;
                 }
 
                 if (event.getClickCount() == 1) {
-                    scheduleInteractionBubble();
+                    if (coach != null && coach.practicing()) {
+                        // Chrome can already have blurred as the user clicks the pet.
+                        Object interval = Toolkit.getDefaultToolkit().getDesktopProperty("awt.multiClickInterval");
+                        scheduleSingleClick(interval instanceof Integer ms && ms > 0 ? ms : 500,
+                                coach.manualReviewAction());
+                    } else {
+                        scheduleSingleClick(220, this::showInteractionSpeechBubble);
+                    }
                     return;
                 }
 
@@ -533,10 +541,13 @@ public class PetWindow extends JFrame {
         repaint();
     }
 
-    private void scheduleInteractionBubble() {
+    private void scheduleSingleClick(int delay, Runnable action) {
         cancelInteractionBubble();
-
-        interactionClickTimer = new Timer(220, event -> showInteractionSpeechBubble());
+        interactionClickTimer = new Timer(delay, event -> {
+            if (event.getSource() != interactionClickTimer || disposing || workbenchDocked) return;
+            interactionClickTimer = null;
+            action.run();
+        });
         interactionClickTimer.setRepeats(false);
         interactionClickTimer.start();
     }
