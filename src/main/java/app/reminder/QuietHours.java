@@ -5,7 +5,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
-/** No message contents or environment signals. The UI writes preferences and workers check tickets. */
+/** No message contents. Only manual choices are persisted. Workers check tickets before delivery. */
 public final class QuietHours {
     public enum Kind { COURSE, DEADLINE, EVENT }
     public enum Delivery {
@@ -52,6 +52,8 @@ public final class QuietHours {
     private final Clock clock;
     private Settings settings = Settings.defaults();
     private long lastEnd = -1;
+    private boolean away;
+    private long lastReturn = -1;
     private long generation;
 
     public QuietHours(Clock clock) { this.clock = Objects.requireNonNull(clock); }
@@ -71,7 +73,7 @@ public final class QuietHours {
     /** A recent past end time also protects the cooldown across an immediate restart. */
     public synchronized Settings forStorage() {
         expire();
-        return settings.until() == 0 && lastEnd > 0 && !everydayAllowed()
+        return settings.until() == 0 && lastEnd > 0 && clock.millis() - lastEnd < COOLDOWN.toMillis()
                 ? settings.withUntil(lastEnd) : settings;
     }
 
@@ -90,7 +92,7 @@ public final class QuietHours {
     }
 
     public synchronized void resume() {
-        if (active()) endAt(clock.millis());
+        if (settings().until() != 0) endAt(clock.millis());
     }
 
     private void endAt(long time) {
@@ -105,7 +107,17 @@ public final class QuietHours {
     }
 
     public synchronized boolean active() {
-        return settings().until() != 0;
+        return settings().until() != 0 || away;
+    }
+
+    public synchronized boolean away() { return away; }
+
+    /** A session event must never reset a manual timer, or be saved in the preferences. */
+    public synchronized void setAway(boolean value) {
+        if (away == value) return;
+        away = value;
+        generation++;
+        if (!value) lastReturn = clock.millis();
     }
 
     /** The cooldown only applies to casual messages. */
@@ -113,8 +125,20 @@ public final class QuietHours {
         return active() ? settings.choice(kind) : Delivery.NORMAL;
     }
 
+    public record Route(Delivery delivery, boolean away) {
+        public Route limitedBy(Route latest) {
+            return new Route(delivery.limitedBy(latest.delivery),away || latest.away);
+        }
+    }
+
+    public synchronized Route route(Kind kind) {
+        return new Route(delivery(kind),away);
+    }
+
     public synchronized boolean everydayAllowed() {
-        return !active() && (lastEnd < 0 || clock.millis() - lastEnd >= COOLDOWN.toMillis());
+        if (active()) return false;
+        long end = Math.max(lastEnd,lastReturn);
+        return end < 0 || clock.millis() - end >= COOLDOWN.toMillis();
     }
 
     /** An old callback stays invalid across entering and leaving quiet, even after the cooldown. */

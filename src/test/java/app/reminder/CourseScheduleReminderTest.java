@@ -14,6 +14,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CourseScheduleReminderTest {
+    @Test void resumeUsesOriginalDueTimesEvenWhenDeadlineIsTomorrowAndIsIdempotent() {
+        var clock = Clock.fixed(Instant.parse("2026-12-01T08:45:00Z"), ZoneId.of("Asia/Shanghai"));
+        var now = LocalDateTime.now(clock);
+        var missed = new CourseScheduleEntry("课", now.minusMinutes(45), null, CourseReminderType.CLASS, null, "", "");
+        var due = new CourseScheduleEntry("截止", now.plusHours(23), null, CourseReminderType.DEADLINE, null, "", "");
+        var old = new CourseScheduleEntry("过期", now.plusHours(24), null, CourseReminderType.DEADLINE, Duration.ofHours(48), "", "");
+        var future = new CourseScheduleEntry("未来", now.plusMinutes(16), null, CourseReminderType.CLASS, null, "", "");
+        var seen = new ArrayList<CourseReminderType>();
+        var left = clock.instant().minusSeconds(3600);
+        var reminder = new CourseScheduleReminder(clock, List.of(missed, missed, due, old, future), (kind, text, instant) -> {
+            assertEquals(left, instant);
+            seen.add(kind);
+        });
+        reminder.checkAfterWake(left.minusSeconds(86_400));
+        reminder.checkAfterWake(left);
+        reminder.checkNow();
+        assertEquals(List.of(CourseReminderType.CLASS, CourseReminderType.DEADLINE), seen);
+    }
+
     @Test void typedDispatchKeepsCourseAndDeadlineDistinctWithoutLookingAtTheirText() {
         var clock = Clock.fixed(Instant.parse("2026-12-01T08:45:00Z"),ZoneId.of("UTC"));
         var at = LocalDateTime.now(clock).plusMinutes(15);

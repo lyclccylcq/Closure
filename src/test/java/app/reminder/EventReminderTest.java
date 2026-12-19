@@ -14,6 +14,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EventReminderTest {
     @Test
+    void wakeCatchesOnlyElapsedTimesInThisSessionAndDoesNotRepeatSameMinuteNotices() {
+        var clock = Clock.fixed(Instant.parse("2026-08-05T14:30:00Z"), ZoneId.of("Australia/Sydney"));
+        var now = LocalDateTime.now(clock);
+        var old = new EventReminderEntry("过期", now.minusDays(1), "过期");
+        var before = new EventReminderEntry("之前", now.minusHours(2), "之前");
+        var crossed = new EventReminderEntry("跨午夜", now.minusHours(1), "跨午夜");
+        var due = new EventReminderEntry("到点", now, "到点");
+        var later = new EventReminderEntry("之后", now.plusSeconds(1), "之后");
+        var seen = new ArrayList<EventReminderEntry>();
+        var reminder = new EventReminder(List.of(old, before, crossed, crossed, due, due, later), clock, seen::add);
+        reminder.checkNow();
+        reminder.checkAfterWake(clock.instant().minusSeconds(3600));
+        reminder.checkAfterWake(clock.instant().minusSeconds(3600));
+        reminder.checkNow();
+        assertEquals(List.of(due, crossed), seen);
+        reminder.checkAfterWake(clock.instant().minusSeconds(90_000));
+        assertEquals(List.of(due, crossed, before), seen);
+    }
+
+    @Test
     void findsEntriesInsideReminderWindow() {
         EventReminderEntry entry = new EventReminderEntry(
                 "开组会",

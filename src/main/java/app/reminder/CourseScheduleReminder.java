@@ -4,7 +4,7 @@ import javax.swing.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -18,7 +18,12 @@ public final class CourseScheduleReminder {
 
     private final Timer timer;
     private final Clock clock;
-    private final BiConsumer<CourseReminderType, String> reminderListener;
+    @FunctionalInterface
+    public interface TimedListener {
+        void accept(CourseReminderType type, String text, Instant due);
+    }
+
+    private final TimedListener reminderListener;
     private final Set<String> firedReminderKeys = new HashSet<>();
     private List<CourseScheduleEntry> entries;
 
@@ -36,7 +41,16 @@ public final class CourseScheduleReminder {
         return new CourseScheduleReminder(Clock.systemDefaultZone(), entries, listener);
     }
 
-    CourseScheduleReminder(Clock clock, List<CourseScheduleEntry> entries, BiConsumer<CourseReminderType, String> reminderListener) {
+    CourseScheduleReminder(Clock clock, List<CourseScheduleEntry> entries, BiConsumer<CourseReminderType, String> listener) {
+        this(clock, entries, (kind, text, due) -> listener.accept(kind, text));
+        Objects.requireNonNull(listener, "listener");
+    }
+
+    public static CourseScheduleReminder timed(List<CourseScheduleEntry> entries, TimedListener listener) {
+        return new CourseScheduleReminder(Clock.systemDefaultZone(), entries, listener);
+    }
+
+    CourseScheduleReminder(Clock clock, List<CourseScheduleEntry> entries, TimedListener reminderListener) {
         this.entries = new ArrayList<>(Objects.requireNonNull(entries, "entries"));
         this.clock = Objects.requireNonNull(clock, "clock");
         this.reminderListener = Objects.requireNonNull(reminderListener, "reminderListener");
@@ -68,9 +82,23 @@ public final class CourseScheduleReminder {
     public synchronized void checkNow() {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), clock.getZone());
         for (CourseScheduleEntry entry : dueEntries(now)) {
-            firedReminderKeys.add(entry.stableKey());
-            reminderListener.accept(entry.type(), formatReminder(entry));
+            fire(entry, entry.startsAt().minus(entry.remindBefore()));
         }
+    }
+
+    /** Called before the pet leaves the away state, while all due items still use silent routing. */
+    public synchronized void checkAfterWake(Instant left) {
+        Instant now = clock.instant();
+        for (var entry : List.copyOf(entries)) {
+            LocalDateTime due = entry.startsAt().minus(entry.remindBefore());
+            if (AwayReminders.dueDuring(due, left, now, clock)) fire(entry, due);
+            else if (AwayReminders.expiredDuring(due, left, now, clock)) firedReminderKeys.add(entry.stableKey());
+        }
+    }
+
+    private void fire(CourseScheduleEntry entry, LocalDateTime due) {
+        if (firedReminderKeys.add(entry.stableKey()))
+            reminderListener.accept(entry.type(), formatReminder(entry), due.atZone(clock.getZone()).toInstant());
     }
 
     synchronized List<CourseScheduleEntry> dueEntries(LocalDateTime now) {

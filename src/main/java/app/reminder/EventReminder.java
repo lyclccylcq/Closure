@@ -4,6 +4,7 @@ import javax.swing.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -58,8 +59,15 @@ public final class EventReminder {
     public synchronized void checkNow() {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), clock.getZone());
         for (EventReminderEntry entry : dueEntries(now)) {
-            firedReminderKeys.add(entry.stableKey());
-            reminderListener.accept(entry);
+            if (firedReminderKeys.add(entry.stableKey())) reminderListener.accept(entry);
+        }
+    }
+
+    public synchronized void checkAfterWake(Instant left) {
+        Instant now = clock.instant();
+        for (var entry : List.copyOf(entries)) {
+            if (AwayReminders.dueDuring(entry.remindAt(), left, now, clock) && firedReminderKeys.add(entry.stableKey()))
+                reminderListener.accept(entry);
         }
     }
 

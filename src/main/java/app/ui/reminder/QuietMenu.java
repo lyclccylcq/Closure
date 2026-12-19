@@ -16,11 +16,15 @@ import java.util.Locale;
 public final class QuietMenu extends JMenu {
     private final QuietHours quiet;
     private final Runnable changed;
+    private final JCheckBoxMenuItem sense = new JCheckBoxMenuItem("暂离时安静");
+    private final JMenuItem next = new JMenuItem();
+    private final JMenuItem clear = new JMenuItem("清空暂离提醒");
     private final JMenuItem resume = new JMenuItem("恢复日常");
     private final EnumMap<Kind,JMenu> schedules = new EnumMap<>(Kind.class);
     private final EnumMap<Kind,EnumMap<Delivery,JCheckBoxMenuItem>> choices = new EnumMap<>(Kind.class);
 
-    public QuietMenu(QuietHours quiet, Runnable changed) {
+    public QuietMenu(QuietHours quiet, Runnable changed, java.util.function.Consumer<Boolean> monitor,
+                     Runnable readNext, Runnable clearReminders) {
         this.quiet = quiet;
         this.changed = changed;
         setName("pet-quiet");
@@ -33,6 +37,18 @@ public final class QuietMenu extends JMenu {
         heading.setEnabled(false);
         add(heading);
         for (Kind kind : Kind.values()) addSchedule(kind);
+        addSeparator();
+        sense.setName("pet-quiet-sense");
+        sense.setToolTipText("跟随系统休眠、屏幕休眠和用户切换。不会读取屏幕内容。");
+        sense.addActionListener(event -> monitor.accept(sense.isSelected()));
+        add(sense);
+        next.setName("pet-quiet-read");
+        next.addActionListener(event -> readNext.run());
+        add(next);
+        clear.setName("pet-quiet-clear");
+        clear.addActionListener(event -> clearReminders.run());
+        add(clear);
+        showAway(false, true, 0, false);
         refresh();
     }
 
@@ -76,12 +92,21 @@ public final class QuietMenu extends JMenu {
         };
     }
 
+    public void showAway(boolean enabled, boolean supported, int count, boolean reading) {
+        sense.setSelected(enabled);
+        sense.setEnabled(supported);
+        sense.setText(!supported ? "暂离感知不可用" : quiet.away() ? "暂离时安静 · 暂离中" : "暂离时安静");
+        next.setText("查看暂离提醒（" + count + "）");
+        next.setEnabled(count > 0 && !quiet.away());
+        clear.setVisible(count > 0 || reading);
+    }
+
     public void refresh() {
         var setting = quiet.settings();
         long until = setting.until();
         String state = until == 0 ? "" : until == QuietHours.UNTIL_RESUMED ? " · 已开启"
                 : " · 至 " + Instant.ofEpochMilli(until).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"));
-        setText("免打扰" + state);
+        setText("免打扰" + (quiet.away() ? " · 暂离中" : state));
         resume.setEnabled(until != 0);
         for (Kind kind : Kind.values()) {
             String name = switch (kind) {

@@ -13,6 +13,29 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PetStartupTest {
+    @Test void awayPreferenceDefaultsOffAndOnlySavesABooleanWithoutTouchingOtherChoices(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var path = temp.resolve("app/desktop-away");
+        var away = new PetStartup.AwaySetting(path);
+        assertFalse(away.read());
+        assertFalse(java.nio.file.Files.exists(path));
+        var mute = new PetStartup.MuteSetting(path.resolveSibling("speech-muted"));
+        var quiet = new PetStartup.QuietSetting(path.resolveSibling("desktop-quiet"));
+        mute.save(true);
+        quiet.save(QuietHours.Settings.defaults().withUntil(QuietHours.UNTIL_RESUMED));
+        for (int i = 0; i < 10; i++) away.save(i % 2 == 1);
+        CompletableFuture.allOf(away.pending(), mute.pending(), quiet.pending()).get(5, TimeUnit.SECONDS);
+        assertTrue(new PetStartup.AwaySetting(path).read());
+        assertEquals("true", java.nio.file.Files.readString(path));
+        away.save(false).get(5, TimeUnit.SECONDS);
+        assertFalse(new PetStartup.AwaySetting(path).read());
+        java.nio.file.Files.writeString(path, "unknown");
+        assertThrows(IllegalArgumentException.class, away::read);
+        assertEquals("unknown", java.nio.file.Files.readString(path));
+        assertTrue(mute.read());
+        assertEquals(QuietHours.UNTIL_RESUMED, quiet.read().until());
+    }
+
     @Test void muteSurvivesRestartAndRapidTogglesKeepTheLastChoice(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
         var path = temp.resolve("app/speech-muted");

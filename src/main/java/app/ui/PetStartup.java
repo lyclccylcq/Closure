@@ -57,18 +57,29 @@ final class PetStartup implements AutoCloseable {
         painted.cancel(false);
     }
 
-    static final class MuteSetting extends Preference<Boolean> {
-        MuteSetting(Path path) { super(path); }
-
+    private abstract static class BooleanSetting extends Preference<Boolean> {
+        private final String name;
+        BooleanSetting(Path path, String name) {
+            super(path);
+            this.name = name;
+        }
         @Override Boolean missing() { return false; }
         @Override Boolean decode(String content) {
             return switch (content) {
                 case "true" -> true;
                 case "false" -> false;
-                default -> throw new IllegalArgumentException("无法识别静音偏好");
+                default -> throw new IllegalArgumentException("无法识别" + name + "偏好");
             };
         }
         @Override String encode(Boolean value) { return value.toString(); }
+    }
+
+    static final class MuteSetting extends BooleanSetting {
+        MuteSetting(Path path) { super(path, "静音"); }
+    }
+
+    static final class AwaySetting extends BooleanSetting {
+        AwaySetting(Path path) { super(path, "暂离"); }
     }
 
     static final class QuietSetting extends Preference<QuietHours.Settings> {
