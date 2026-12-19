@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0099",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "按六类对话场景调整可露的口吻，减少连续重复称呼和固定开场",
+  "objective": "按计划让可露在日常、工作、好奇、无奈、关心、得意的情境中更自然，重点收敛重复称呼、重复口头禅和不合场合的玩笑。只对文本与请求做离线验证，保留既有角色身份、声音与协议。",
+  "architecture": [
+    "Codex direct implementation。沿用已有角色卡与五个主情绪标签。只调整单独的对话提示词，给六类场景简短的表达边界，技术回答优先判断和下一步。要求正文和朗读保留语义与用户指令，避免机械称呼、追加推销与表演提示。",
+    "仅在本轮已经选好的同会话历史中，检查最近两条助手可见正文的短开头或结尾是否相同。命中时在已验证预算内加一条固定提醒，不把原句、用户输入、记忆或日志拼进系统提示。无历史、不同会话和预算不足时跳过。明确称呼与格式要求优先，不做回复后改写，不多发请求。",
+    "加入六类合成对话及相邻轮次的离线复测。对照材料不进运行提示。用真实请求组装、已有严格 JSON 解析与模型替身验证上下文、称呼、语音摘要、时间单位、反例和重复提示。真实模型的文字质量和实际语音主观听感保持待体验。",
+    "系统提示和接话提示只关联会话输入输出、解析与朗读文本，单列测试范围避免运行独立的项目材料读取和声卡控制用例。保留会话与记忆原有检查。"
+  ],
+  "non_goals": [
+    "不采集个人对话，不执行真实模型对照或付费合成，不使用训练数据，不更改角色卡及原先 40 个评测案例和分数，不切换声线、发明新情绪标签或推测用户情绪。"
+  ],
+  "allowed_paths": [
+    "src/main/resources/prompts/closure-system-prompt.txt",
+    "src/main/java/app/service/ChatCadence.java",
+    "src/main/java/app/service/ChatService.java",
+    "src/main/java/app/memory/ContextBuilder.java",
+    "src/test/java/app/service/ChatCadenceTest.java",
+    "src/test/java/app/service/ChatServiceTest.java",
+    "src/test/java/app/memory/ContextBuilderTest.java",
+    "src/test/java/app/memory/MemoryServiceTest.java",
+    "docs/character/dialogue-evaluation/README.md",
+    "docs/character/dialogue-evaluation/voice-scenes.md",
+    "docs/user-guide.md",
+    "docs/roadmap.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "docs/ai/test-scope.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "六类场景在随包对话要求和独立样例中有明确区别。原有角色卡、三字段协议、五个情绪标签与个人偏好优先级保持。",
+      "verification": "用合成输入逐项核对真实请求、严格回复解析与朗读摘要的含义，验证技术重点、反问、具体关心、玩笑和单位等场景边界。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "检测到最近两条已入选的助手回复连续使用相同短开场或收尾时，下一轮才收到固定的去重复提醒。文本、用户指令、记忆和历史选择不被改写。",
+      "verification": "覆盖新会话、持久与临时会话、取消和失败、历史归属、仅用户重复、无空间、敏感样例及恢复自然对话。检查提醒不复制原文、无额外调用。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "记录可重复的合成案例、边界和未验证项目，完成范围内检查和可运行交付。",
+      "verification": "运行相关单元、构建与原生对话窗口。只报告真实执行的机械检查，保留原有样例及历史结果。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "提示词不能保证任意模型都自然。重复规则只看有限文本，可能漏掉变体或提示用户要求的重复格式。显式要求优先。"
+  ],
+  "rollback": "回退后恢复原先对话提示与请求构造。无数据库变更和额外输出字段。",
+  "review_budget": {
+    "max_diff_bytes": 78000
+  }
+}

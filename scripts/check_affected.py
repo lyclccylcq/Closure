@@ -98,6 +98,10 @@ GROUPS = {
     "reminder": (["app/reminder/*Test.java"], [], []),
     "ai": (["app/ai/*Test.java", "app/service/ChatService*Test.java",
             "app/service/ConversationHistoryTest.java"], [], ["ChatWindowLifecycleTest"]),
+    "dialogue": (["app/service/Assistant*Test.java", "app/service/ChatCadenceTest.java",
+                  "app/service/ChatService*Test.java", "app/service/ChatReasoningPolicyTest.java",
+                  "app/service/ConversationHistoryTest.java", "app/service/PromptEnvironmentContextTest.java",
+                  "app/service/SpeechTextSanitizerTest.java"], [], ["ChatWindowLifecycleTest"]),
     "chat": (["app/service/Assistant*Test.java", "app/service/Chat*Test.java",
               "app/service/ConversationHistoryTest.java", "app/service/PromptEnvironmentContextTest.java",
               "app/service/SpeechTextSanitizerTest.java"], [], ["ChatWindowLifecycleTest"]),
@@ -268,6 +272,10 @@ def groups_for(path, dependency_delta=None):
         return {"workbench-style"}, []
     if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
         return {"workbench-surface", "memory-ui"}, []
+    if path in {"src/main/java/app/service/ChatCadence.java",
+                "src/main/resources/prompts/closure-system-prompt.txt",
+                "src/main/resources/prompts/closure-role-card.zh-CN.txt"}:
+        return {"dialogue"}, []
     if path.startswith("src/"):
         if path == "src/test/java/app/ui/chat/MemoryWindowTest.java":
             return {"memory-window"}, []
@@ -389,7 +397,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
             "build": bool(direct_tests or groups & {"coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
-                                    "chat", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
+                                    "chat", "dialogue", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
                                for path in paths),

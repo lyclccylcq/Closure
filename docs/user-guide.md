@@ -284,6 +284,8 @@ CLOSURE_AI_MODEL=your-model-name
 - 支持 `记住：名称=内容`、`记住项目：名称=内容`、`更正记忆：名称=新内容`、`忘掉：名称`。应用本地事务成功后才确认；含“今天／今晚”的明确记忆在当地次日零点过期。自动整理和查看原话见[自动记忆](#自动记忆)。
 - 「新会话」保留原会话，另开一段对话。临时聊天仅在本次进程中使用，不读写长期记忆。「停止」会取消当前及排队回复并停止朗读。
 
+可露会根据语境调整说话方式。工作求助时先讲判断或检查方向，你想休息时尽量简短。如果最近两条回复的短开场或收尾相同，应用有时会在下一条请求中提醒她换个说法。你指定的称呼和格式优先。这个检查只用本次请求已选中的回复，不额外调模型，也不会改写消息。见[六种情境](character/dialogue-evaluation/voice-scenes.md)。
+
 实现结构、来源与删除语义见 [会话与记忆说明](character/memory-design.md)。角色口吻评测仍需实际对话验收；离线夹具不代表模型风格评分。
 
 角色与对话相关资料包括 [角色卡](character/closure-role-card.zh-CN.txt)、[对话验证说明](character/dialogue-local-validation.md)和[评估场景](character/dialogue-evaluation/README.md)。

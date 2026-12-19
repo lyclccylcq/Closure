@@ -205,6 +205,7 @@ public class ChatService implements AutoCloseable {
                     + environmentContext.currentContextPrompt()));
             messages.addAll(previous);
             messages.add(AiChatMessage.user(next.input));
+            int remainingBytes = Integer.MAX_VALUE;
             if(store!=null){
                 try {
                     String capabilities="\n当前会话能力：本机保存当前会话；可使用附带的有来源记忆与历史摘录，片段不等于全部前文。明确记忆命令支持“记住：内容”“记住项目：内容”“更正记忆：名称=新内容”“忘掉：名称”。只有应用事务完成才确认已保存或删除。没有通用联网、文件操作或命令执行工具。\n";
@@ -212,8 +213,10 @@ public class ChatService implements AutoCloseable {
                     if(next.learn) capabilities+=AutomaticMemory.INSTRUCTIONS;
                     var context=ContextBuilder.build(store,session.id(),systemPrompt+capabilities+environmentContext.currentContextPrompt(),next.input);
                     messages=new ArrayList<>(context.messages());next.usedMemories=context.memories();next.memoryVersion=context.version();
+                    remainingBytes = context.remainingBytes();
                 }catch(RuntimeException failure){fail(next,failure);return;}
             }
+            ChatCadence.guide(messages, remainingBytes);
             // Rebuild from committed context, so cancelled turns cannot alter the policy.
             ChatReasoningPolicy policy=new ChatReasoningPolicy();
             for(AiChatMessage message:previous){
