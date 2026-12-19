@@ -185,6 +185,143 @@ class WorkbenchWindowTest {
                 + "switchBack=true hideBack=true failureRecovery=true disposed=true");
     }
 
+    private Label suggestionLabel(String id) { return (Label)view().lookup("#review-" + id); }
+
+    @Test void proposesOnlyForConfirmedSourcesAndShowsVerifiableFileDifferencesWithoutWriting() throws Exception {
+        previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
+        prepareSpeech();
+        var project = Files.createDirectory(temporary.resolve("队列工具"));
+        String code = "class Queue {\r\n    int head(List<Integer> xs) {\r\n"
+                + "        return xs.getFirst();\r\n    }\r\n}\r\n";
+        String usage = "int value = queue.head(null);\n";
+        var first = Files.writeString(project.resolve("Queue.java"), code);
+        var second = Files.writeString(project.resolve("Main.java"), usage);
+        var created = new LinkedBlockingQueue<ChatWindowLifecycleTest.Client>();
+        var registry = new app.memory.Conversations(temporary.resolve("sessions"), () -> {
+            var client = new ChatWindowLifecycleTest.Client();
+            created.add(client);
+            return client;
+        });
+        try {
+            swing(() -> {
+                window = new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE);
+                window.setSize(904, 590);
+                window.setVisible(true);
+                return null;
+            });
+            window.whenReady().get(10, TimeUnit.SECONDS);
+            await(() -> editor() != null);
+            var chat = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(chat);
+            fx(() -> {
+                view().setSourceChooser((directory, accept) -> accept.accept(List.of(first, second)));
+                view().openProject(project);
+                return null;
+            });
+            readyReview();
+            fx(() -> { button("review-add").fire(); return null; });
+            await(() -> materials().getItems().size() == 2);
+            String payload = fx(() -> {
+                materials().getSelectionModel().select(0);
+                material("question").setText("空列表返回零，把调用示例也改成传入空列表。");
+                range("2", "4");
+                capture("proposal-select");
+                assertFullyVisible("review-suggest");
+                assertFullyVisible("review-check");
+                button("review-suggest").fire();
+                assertTrue(reviewStatus().getText().contains("不写文件"));
+                assertTrue(created.isEmpty());
+                button("review-edit").fire();
+                assertTrue(created.isEmpty());
+                button("review-suggest").fire();
+                capture("proposal-consent");
+                assertFullyVisible("review-send");
+                String outgoing = material("payload").getText();
+                assertFalse(outgoing.contains("class Queue"));
+                assertFalse(outgoing.contains(project.toString()));
+                assertFalse(material("payload").isEditable());
+                var send = button("review-send");
+                send.fire();
+                send.fire();
+                return outgoing;
+            });
+            var client = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(client);
+            var call = client.take();
+            assertEquals(payload, call.request().getMessages().getLast().getContent());
+            assertTrue(call.request().getMessages().getFirst().getContent().contains("\"edits\""));
+            call.listener().onToken("""
+                    {"summary":"空列表返回零，调用处使用空列表代替空引用。","files":[
+                      {"source":1,"edits":[{"first":3,"before":["        return xs.getFirst();"],
+                        "after":["        if (xs.isEmpty()) return 0;","        return xs.getFirst();"],
+                        "why":"先处理没有首元素的情况，其他列表沿用原逻辑。"}],
+                       "tests":[{"step":"分别传入空列表和只含 7 的列表。","expect":"依次返回 0 和 7。"}]},
+                      {"source":2,"edits":[{"first":1,"before":["int value = queue.head(null);"],
+                        "after":["int value = queue.head(List.of());"],"why":"调用方提供一个有效的空列表。"}],
+                       "tests":[{"step":"运行调用示例。","expect":"得到零，不再发生空引用异常。"}]}]}
+                    """);
+            call.listener().onComplete();
+            await(() -> button("review-change-2") != null);
+            fx(() -> {
+                capture("proposal-files");
+                assertFullyVisible("review-discard");
+                assertFullyVisible("review-change-1");
+                assertFullyVisible("review-change-2");
+                assertEquals("        return xs.getFirst();", suggestionLabel("block-1-old-3").getText());
+                assertEquals("        if (xs.isEmpty()) return 0;", suggestionLabel("block-1-new-3").getText());
+                assertEquals("        return xs.getFirst();", suggestionLabel("block-1-new-4").getText());
+                assertTrue(suggestionLabel("test-1").getText().contains("只含 7"));
+                assertTrue(reviewStatus().getText().contains("尚未修改"));
+                var whitespace = (javafx.scene.control.CheckBox)view().lookup("#review-whitespace");
+                whitespace.fire();
+                assertTrue(suggestionLabel("block-1-new-3").getText().startsWith("····"));
+                whitespace.fire();
+                button("review-change-2").fire();
+                capture("proposal-tests");
+                assertTrue(suggestionLabel("change-location").getText().contains("Main.java"));
+                assertTrue(suggestionLabel("test-1").getText().contains("调用示例"));
+                assertNull(suggestionLabel("block-1-old-3"));
+                assertEquals("int value = queue.head(List.of());", suggestionLabel("block-1-new-1").getText());
+                button("review-discard").fire();
+                assertNull(view().lookup("#review-proposal"));
+                assertEquals(2, materials().getItems().size());
+                assertNull(button("review-send"));
+                assertTrue(created.isEmpty());
+                button("review-suggest").fire();
+                button("review-send").fire();
+                return null;
+            });
+            var other = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(other);
+            var secondCall = other.take();
+            secondCall.listener().onToken("{\"summary\":\"需要明确空值约定。\",\"files\":[]}");
+            secondCall.listener().onComplete();
+            await(() -> button("review-discard") != null);
+            fx(() -> {
+                assertTrue(suggestionLabel("proposal-summary").getText().contains("约定"));
+                assertNull(button("review-change-1"));
+                capture("proposal-no-change");
+                button("review-clear").fire();
+                assertTrue(materials().getItems().isEmpty());
+                return null;
+            });
+            assertEquals(code, Files.readString(first));
+            assertEquals(usage, Files.readString(second));
+            assertTrue(chat.calls.isEmpty());
+            assertTrue(client.calls.isEmpty());
+            assertTrue(created.isEmpty());
+            assertTrue(spoken.isEmpty());
+            assertTrue(registry.read(s -> s.transcript("daily", false).isEmpty()).get(5, TimeUnit.SECONDS));
+            System.out.println("CLOSURE_PROPOSAL_PASS confirmed=true twoFiles=true tests=true rejected=true untouched=true");
+        } finally {
+            if (window != null) {
+                swing(() -> { window.dispose(); return null; });
+                fx(() -> null);
+            }
+            registry.close();
+        }
+    }
+
     @Test void navigatesOnlySelectedImportsLocallyAndExplicitlyAttachesTheSameSummary() throws Exception {
         previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
         prepareSpeech();

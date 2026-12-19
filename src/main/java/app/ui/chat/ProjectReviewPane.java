@@ -5,6 +5,7 @@ import app.service.ChatProjectAnalysis.Answer;
 import app.service.ChatProjectAnalysis.Observation;
 import app.service.ChatProjectMaterials;
 import app.service.ChatProjectStructure;
+import app.service.ChatProjectProposal;
 import app.service.ChatProjectMaterials.Review;
 import app.service.ChatProjectMaterials.Source;
 import javafx.application.Platform;
@@ -34,7 +35,8 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     private final Label status = muted(LOCAL_NOTE);
     private final Label phase = title("本机预览");
     private final Button clear = action("clear", "清空本轮", this::clear);
-    private final Button check = action("check", "核对发送内容", this::preview);
+    private final Button check = action("check", "只做分析", () -> preview(false));
+    private final Button suggest = action("suggest", "修改建议", () -> preview(true));
     private final Button structure = action("structure", "查看结构", this::showStructure);
     private ChatProjectStructure attached;
     private final HBox footer = row();
@@ -57,6 +59,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         this.analysis = analysis;
         setId("review-page");
         getStyleClass().add("review-page");
+        getStylesheets().add(ProjectReviewPane.class.getResource("/ui/project-review.css").toExternalForm());
         var heading = title("项目分析");
         heading.getStyleClass().add("review-heading");
         heading.setId("review-heading");
@@ -82,6 +85,8 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         bottom.getStyleClass().add("review-footer");
         setBottom(bottom);
         check.setGraphic(WorkbenchTheme.glyph("changes"));
+        check.setTooltip(new Tooltip("核对材料后，请可露定位问题并列出检查方法"));
+        suggest.setTooltip(new Tooltip("核对材料后，请可露提出修改和关联测试。不会写入文件。"));
         primary(check);
 
         var clearError = action("remove-error", "清空报错", () -> error.setText(""));
@@ -94,7 +99,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         aside.setMinWidth(272);
         VBox.setVgrow(files.listing, Priority.ALWAYS);
         error.setPrefRowCount(5);
-        var body = new VBox(10, files.inspector, title("想查的问题"), question);
+        var body = new VBox(10, files.inspector, title("问题或修改目标"), question);
         body.setMinWidth(0);
         VBox.setVgrow(files.inspector, Priority.ALWAYS);
         HBox.setHgrow(body, Priority.ALWAYS);
@@ -129,6 +134,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         footer.setDisable(value);
         editor.setDisable(value || materials == null);
         check.setDisable(value || materials == null);
+        suggest.setDisable(value || materials == null);
         clear.setDisable(value || materials == null);
     }
 
@@ -251,19 +257,23 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
 
     private void edit(String note) {
         setCenter(editor);
-        footer.getChildren().setAll(structure, check);
+        footer.getChildren().setAll(structure, suggest, check);
         phase.setText("本机预览");
         status.setText(note);
         busy(false);
     }
 
-    private void preview() {
+    private void preview(boolean proposal) {
         if (closed || materials == null || waiting || getCenter() != editor) return;
         Review review;
-        try { review = materials.preview(files.selections(), error.getText(), question.getText(), attached); }
+        try {
+            review = proposal
+                    ? materials.previewProposal(files.selections(), error.getText(), question.getText(), attached)
+                    : materials.preview(files.selections(), error.getText(), question.getText(), attached);
+        }
         catch (IOException invalid) { status.setText(invalid.getMessage()); return; }
 
-        var summary = title("即将发送给当前模型的内容");
+        var summary = title(proposal ? "请求修改建议" : "请求项目分析");
         var size = muted(review.sources().size() + " 份材料  ·  合计 " + bytes(review.size()));
         var outgoing = codeArea("payload");
         outgoing.setAccessibleText("将发送的完整用户材料");
@@ -275,7 +285,9 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         preview.getStyleClass().add("review-body");
         setCenter(preview);
         phase.setText("等待确认");
-        status.setText("请检查凭据和私人信息。仅发送上方材料，不带入会话或记忆。");
+        status.setText(proposal
+                ? "请先检查隐私。只向当前模型发送上方材料。只预览修改和测试建议，不写文件，不执行测试。"
+                : "请检查凭据和私人信息。仅向当前模型发送上方材料，不带入会话或记忆。");
         // Keep the confirmation away from the previous button's hit area, even on double click.
         var send = action("send", "确认发送", () -> {
             actions.getChildren().clear();
@@ -295,15 +307,18 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         long ticket = ++generation;
         waiting = true;
         clear.setDisable(true);
-        phase.setText("分析中");
-        status.setText("正在复核本轮材料并请求分析。停止后不会自动重试。");
+        phase.setText(review.isProposal() ? "整理建议" : "分析中");
+        status.setText("正在复核本轮材料。停止后不会自动重试。");
         footer.getChildren().setAll(action("stop", "停止分析", this::stop));
-        analysis.confirm(review).whenComplete((answer, failure) -> Platform.runLater(() -> {
+        java.util.concurrent.CompletableFuture<Runnable> result = review.isProposal()
+                ? analysis.propose(review).thenApply(proposal -> () -> showProposal(proposal))
+                : analysis.confirm(review).thenApply(answer -> () -> display(review, answer));
+        result.whenComplete((show, failure) -> Platform.runLater(() -> {
             if (closed || ticket != generation) return;
             waiting = false;
             clear.setDisable(false);
             if (failure != null) edit(ChatProjectAnalysis.explain(failure));
-            else display(review, answer);
+            else show.run();
         }));
     }
 
@@ -312,6 +327,16 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         analysis.cancel();
         waiting = false;
         edit("已停止。已经发出的材料无法撤回，再次分析需重新确认。");
+    }
+
+    private void showProposal(ChatProjectProposal proposal) {
+        phase.setText("修改建议");
+        boolean empty = proposal.files().isEmpty();
+        setCenter(new ProjectReviewProposal(proposal));
+        status.setText(empty ? "本次没有可预览的修改。可返回调整问题或材料。"
+                : "这是发送时的快照。建议来自模型，尚未修改文件或运行测试。");
+        footer.getChildren().setAll(action("discard", empty ? "调整材料" : "放弃建议",
+                () -> edit("材料已保留，再次发送需重新确认。")));
     }
 
     private void display(Review review, Answer answer) {
@@ -434,7 +459,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         return label;
     }
 
-    private static Label paragraph(String text) {
+    static Label paragraph(String text) {
         var label = new Label(text);
         label.setWrapText(true);
         label.setMaxWidth(Double.MAX_VALUE);

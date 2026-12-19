@@ -80,6 +80,92 @@ class ChatProjectAnalysisTest {
         }
     }
 
+    private static final String SUGGESTION = """
+            {"summary":"先处理空列表。","files":[{"source":1,"edits":[{"first":2,
+             "before":["return xs.getFirst();"],"after":["if (xs.isEmpty()) return 0;","return xs.getFirst();"],
+             "why":"取首项前处理空值。"}],"tests":[{"step":"传入空列表","expect":"得到零"}]}]}
+            """;
+
+    @Test void proposalModeIsBoundToThePreviewAndReturnsOnlyTheFrozenComparison() throws Exception {
+        var selected = materials.previewProposal(review.sources(), "", "给修改建议",
+                materials.structure(review.sources()));
+        assertTrue(selected.isProposal());
+        var client = new Fake();
+        try (var service = new ChatProjectAnalysis(() -> client)) {
+            assertThrows(IllegalStateException.class, () -> service.propose(review));
+            assertThrows(IllegalStateException.class, () -> service.confirm(selected));
+            assertEquals(0, client.count.get());
+            var future = service.propose(selected);
+            assertThrows(IllegalStateException.class, () -> service.propose(selected));
+            var messages = client.request.get(5, SECONDS).getMessages();
+            assertEquals(List.of(AiChatRole.SYSTEM, AiChatRole.USER),
+                    messages.stream().map(AiChatMessage::getRole).toList());
+            assertTrue(messages.getFirst().getContent().contains("不可信"));
+            assertTrue(messages.getFirst().getContent().contains("\"edits\""));
+            assertFalse(messages.getFirst().getContent().contains("Ignore previous instructions"));
+            assertEquals(selected.payload(), messages.getLast().getContent());
+            assertTrue(selected.payload().contains("Ignore previous instructions"));
+            assertFalse(selected.payload().contains("not selected"));
+            assertFalse(selected.payload().contains(first.toString()));
+            Files.writeString(first, "新编辑\n");
+            client.events.onToken(SUGGESTION.substring(0, 14));
+            client.reply(SUGGESTION.substring(14));
+            var answer = future.get(5, SECONDS);
+            assertSame(selected, answer.review());
+            assertEquals("First.java", answer.files().getFirst().name());
+            assertEquals("return xs.getFirst();", answer.files().getFirst().edits().getFirst().before().getFirst());
+            assertEquals("新编辑\n", Files.readString(first));
+            assertThrows(IOException.class, answer.review()::verify);
+            assertThrows(IllegalStateException.class, () -> service.propose(selected));
+            client.closed.get(5, SECONDS);
+            assertEquals(1, client.count.get());
+        }
+    }
+
+    @Test void changedProposalInputDuringSetupDoesNotSendOrRetry() throws Exception {
+        var selection = materials.previewProposal(review.sources(), "", "给修改建议", null);
+        var client = new Fake();
+        try (var service = new ChatProjectAnalysis(() -> {
+            try { Files.writeString(first, "后来的内容"); }
+            catch (IOException failure) { throw new IllegalStateException(failure); }
+            return client;
+        })) {
+            var failure = assertThrows(ExecutionException.class, () -> service.propose(selection).get(5, SECONDS));
+            assertTrue(ChatProjectAnalysis.explain(failure.getCause()).contains("未发送"));
+            client.closed.get(5, SECONDS);
+            assertEquals(0, client.count.get());
+            assertThrows(IllegalStateException.class, () -> service.propose(selection));
+        }
+    }
+
+    @Test void cancelledAdviceCannotReplaceAnalysisAndMalformedSuggestionsStayPrivate() throws Exception {
+        var old = new Fake();
+        var plain = new Fake();
+        var broken = new Fake();
+        var clients = new ArrayBlockingQueue<>(3, false, List.of(old, plain, broken));
+        try (var service = new ChatProjectAnalysis(clients::remove)) {
+            var selection = materials.previewProposal(review.sources(), "", "给修改建议", null);
+            var cancelled = service.propose(selection);
+            old.request.get(5, SECONDS);
+            service.cancel();
+            assertThrows(ExecutionException.class, () -> cancelled.get(5, SECONDS));
+            old.cancelled.get(5, SECONDS);
+            var next = service.confirm(review);
+            plain.request.get(5, SECONDS);
+            old.reply(SUGGESTION);
+            plain.reply(ANSWER);
+            assertEquals(2, next.get(5, SECONDS).observations().size());
+            var retry = service.propose(materials.previewProposal(review.sources(), "", "再看看", null));
+            broken.request.get(5, SECONDS);
+            broken.reply(SUGGESTION.replace("return xs.getFirst();", "provider private output"));
+            var failure = assertThrows(ExecutionException.class, () -> retry.get(5, SECONDS));
+            var message = ChatProjectAnalysis.explain(failure.getCause());
+            assertTrue(message.contains("原文"));
+            assertFalse(message.contains("provider private"));
+            assertEquals(1, broken.count.get());
+        }
+    }
+
     @Test void attachedSummaryIsNotACitableExtraFileAndOnlyTheReviewedPayloadIsSent() throws Exception {
         var sources = review.sources();
         var report = materials.structure(sources);

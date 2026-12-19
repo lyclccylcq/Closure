@@ -47,7 +47,7 @@ public final class ChatProjectAnalysis implements AutoCloseable {
 
     private final Supplier<AiModelClient> factory;
     private final Duration timeout;
-    private Attempt current;
+    private Attempt<?> current;
     private boolean closed;
 
     public ChatProjectAnalysis(Supplier<AiModelClient> factory) { this(factory, Duration.ofSeconds(90)); }
@@ -57,10 +57,25 @@ public final class ChatProjectAnalysis implements AutoCloseable {
         this.timeout = timeout;
     }
 
-    public synchronized CompletableFuture<Answer> confirm(Review review) {
+    @FunctionalInterface
+    private interface Parser<T> {
+        T parse(Review review, String json) throws IOException;
+    }
+
+    public CompletableFuture<Answer> confirm(Review review) {
+        if (review.isProposal()) throw new IllegalStateException("请重新核对分析内容。");
+        return submit(review, INSTRUCTIONS, ChatProjectAnalysis::parse);
+    }
+
+    public CompletableFuture<ChatProjectProposal> propose(Review review) {
+        if (!review.isProposal()) throw new IllegalStateException("请先核对修改建议的材料。");
+        return submit(review, ChatProjectProposal.INSTRUCTIONS, ChatProjectProposal::parse);
+    }
+
+    private synchronized <T> CompletableFuture<T> submit(Review review, String instructions, Parser<T> parser) {
         if (closed || (current != null && !current.response.isDone()) || !review.claim())
             throw new IllegalStateException("请重新核对本轮材料。");
-        var attempt = new Attempt(review);
+        var attempt = new Attempt<>(review, instructions, parser);
         current = attempt;
         attempt.response.orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS).whenComplete((answer, error) -> {
             synchronized (ChatProjectAnalysis.this) {
@@ -94,14 +109,20 @@ public final class ChatProjectAnalysis implements AutoCloseable {
         ReviewFailure(String message) { super(message); }
     }
 
-    private static final class Attempt implements AiStreamListener {
+    private static final class Attempt<T> implements AiStreamListener {
+        private final String instructions;
+        private final Parser<T> parser;
         private final Review review;
         private final StringBuilder tokens = new StringBuilder();
-        private final CompletableFuture<Answer> response = new CompletableFuture<>();
+        private final CompletableFuture<T> response = new CompletableFuture<>();
         private AiModelClient client;
         private AiStreamCall call;
 
-        Attempt(Review review) { this.review = review; }
+        Attempt(Review review, String instructions, Parser<T> parser) {
+            this.review = review;
+            this.instructions = instructions;
+            this.parser = parser;
+        }
 
         void send(Supplier<AiModelClient> factory) {
             try {
@@ -119,7 +140,7 @@ public final class ChatProjectAnalysis implements AutoCloseable {
                 }
                 // A slow client factory can span another editor save. Only the frozen payload is eligible.
                 review.verify();
-                var request = AiChatRequest.singleTurn(INSTRUCTIONS, review.payload());
+                var request = AiChatRequest.singleTurn(instructions, review.payload());
                 if (response.isDone()) return;
                 var started = created.streamChatCancellable(request, this);
                 synchronized (this) {
@@ -152,9 +173,11 @@ public final class ChatProjectAnalysis implements AutoCloseable {
 
         @Override public synchronized void onComplete() {
             if (response.isDone()) return;
-            try { response.complete(parse(review, tokens.toString())); }
+            try { response.complete(parser.parse(review, tokens.toString())); }
             catch (RuntimeException | IOException invalid) {
-                fail("无法核对模型的来源或回答格式。请缩小范围后再试。");
+                fail(review.isProposal()
+                        ? "修改建议的文件、原文或格式无法核对。未改动文件，请缩小范围后重试。"
+                        : "无法核对模型的来源或回答格式。请缩小范围后再试。");
             }
         }
 
@@ -187,22 +210,22 @@ public final class ChatProjectAnalysis implements AutoCloseable {
         return new Answer(observations, reasons, checks);
     }
 
-    private static int integer(Object value) {
+    static int integer(Object value) {
         if (!(value instanceof BigDecimal n) || n.scale() != 0) throw invalid();
         return n.intValueExact();
     }
 
-    private static List<?> list(Object value, int min, int max) {
+    static List<?> list(Object value, int min, int max) {
         if (!(value instanceof List<?> list) || list.size() < min || list.size() > max) throw invalid();
         return list;
     }
 
-    private static String statement(Object value) throws IOException {
+    static String statement(Object value) throws IOException {
         String text = JsonReader.string(value).strip();
         if (text.isEmpty() || text.length() > 750) throw invalid();
         ChatProjectPolicy.text(text);
         return text;
     }
 
-    private static IllegalArgumentException invalid() { return new IllegalArgumentException("回答结构无效"); }
+    static IllegalArgumentException invalid() { return new IllegalArgumentException("回答结构无效"); }
 }

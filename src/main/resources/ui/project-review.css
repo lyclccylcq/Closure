@@ -1,0 +1,31 @@
+.review-page .proposal-file {
+    -fx-background-color: #171b2c;
+    -fx-border-color: #373551;
+    -fx-alignment: center-left;
+    -fx-padding: 7 10;
+    -fx-text-fill: #ddd9f1;
+}
+.review-page .proposal-file.review-attached {
+    -fx-background-color: #1e354c;
+    -fx-text-fill: #a8e7ff;
+    -fx-border-color: #488aab;
+}
+.review-page .proposal-file:hover, .review-page .proposal-file:focused { -fx-border-color: #88defc; }
+.review-page .proposal-expected { -fx-text-fill: #bcbad7; -fx-font-size: 13px; }
+.review-page #review-whitespace { -fx-text-fill: #bfc0db; -fx-font-size: 12px; }
+.review-page .proposal-block {
+    -fx-border-color: #3b3853;
+    -fx-background-color: #161a2a;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+.proposal-info { -fx-padding: 9 12; }
+.review-page .proposal-info .review-title { -fx-font-size: 13px; -fx-text-fill: #c3ccef; }
+.review-page .proposal-line { -fx-padding: 6 10; }
+.review-page .proposal-line .label { -fx-font-family: "Menlo"; -fx-font-size: 13px; }
+.review-page .proposal-number { -fx-opacity: .77; }
+.proposal-old { -fx-background-color: #34212f; }
+.proposal-new { -fx-background-color: #142f36; }
+.review-page .proposal-old .label { -fx-text-fill: #ffbbcc; }
+.review-page .proposal-new .label { -fx-text-fill: #a3eed3; }
+.review-page .proposal-why { -fx-padding: 10 12; -fx-text-fill: #d1d4ef; }
