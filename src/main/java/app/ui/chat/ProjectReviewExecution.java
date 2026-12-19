@@ -19,6 +19,7 @@ final class ProjectReviewExecution extends VBox {
     private final CheckBox spaces = new CheckBox("显示空白");
     private final List<Item> items;
     private final String root;
+    private final List<Integer> blocked;
 
     ProjectReviewExecution(Plan plan, List<Integer> changed, Runnable dismiss, Runnable confirm) {
         super(9);
@@ -26,6 +27,7 @@ final class ProjectReviewExecution extends VBox {
         setId("review-confirmation");
         items = plan.items();
         root = plan.project().toString();
+        blocked = List.copyOf(changed);
         String operation = plan.undo() ? "撤销" : "写入";
         var heading = title("核对" + operation + "范围");
         var back = action("revise-plan", "返回调整", dismiss);
@@ -34,11 +36,6 @@ final class ProjectReviewExecution extends VBox {
         commit.setDisable(!changed.isEmpty());
         getChildren().add(row(heading, spacer(), back, commit));
 
-        var directory = paragraph("项目目录　" + plan.project());
-        directory.setId("review-plan-root");
-        directory.setMinWidth(0);
-        directory.setMaxHeight(46);
-        directory.setTooltip(new javafx.scene.control.Tooltip(plan.project().toString()));
         var impact = muted(plan.undo()
                 ? "恢复所选文件在本次写入前的内容。不会更改 Git 暂存区，撤销后不能重做。"
                 : "逐个替换所选工作区文件，不暂存、不提交、不运行测试。请先在编辑器里保存更改。");
@@ -50,9 +47,10 @@ final class ProjectReviewExecution extends VBox {
         spaces.setOnAction(event -> render());
         contents.setAccessibleText(operation + "目标与实际改动");
         VBox.setVgrow(contents, Priority.ALWAYS);
-        getChildren().addAll(directory, row(grow(impact), spaces));
+        getChildren().add(row(grow(impact), spaces));
         if (!changed.isEmpty()) {
-            var alert = paragraph("下列材料已变化或无法复核，已禁止本次" + operation + "。材料编号 " + changed);
+            String ids = String.join("、", blocked.stream().map(String::valueOf).toList());
+            var alert = paragraph("文件 " + ids + " 已变化或无法复核。本次不能" + operation + "，请返回调整。");
             alert.getStyleClass().add("edit-alert");
             alert.setId("review-changed");
             getChildren().add(alert);
@@ -62,9 +60,10 @@ final class ProjectReviewExecution extends VBox {
     }
 
     private void render() {
-        var result = new StringBuilder("项目目录  ").append(root).append("\n\n");
+        var result = new StringBuilder("项目目录  ").append(root).append('\n');
         for (var file : items) {
-            if (!result.isEmpty()) result.append("\n");
+            result.append('\n');
+            if (blocked.contains(file.source())) result.append("【需重新核对】 ");
             result.append("文件 ").append(file.source()).append("   ").append(file.name()).append('\n');
             result.append("共 ").append(file.edits().size()).append(" 处    ").append(file.fromBytes())
                     .append(" B  →  ").append(file.toBytes()).append(" B\n");

@@ -31,7 +31,6 @@
 .review-page .proposal-why { -fx-padding: 10 12; -fx-text-fill: #d1d4ef; }
 
 .review-page #review-plan-spaces { -fx-text-fill: #bbcee4; -fx-font-size: 12px; }
-.review-page #review-plan-root { -fx-text-fill: #c8d9f5; -fx-padding: 2 0; -fx-font-size: 13px; }
 .review-page #review-impact { -fx-text-fill: #f7cd91; }
 .review-page #review-commit {
     -fx-background-color: #224561;
@@ -51,4 +50,15 @@
 .review-page .edit-alert { -fx-text-fill: #ffbe9d; }
 .review-page .edit-ok { -fx-text-fill: #a0edcb; }
 .review-page .edit-result .review-title { -fx-font-size: 13px; }
-.review-page .check-box:focused .box { -fx-border-color: #a1e0ff; }
+.review-page .check-box .box {
+    -fx-background-color: #14192a;
+    -fx-background-radius: 3;
+    -fx-border-color: #8798b9;
+    -fx-border-radius: 3;
+}
+.review-page .check-box:selected .box { -fx-background-color: #247093; -fx-border-color: #91dcff; }
+.review-page .check-box:selected .mark { -fx-background-color: white; }
+.review-page .check-box:hover .box, .review-page .check-box:focused .box {
+    -fx-border-color: #cff1ff;
+    -fx-effect: dropshadow(gaussian, rgba(123,211,255,.5), 5, .15, 0, 0);
+}

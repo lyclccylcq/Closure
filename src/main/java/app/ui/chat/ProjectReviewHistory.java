@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
 
@@ -17,10 +18,17 @@ final class ProjectReviewHistory implements AutoCloseable {
 
     record Entry(int number, int undoOf, LocalDateTime finished, ChatProjectMaterials project, Receipt receipt) { }
 
+    private record Batch(Plan plan, AtomicBoolean stop) { }
+
+    private final Executor worker;
     private final List<Entry> entries = new ArrayList<>();
     private int nextNumber;
-    private AtomicBoolean active;
+    private Batch active;
     private boolean closed;
+
+    ProjectReviewHistory() { this(Thread::startVirtualThread); }
+
+    ProjectReviewHistory(Executor worker) { this.worker = worker; }
 
     synchronized List<Entry> records(ChatProjectMaterials project) {
         return entries.stream().filter(entry -> project.sameProject(entry.project())).toList();
@@ -30,15 +38,15 @@ final class ProjectReviewHistory implements AutoCloseable {
 
     synchronized CompletableFuture<Entry> start(ChatProjectMaterials project, Plan plan, int undoOf,
                                                  AtomicBoolean stop, IntConsumer starting) {
-        if (closed || busy() || !plan.belongsTo(project)
+        if (closed || busy() || undoOf < 0 || !plan.belongsTo(project)
                 || plan.undo() != (undoOf > 0) || (plan.undo() && records(project).stream()
                         .noneMatch(entry -> entry.number() == undoOf && plan.undoes(entry.receipt())))) {
-            plan.close();
+            if (active == null || active.plan() != plan) plan.close();
             return CompletableFuture.failedFuture(new IllegalStateException("无法执行，请重新核对。"));
         }
-        active = stop;
+        active = new Batch(plan, stop);
         var result = new CompletableFuture<Entry>();
-        Thread.startVirtualThread(() -> {
+        Runnable execute = () -> {
             try (plan) {
                 var receipt = plan.confirm(stop::get, starting);
                 Entry entry;
@@ -56,7 +64,13 @@ final class ProjectReviewHistory implements AutoCloseable {
                 synchronized (this) { active = null; }
                 result.completeExceptionally(failure);
             }
-        });
+        };
+        try { worker.execute(execute); }
+        catch (RuntimeException failure) {
+            active = null;
+            plan.close();
+            result.completeExceptionally(failure);
+        }
         return result;
     }
 
@@ -72,7 +86,7 @@ final class ProjectReviewHistory implements AutoCloseable {
 
     @Override public synchronized void close() {
         closed = true;
-        if (active != null) active.set(true);
+        if (active != null) active.stop().set(true);
         entries.forEach(entry -> entry.receipt().close());
         entries.clear();
     }

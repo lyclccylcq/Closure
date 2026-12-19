@@ -91,6 +91,43 @@ class ProjectReviewHistoryTest {
         assertTrue(history.start(a, prepare(a), 0, new AtomicBoolean(), id -> {}).isCompletedExceptionally());
     }
 
+    @Test void duplicateDeliveryCannotRevokeQueuedWorkAndClosingBeforeStartRequestsStop() throws Exception {
+        var project = new ChatProjectMaterials(Files.createDirectory(temp.resolve("queue")));
+        var pending = new java.util.ArrayDeque<Runnable>();
+        var history = new ProjectReviewHistory(pending::add);
+        var first = prepare(project);
+        var result = history.start(project, first, 0, new AtomicBoolean(), id -> {});
+        assertTrue(history.start(project, first, 0, new AtomicBoolean(), id -> {}).isCompletedExceptionally());
+        assertEquals(1, pending.size());
+        pending.remove().run();
+        var entry = result.get(2, TimeUnit.SECONDS);
+        assertEquals(WRITTEN, entry.receipt().outcomes().getFirst().state());
+        assertEquals(1, history.records(project).size());
+        var second = prepare(project);
+        var stop = new AtomicBoolean();
+        var later = history.start(project, second, 0, stop, id -> {});
+        history.close();
+        assertTrue(stop.get());
+        pending.remove().run();
+        assertEquals(STOPPED, later.get(2, TimeUnit.SECONDS).receipt().outcomes().getFirst().state());
+        assertTrue(history.records(project).isEmpty());
+        assertTrue(entry.receipt().undoable().isEmpty());
+        assertEquals("old\n", Files.readString(project.project().resolve("Notes.txt")));
+    }
+
+    @Test void rejectedThreadReleasesTheBatchAndDoesNotLeaveAReusablePlan() throws Exception {
+        var project = new ChatProjectMaterials(Files.createDirectory(temp.resolve("queue")));
+        var plan = prepare(project);
+        try (var history = new ProjectReviewHistory(command -> {
+            throw new java.util.concurrent.RejectedExecutionException();
+        })) {
+            assertTrue(history.start(project, plan, 0, new AtomicBoolean(), id -> {}).isCompletedExceptionally());
+            assertFalse(history.busy());
+            assertThrows(IllegalStateException.class, () -> plan.confirm(() -> false, id -> {}));
+            assertTrue(history.records(project).isEmpty());
+        }
+    }
+
     @Test void onlyOneBatchRunsAndStopLeavesAnAccurateReceipt() throws Exception {
         var a = new ChatProjectMaterials(Files.createDirectory(temp.resolve("a")));
         var b = new ChatProjectMaterials(Files.createDirectory(temp.resolve("b")));

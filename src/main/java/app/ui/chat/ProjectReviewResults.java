@@ -1,6 +1,5 @@
 package app.ui.chat;
 
-import app.service.ChatProjectEdits.State;
 import app.ui.chat.ProjectReviewHistory.Entry;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -73,8 +72,8 @@ final class ProjectReviewResults extends HBox {
         });
         var result = entry.receipt();
         var ids = result.undoable();
-        String verb = result.undo() ? "撤销第 " + entry.undoOf() + " 次写入" : "写入";
-        var heading = title("第 " + entry.number() + " 次　" + verb + "结果");
+        String verb = result.undo() ? "撤销结果　·　对应第 " + entry.undoOf() + " 次写入" : "写入结果";
+        var heading = title("第 " + entry.number() + " 次　" + verb);
         heading.setId("review-operation");
         details.getChildren().setAll(heading, paragraph(result.project().toString()));
         for (var outcome : result.outcomes()) {
@@ -108,9 +107,14 @@ final class ProjectReviewResults extends HBox {
                 "勾选要撤销的文件，再核对反向差异。文件有后续编辑时将保留当前内容。");
         note.setWrapText(true);
         details.getChildren().add(note);
-        if (result.outcomes().stream().anyMatch(r -> r.state() == State.UNVERIFIED || r.state() == State.CONFLICT
-                || r.state() == State.FAILED)) {
-            var warning = paragraph("请核对磁盘文件和权限。需核对的文件可能已经变化，请先检查原件。未执行项不会自动重试。");
+        var detail = result.outcomes().stream().map(outcome -> switch (outcome.state()) {
+            case CONFLICT -> "文件、目录或权限已变化，或有程序正在占用。请先核对当前版本，再重新选择。";
+            case UNVERIFIED -> "替换可能已经生效。请先检查实际文件，避免重复操作。";
+            case FAILED -> "操作未完成。请检查目录权限和可用空间，再重新选择。";
+            default -> "";
+        }).filter(text -> !text.isEmpty()).findFirst();
+        if (detail.isPresent()) {
+            var warning = paragraph(detail.get());
             warning.getStyleClass().add("edit-alert");
             details.getChildren().add(warning);
         }

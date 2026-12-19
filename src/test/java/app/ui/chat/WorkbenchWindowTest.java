@@ -529,6 +529,7 @@ class WorkbenchWindowTest {
                 capture("edits-changed");
                 assertTrue(button("review-commit").isDisabled());
                 assertTrue(suggestionLabel("changed").getText().contains("2"));
+                assertTrue(material("exact-changes").getText().contains("【需重新核对】 文件 2   Example.txt"));
                 button("review-revise-plan").fire();
                 pick("revert-2").fire();
                 button("review-undo-preview").fire();
@@ -555,6 +556,25 @@ class WorkbenchWindowTest {
             });
             assertEquals("// later edit\n", Files.readString(source));
             assertEquals("subsequent edit\n", Files.readString(example));
+            Files.writeString(source, before);
+            Files.writeString(example, "expected 1\n");
+            requestEdits(created);
+            fx(() -> { pick("pick-2").fire(); button("review-prepare").fire(); return null; });
+            await(() -> button("review-commit") != null);
+            fx(() -> {
+                var old = button("review-commit");
+                view().openProject(other);
+                old.fire();
+                return null;
+            });
+            readyReview();
+            fx(() -> { view().openProject(root); return null; });
+            readyReview();
+            fx(() -> { button("review-history").fire(); return null; });
+            await(() -> button("review-history-back") != null);
+            assertNull(fx(() -> button("review-forget")));
+            assertEquals(before, Files.readString(source));
+            assertEquals("expected 1\n", Files.readString(example));
             assertTrue(created.isEmpty());
             assertTrue(chat.calls.isEmpty());
             assertTrue(spoken.isEmpty());

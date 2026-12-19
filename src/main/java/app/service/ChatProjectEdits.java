@@ -26,7 +26,7 @@ public final class ChatProjectEdits {
             var edits = new ArrayList<Edit>();
             int offset = 0;
             for (Edit e : item.edits()) {
-                edits.add(new Edit(e.first() + offset, e.after(), e.before(), e.why()));
+                edits.add(new Edit(e.first() + offset, e.after(), e.before(), "恢复写入前的内容"));
                 offset += e.after().size() - e.before().size();
             }
             var reversed = new Item(item.source(), item.name(), item.toBytes(), item.fromBytes(), edits);
