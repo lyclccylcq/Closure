@@ -67,8 +67,10 @@ def generation_segments(text, limit=120):
                          if lower <= m.end() <= limit), default=0)
         if not split:
             # No natural break. Leave room for the word preceding a closing mark.
-            split = limit
-            if limit > 12 and text[limit] in "。！？!?，,；;”’」』】）\"')":
+            # With no punctuation, balance the last two groups instead of
+            # synthesizing one or two leftover letters as an entire utterance.
+            split = len(text) // 2 if len(text) - limit < min(12, lower) else limit
+            if split > 12 and text[split] in "。！？!?，,；;”’」』】）\"')":
                 split -= 8
         segments.append(text[:split])
         text = text[split:]

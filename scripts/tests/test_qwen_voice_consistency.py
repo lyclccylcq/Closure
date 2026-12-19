@@ -167,6 +167,15 @@ class QwenVoiceConsistencyTest(unittest.TestCase):
         self.assertEqual(len(self.engine.model.calls), 1)
         self.assert_wav(value, struct.pack("<hhh", 250, -250, 125))
 
+    def test_just_over_the_hard_limit_does_not_create_a_one_character_utterance(self):
+        for length in (121, 122, 127, 241, 248, 361):
+            text = "未" * length
+            with self.subTest(length=length):
+                groups = utterance_segments(text)
+                self.assertEqual("".join(groups), text)
+                self.assertTrue(all(60 <= len(group) <= 120 for group in groups))
+                self.assertLessEqual(abs(len(groups[-1]) - len(groups[-2])), 1)
+
     def test_complete_wav_preserves_all_long_text_audio_blocks(self):
         text = "甲" * 241
         value = self.engine.complete(self.request(text))
