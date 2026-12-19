@@ -1,5 +1,6 @@
 package app.ui.chat;
 
+import app.service.ChatProjectEdits.State;
 import app.ui.chat.ProjectReviewHistory.Entry;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
