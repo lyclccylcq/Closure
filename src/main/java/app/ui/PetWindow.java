@@ -157,6 +157,9 @@ public class PetWindow extends JFrame {
      * 这样戳一戳气泡和 AI 回复不会叠在一起播放。
      */
     private ChatSpeechController speechController;
+    private final JCheckBoxMenuItem muteItem = new JCheckBoxMenuItem("静音模式");
+    private final PetStartup.MuteSetting muteSetting = new PetStartup.MuteSetting(
+            Path.of(System.getProperty("user.home"), ".closure", "speech-muted"));
 
     /**
      * 如果本地配置开启了自动启动，这里保存桌宠拉起的 GPT-SoVITS 进程。
@@ -308,13 +311,14 @@ public class PetWindow extends JFrame {
 
     private void startDesktopServices() {
         initWorkBreakReminder();
-        initVoiceServerProcess();
+        startup.prepare(muteSetting::read, this::prepareSpeech, ignored -> {}, () -> {
+            prepareSpeech(true);
+            showSpeechBubble("静音设置读取失败，已暂停语音。可在右键菜单恢复。");
+        });
         startupWeatherGreetingFuture = CompletableFuture.supplyAsync(WeatherGreetingService::fromEnvironment)
                 .thenCompose(WeatherGreetingService::startupGreeting);
         startup.prepare(PetStartup.Reminders::load, this::startReminders, ignored -> {},
                 () -> System.err.println("日程服务启动失败。"));
-        startup.prepare(ChatSpeechController::fromEnvironment, this::attachSpeech,
-                ChatSpeechController::close, () -> attachSpeech(null));
         initIdleChatterTimer();
         startIdleSleepTimer();
         startRoamingTimer();
@@ -768,11 +772,32 @@ public class PetWindow extends JFrame {
         if (roamingController != null) roamingController.close();
     }
 
+    private void prepareSpeech(boolean muted) {
+        muteItem.setSelected(muted);
+        muteItem.setEnabled(true);
+        if (!muted) initVoiceServerProcess();
+        startup.prepare(ChatSpeechController::prepareForDesktop, this::attachSpeech,
+                ChatSpeechController::close, () -> attachSpeech(null));
+    }
+
+    private void toggleMute() {
+        boolean muted = muteItem.isSelected();
+        if (!muted && !startupSmoke && voiceServerProcessFuture == null) initVoiceServerProcess();
+        if (speechController != null) speechController.setMuted(muted);
+        if (!startupSmoke) muteSetting.save(muted).whenComplete((done, error) -> {
+            if (error != null) SwingUtilities.invokeLater(() -> {
+                if (!disposing) showSpeechBubble("这次的声音设置已生效，但没能保存。");
+            });
+        });
+    }
+
     private void attachSpeech(ChatSpeechController speech) {
         speechController = speech;
         waitingForSpeech = false;
-        if (speech != null) installSpeechListener();
-        else System.err.println("语音不可用，将仅显示文字。");
+        if (speech != null) {
+            speech.setMuted(muteItem.isSelected());
+            installSpeechListener();
+        } else System.err.println("语音不可用，将仅显示文字。");
         showStartupWeatherGreetingAfterSpeechReady();
         initResetWatch();
         if (pendingWorkbenchOpen) {
@@ -1207,6 +1232,10 @@ public class PetWindow extends JFrame {
             coach.open();
         });
         popupMenu.add(practice);
+        muteItem.setName("pet-mute");
+        muteItem.setEnabled(startupSmoke);
+        muteItem.addActionListener(event -> toggleMute());
+        popupMenu.add(muteItem);
         returnToDesktopItem = new JMenuItem("回到桌面");
         returnToDesktopItem.setFont(menuFont);
         returnToDesktopItem.setVisible(false);
@@ -1420,7 +1449,8 @@ public class PetWindow extends JFrame {
 
     private void exitApplication() {
         dispose();
-        System.exit(0);
+        muteSetting.pending().orTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+                .whenComplete((done, error) -> System.exit(0));
     }
 
     @Override

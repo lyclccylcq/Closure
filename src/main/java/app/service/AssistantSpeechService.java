@@ -12,6 +12,9 @@ public interface AssistantSpeechService {
         return CompletableFuture.completedFuture(null);
     }
 
+    /** Prevent queued preparation from starting another synthesis after the pet is muted. */
+    default void cancelWarmUp() {}
+
     CompletableFuture<Void> speak(String text, VoiceProfile profile);
 
     /** Fixed UI phrases may reuse audio; local providers retain ordinary speech behavior. */

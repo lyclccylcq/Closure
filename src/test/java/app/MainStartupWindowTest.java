@@ -79,6 +79,16 @@ class MainStartupWindowTest {
                 JPopupMenu menu=(JPopupMenu)field(pet,"popupMenu");
                 assertTrue(menu.isShowing());
                 assertNotNull(workbenchItem(menu).getIcon());
+                var mute = Arrays.stream(menu.getComponents())
+                        .filter(c -> "pet-mute".equals(c.getName()))
+                        .map(javax.swing.JCheckBoxMenuItem.class::cast).findFirst().orElseThrow();
+                assertEquals("静音模式", mute.getText());
+                assertTrue(mute.isEnabled() && mute.isShowing() && !mute.isSelected());
+                mute.doClick(0);
+                assertTrue(mute.isSelected());
+                assertFalse(speech.isAutoSpeakEnabled());
+                speech.speakFixedPhrase("触碰");
+                assertEquals(0, spoken.get());
                 menu.setVisible(false);
                 clickPet(pet, 1);
                 assertNotNull(field(pet, "interactionClickTimer"));
@@ -98,6 +108,9 @@ class MainStartupWindowTest {
                 assertFalse(pet.isShowing());
                 assertEquals("Closure · Lambda", workbench.getTitle());
                 assertSame(speech,workbench.speechController());
+                workbench.speechController().speakText("工作台");
+                assertFalse(speech.isAutoSpeakEnabled());
+                assertEquals(0, spoken.get());
                 return null;
             });
             fx(() -> {
@@ -122,6 +135,12 @@ class MainStartupWindowTest {
                 openContextMenu(pet);
                 JPopupMenu menu=(JPopupMenu)field(pet,"popupMenu");
                 assertTrue(menu.isShowing());
+                var mute = Arrays.stream(menu.getComponents())
+                        .filter(c -> "pet-mute".equals(c.getName()))
+                        .map(javax.swing.JCheckBoxMenuItem.class::cast).findFirst().orElseThrow();
+                assertTrue(mute.isSelected());
+                mute.doClick(0);
+                assertTrue(speech.isAutoSpeakEnabled());
                 workbenchItem(menu).doClick();
                 menu.setVisible(false);
                 assertSame(workbench,field(pet,"workbenchWindow"));

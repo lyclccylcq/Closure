@@ -22,6 +22,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -213,6 +214,25 @@ class SpeechServiceTest {
 
         assertEquals(1, ttsClient.requests.size());
         assertEquals("博士，后续朗读。", ttsClient.requests.getFirst().getText());
+    }
+
+    @Test
+    void mutingWhilePreparingPreventsLateSynthesisAndPlayback() throws Exception {
+        var client = new StreamingTtsClient();
+        var player = new FakeAudioPlayer();
+        var service = new SpeechService(client, player);
+        client.acceptCompleteRequests = true;
+        var voice = profile("neutral", "muted.wav");
+        var preparing = service.warmUp(voice);
+        assertFalse(preparing.isDone());
+        service.stop();
+        service.cancelWarmUp();
+        client.available.complete(null);
+        assertTrue(preparing.isCompletedExceptionally());
+        assertTrue(client.completeRequests.isEmpty());
+        assertNull(client.request);
+        assertTrue(player.playedFiles.isEmpty());
+        assertFalse(service.isReady());
     }
 
     @Test

@@ -238,6 +238,66 @@ class ChatSpeechControllerTest {
     }
 
     @Test
+    void menuMuteStopsPlaybackAndRejectsEveryRouteBeforeAnyRequest() throws Exception {
+        var service = new FakeSpeechService();
+        var controller = controller(service, true, new ArrayList<>());
+        var coach = controller.createSession();
+        var reply = new AssistantReply("解释。", "提示。", SpeechEmotion.NEUTRAL);
+        var events = new ArrayList<String>();
+        controller.setSpeechLifecycleListener(listener(events));
+        coach.speak(reply);
+        long old = controller.speechRequestVersion();
+        int stops = service.stopCount;
+        controller.setMuted(true);
+        assertEquals(stops + 1, service.stopCount);
+        assertEquals(List.of("start", "finish"), events);
+        assertFalse(controller.isAutoSpeakEnabled());
+        long silent = controller.speechRequestVersion();
+        assertTrue(silent > old);
+        controller.setMuted(true);
+        controller.speakAssistantReplyAsync(reply).join();
+        controller.speakFullTextAsync("定时提醒。").join();
+        controller.speakFixedPhraseAsync("触碰。").join();
+        controller.speakBackgroundText("休息。");
+        controller.speakStartupGreetingIfIdle("你好。").join();
+        coach.speak(reply).join();
+        controller.createSession().speakIfUnchanged(reply, silent).join();
+        assertEquals(silent, controller.speechRequestVersion());
+        assertEquals(stops + 1, service.stopCount);
+        assertTrue(service.fixedTexts.isEmpty());
+        assertEquals(List.of("提示。"), service.spokenTexts);
+        controller.setMuted(false);
+        service.futures.getFirst().complete(null);
+        coach.speakIfUnchanged(reply, old).join();
+        assertEquals(List.of("start", "finish"), events);
+        assertEquals(1, service.spokenTexts.size());
+        controller.speakFullText("新提示。");
+        assertEquals(List.of("提示。", "新提示。"), service.spokenTexts);
+        assertEquals(1, service.warmUpCount);
+        controller.close();
+    }
+
+    @Test
+    void savedMuteSkipsPreparationAndRespectsExistingOptOut() throws Exception {
+        var service = new FakeSpeechService();
+        var controller = new ChatSpeechController(service, registry(), true, m -> {}, false, false, true);
+        controller.readyForSpeechFuture().join();
+        controller.speakStartupGreetingIfIdle("问候。").join();
+        controller.speakFixedPhraseAsync("触碰。").join();
+        assertEquals(0, service.warmUpCount);
+        assertTrue(service.fixedTexts.isEmpty() && service.spokenTexts.isEmpty());
+        controller.setMuted(false);
+        assertEquals(1, service.warmUpCount);
+        controller.setAutoSpeakEnabled(false);
+        controller.setMuted(true);
+        controller.setMuted(false);
+        assertFalse(controller.isAutoSpeakEnabled());
+        controller.speakTextAsync("不要强制打开。").join();
+        assertTrue(service.spokenTexts.isEmpty());
+        controller.close();
+    }
+
+    @Test
     void disabledAutoSpeakDoesNotCallTtsAndStopsCurrentSpeechWhenTurnedOff() throws Exception {
         FakeSpeechService speechService = new FakeSpeechService();
         ChatSpeechController controller = controller(speechService, true, new ArrayList<>());

@@ -44,6 +44,7 @@ public final class SpeechService implements AssistantSpeechService {
     private CompletableFuture<Void> activeSpeechFuture;
     private CompletableFuture<Void> activeSynthesisFuture;
     private long speechGeneration;
+    private long warmupGeneration;
     private volatile boolean ready;
     private volatile boolean firstPlaybackCompleted;
 
@@ -132,17 +133,23 @@ public final class SpeechService implements AssistantSpeechService {
     }
 
     @Override
-    public CompletableFuture<Void> warmUp(VoiceProfile profile) {
+    public synchronized CompletableFuture<Void> warmUp(VoiceProfile profile) {
         if (hostedVoice) {
             Objects.requireNonNull(profile, "profile");
             return initializeOnce().thenRun(() -> ready = true);
         }
-        return serverWarmsProfiles ? awaitServerWarmup(profile) : warmUp(profile, 1);
+        return serverWarmsProfiles ? awaitServerWarmup(profile) : warmUp(profile, 1, warmupGeneration);
+    }
+
+    @Override
+    public synchronized void cancelWarmUp() {
+        warmupGeneration++;
+        if (serverWarmupFuture != null && !serverWarmupFuture.isDone()) serverWarmupFuture = null;
     }
 
     private synchronized CompletableFuture<Void> awaitServerWarmup(VoiceProfile profile) {
         if (serverWarmupFuture == null || serverWarmupFuture.isCompletedExceptionally()) {
-            serverWarmupFuture = warmUp(profile, 1);
+            serverWarmupFuture = warmUp(profile, 1, warmupGeneration);
         }
         return serverWarmupFuture;
     }
@@ -207,7 +214,8 @@ public final class SpeechService implements AssistantSpeechService {
         return speechFuture;
     }
 
-    private CompletableFuture<Void> warmUp(VoiceProfile profile, int attempt) {
+    private synchronized CompletableFuture<Void> warmUp(VoiceProfile profile, int attempt, long token) {
+        if (token != warmupGeneration) return CompletableFuture.failedFuture(new CancellationException());
         if (unavailableCause != null) {
             return CompletableFuture.failedFuture(new VoiceSynthesisException(
                     "语音服务不可用：" + unavailableCause.getMessage(),
@@ -223,18 +231,30 @@ public final class SpeechService implements AssistantSpeechService {
 
         CompletableFuture<Void> warming = ttsClient.checkAvailable();
         if (!serverWarmsProfiles) {
-            warming = warming.thenCompose(unused -> initializeOnce())
-                    .thenCompose(unused -> ttsClient
-                            .synthesize(new TtsRequest(WARMUP_TEXT, "zh", profile, profile.getSpeedFactor()))
-                            .thenAccept(this::deleteAudioResult));
+            warming = warming.thenCompose(unused -> {
+                synchronized (this) {
+                    if (token != warmupGeneration) return CompletableFuture.failedFuture(new CancellationException());
+                    return initializeOnce();
+                }
+            }).thenCompose(unused -> {
+                synchronized (this) {
+                    if (token != warmupGeneration) return CompletableFuture.failedFuture(new CancellationException());
+                    return ttsClient.synthesize(new TtsRequest(WARMUP_TEXT, "zh", profile, profile.getSpeedFactor()))
+                            .thenAccept(this::deleteAudioResult);
+                }
+            });
         }
-        return warming.thenRun(() -> ready = true)
-                .handle((unused, error) -> {
+        return warming.handle((unused, error) -> {
+                    synchronized (this) {
+                        if (token != warmupGeneration)
+                            return CompletableFuture.<Void>failedFuture(new CancellationException());
+                        if (error == null) ready = true;
+                    }
                     if (error == null) {
                         return CompletableFuture.<Void>completedFuture(null);
                     }
                     if (shouldRetryWarmUp(attempt)) {
-                        return delayedWarmUp(profile, attempt + 1);
+                        return delayedWarmUp(profile, attempt + 1, token);
                     }
                     return CompletableFuture.<Void>failedFuture(unwrapCompletion(error));
                 })
@@ -331,7 +351,7 @@ public final class SpeechService implements AssistantSpeechService {
         }
     }
 
-    private CompletableFuture<Void> delayedWarmUp(VoiceProfile profile, int attempt) {
+    private CompletableFuture<Void> delayedWarmUp(VoiceProfile profile, int attempt, long token) {
         long delayMillis = serverWarmsProfiles ? QWEN_WARMUP_RETRY_DELAY_MILLIS : WARMUP_RETRY_DELAY_MILLIS;
         return CompletableFuture
                 .runAsync(
@@ -339,7 +359,7 @@ public final class SpeechService implements AssistantSpeechService {
                         },
                         CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS)
                 )
-                .thenCompose(unused -> warmUp(profile, attempt));
+                .thenCompose(unused -> warmUp(profile, attempt, token));
     }
 
     private boolean shouldRetryWarmUp(int attempt) {
@@ -347,7 +367,7 @@ public final class SpeechService implements AssistantSpeechService {
                 && (initializationFuture == null || !initializationFuture.isCompletedExceptionally());
     }
 
-    private CompletableFuture<Void> playAndDelete(long generation, TtsAudioResult audioResult) {
+    private synchronized CompletableFuture<Void> playAndDelete(long generation, TtsAudioResult audioResult) {
         if (!isCurrentSpeech(generation)) {
             deleteAudioResult(audioResult);
             return CompletableFuture.completedFuture(null);

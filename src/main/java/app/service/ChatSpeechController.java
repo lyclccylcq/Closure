@@ -43,6 +43,7 @@ public final class ChatSpeechController implements AutoCloseable {
     private SpeechLifecycleListener speechLifecycleListener = SpeechLifecycleListener.NO_OP;
     private String lastWarningKey;
     private boolean autoSpeakEnabled;
+    private boolean muted;
     private boolean speechActive;
     private long requestGeneration;
 
@@ -73,6 +74,12 @@ public final class ChatSpeechController implements AutoCloseable {
             boolean localQwen,
             boolean hostedVoice
     ) {
+        this(speechService, voiceProfileRegistry, autoSpeakEnabled, warningSink, localQwen, hostedVoice, false);
+    }
+
+    ChatSpeechController(AssistantSpeechService speechService, VoiceProfileRegistry voiceProfileRegistry,
+                         boolean autoSpeakEnabled, Consumer<String> warningSink,
+                         boolean localQwen, boolean hostedVoice, boolean muted) {
         this.speechService = Objects.requireNonNull(speechService, "speechService");
         this.voiceProfileRegistry = Objects.requireNonNull(voiceProfileRegistry, "voiceProfileRegistry");
         this.autoSpeakEnabled = autoSpeakEnabled;
@@ -80,7 +87,8 @@ public final class ChatSpeechController implements AutoCloseable {
         this.localQwen = localQwen;
         this.hostedVoice = hostedVoice;
         unavailableCause = null;
-        readyForSpeechFuture = startWarmUp();
+        this.muted = muted;
+        if (isAutoSpeakEnabled()) readyForSpeechFuture = startWarmUp();
     }
 
     private ChatSpeechController(boolean autoSpeakEnabled, Consumer<String> warningSink, Throwable unavailableCause) {
@@ -103,16 +111,25 @@ public final class ChatSpeechController implements AutoCloseable {
         return fromEnvironment(message -> System.out.println("自动朗读警告：" + message));
     }
 
+    /** Start suspended until the pet has applied its saved preference on the event thread. */
+    public static ChatSpeechController prepareForDesktop() {
+        return fromEnvironment(message -> System.out.println("自动朗读警告：" + message), true);
+    }
+
     public static ChatSpeechController fromEnvironment(Consumer<String> warningSink) {
+        return fromEnvironment(warningSink, false);
+    }
+
+    private static ChatSpeechController fromEnvironment(Consumer<String> warningSink, boolean muted) {
         if (FishAudioConfig.isSelected()) {
             try {
                 FishAudioConfig config = FishAudioConfig.fromEnvironment();
                 ChatSpeechController controller = fromFishConfig(
-                        config, new FishAudioClient(config), new AudioPlayerService(), warningSink);
+                        config, new FishAudioClient(config), new AudioPlayerService(), warningSink, muted);
                 System.out.println("CLOSURE_VOICE_CONFIGURED fish model=" + config.getModel());
                 return controller;
             } catch (FishAudioConfig.MissingApiKeyException exception) {
-                return fromMissingFishKey(exception, new AudioPlayerService(), warningSink);
+                return fromMissingFishKey(exception, new AudioPlayerService(), warningSink, muted);
             } catch (RuntimeException exception) {
                 return new ChatSpeechController(true, warningSink, exception, true);
             }
@@ -123,7 +140,7 @@ public final class ChatSpeechController implements AutoCloseable {
                     "本地语音配置不存在：" + GptSovitsConfig.localConfigPath());
             String backend = System.getenv(GptSovitsConfig.ENV_BACKEND);
             if (backend == null || backend.isBlank()) {
-                return fromBundledVoice(autoSpeakEnabled, new AudioPlayerService(), warningSink, cause, false);
+                return fromBundledVoice(autoSpeakEnabled, new AudioPlayerService(), warningSink, cause, false, muted);
             }
             return unavailable(autoSpeakEnabled, warningSink, cause);
         }
@@ -141,7 +158,7 @@ public final class ChatSpeechController implements AutoCloseable {
                     voiceProfileRegistry,
                     config.isAutoSpeakEnabled(),
                     warningSink,
-                    config.isQwenTts()
+                    config.isQwenTts(), false, muted
             );
         } catch (RuntimeException exception) {
             return unavailable(autoSpeakEnabled, warningSink, exception);
@@ -150,21 +167,32 @@ public final class ChatSpeechController implements AutoCloseable {
 
     static ChatSpeechController fromFishConfig(FishAudioConfig config, VoiceSynthesisClient client,
                                                VoiceAudioPlayer player, Consumer<String> warningSink) {
+        return fromFishConfig(config, client, player, warningSink, false);
+    }
+
+    private static ChatSpeechController fromFishConfig(FishAudioConfig config, VoiceSynthesisClient client,
+                                                       VoiceAudioPlayer player, Consumer<String> warningSink, boolean muted) {
         var profiles = new VoiceProfileRegistry(
                 Map.of(SpeechEmotion.NEUTRAL, config.getVoiceProfile()), warningSink, true);
         return new ChatSpeechController(SpeechService.forHostedVoice(client, player),
-                profiles, config.isAutoSpeakEnabled(), warningSink, false, true);
+                profiles, config.isAutoSpeakEnabled(), warningSink, false, true, muted);
     }
 
     /** Finite recordings reuse the ordinary request, stop, mute and playback lifecycle. */
     static ChatSpeechController fromBundledVoice(boolean autoSpeakEnabled, VoiceAudioPlayer player,
                                                  Consumer<String> warningSink, Throwable dynamicUnavailable,
                                                  boolean hostedVoice) {
+        return fromBundledVoice(autoSpeakEnabled, player, warningSink, dynamicUnavailable, hostedVoice, false);
+    }
+
+    private static ChatSpeechController fromBundledVoice(boolean autoSpeakEnabled, VoiceAudioPlayer player,
+                                                         Consumer<String> warningSink, Throwable dynamicUnavailable,
+                                                         boolean hostedVoice, boolean muted) {
         try {
             var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, BundledFixedPhrases.profile()),
                     warningSink, true);
             return new ChatSpeechController(SpeechService.forHostedVoice(new BundledVoiceClient(dynamicUnavailable), player),
-                    profiles, autoSpeakEnabled, warningSink, false, hostedVoice);
+                    profiles, autoSpeakEnabled, warningSink, false, hostedVoice, muted);
         } catch (RuntimeException exception) {
             return new ChatSpeechController(autoSpeakEnabled, warningSink, exception, hostedVoice);
         }
@@ -172,8 +200,13 @@ public final class ChatSpeechController implements AutoCloseable {
 
     static ChatSpeechController fromMissingFishKey(FishAudioConfig.MissingApiKeyException exception,
                                                    VoiceAudioPlayer player, Consumer<String> warningSink) {
+        return fromMissingFishKey(exception, player, warningSink, false);
+    }
+
+    private static ChatSpeechController fromMissingFishKey(FishAudioConfig.MissingApiKeyException exception,
+                                                           VoiceAudioPlayer player, Consumer<String> warningSink, boolean muted) {
         if (exception.hasBundledPhrases()) {
-            return fromBundledVoice(exception.isAutoSpeakEnabled(), player, warningSink, exception, true);
+            return fromBundledVoice(exception.isAutoSpeakEnabled(), player, warningSink, exception, true, muted);
         }
         return new ChatSpeechController(exception.isAutoSpeakEnabled(), warningSink, exception, true);
     }
@@ -196,23 +229,46 @@ public final class ChatSpeechController implements AutoCloseable {
     }
 
     public synchronized boolean isAutoSpeakEnabled() {
-        return autoSpeakEnabled;
+        return autoSpeakEnabled && !muted;
     }
 
-    public void setAutoSpeakEnabled(boolean autoSpeakEnabled) {
-        boolean shouldStop;
-        synchronized (this) {
-            shouldStop = this.autoSpeakEnabled && !autoSpeakEnabled;
-            this.autoSpeakEnabled = autoSpeakEnabled;
+    public void setAutoSpeakEnabled(boolean enabled) {
+        synchronized (requestLock) {
+            setSpeechMode(enabled, muted);
         }
+    }
 
-        if (shouldStop) {
+    /** Global pet mute is independent of the configured voice and individual views' opt-ins. */
+    public void setMuted(boolean mute) {
+        synchronized (requestLock) {
+            setSpeechMode(autoSpeakEnabled, mute);
+        }
+    }
+
+    private void setSpeechMode(boolean enabled, boolean mute) {
+        boolean wasEnabled = isAutoSpeakEnabled();
+        synchronized (this) {
+            autoSpeakEnabled = enabled;
+            muted = mute;
+        }
+        boolean nowEnabled = isAutoSpeakEnabled();
+        if (wasEnabled == nowEnabled) return;
+        if (!nowEnabled) {
+            if (speechService != null) speechService.cancelWarmUp();
             stop();
+            if (readyForSpeechFuture != null && !readyForSpeechFuture.isDone()) {
+                readyForSpeechFuture.cancel(false);
+                readyForSpeechFuture = null;
+            }
+        } else if (speechService != null && readyForSpeechFuture == null) {
+            readyForSpeechFuture = startWarmUp();
         }
     }
 
     public CompletableFuture<Void> readyForSpeechFuture() {
-        return readyForSpeechFuture;
+        synchronized (requestLock) {
+            return readyForSpeechFuture == null ? CompletableFuture.completedFuture(null) : readyForSpeechFuture;
+        }
     }
 
     public boolean usesLocalQwen() {
@@ -425,7 +481,10 @@ public final class ChatSpeechController implements AutoCloseable {
 
     @Override
     public void close() {
-        stop();
+        synchronized (requestLock) {
+            if (speechService != null) speechService.cancelWarmUp();
+            stop();
+        }
     }
 
     private long startNewRequest(Object owner) {
