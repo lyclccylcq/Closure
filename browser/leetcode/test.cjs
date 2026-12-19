@@ -30,7 +30,7 @@ function observer() {
   const window = {addEventListener};
   window.top = window;
   const ctx = vm.createContext({
-    URL, AbortController, window, performance, location: {href},
+    URL, AbortController, window, performance, location: {href}, setTimeout, clearTimeout,
     chrome: {runtime: {id: origin.id, onConnect}},
     setInterval(fn) { timer = fn; return 1; }, clearInterval() { timer = null; },
     document: {addEventListener, hasFocus: () => focused, hidden: false},
