@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0084",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "力扣陪练同步本题代码、停笔询问与逐次发送确认",
+  "objective": "用户希望在力扣中国站练习时，无需复制粘贴即可实时预览本题代码，只有本人点头后才交给模型。按实际试用反馈，写过代码后单独停笔约二十秒也应先问一句。",
+  "architecture": [
+    "Codex direct implementation in an isolated origin/main worker. Retain the scoped test policy, review, CI and authorized delivery gates.",
+    "仅在用户为当前普通练习文档明确开启代码同步时，读取可识别编辑器的完整当前内容。通过原有 Native Messaging 和私有本机连接传输有界快照。保留不读取代码的状态模式。",
+    "桌宠本地短时预览，允许删改或切到只找思路。逐次确认后发送可见材料，变更或失效时清除旧结果，沿用受限主题与四级提示。",
+    "有编辑后的安静时段与连续失败后的停顿分开判断，保留冷却、静默、拒绝和前台限制，提供连接与停笔反馈。"
+  ],
+  "non_goals": [
+    "不新增常驻站点权限，不拦截网络、不抓取题库、登录状态或其他页面，不读写系统剪贴板，不改写、执行或提交用户代码，不用于竞赛和考核。",
+    "不将同步内容写入日志、聊天、长期记忆或磁盘，不将暂存内容自动发给远端，不输出完整答案，不调用真实 AI 或语音服务验证。",
+    "不修改用户浏览器配置，不强制开启扩展或代替用户同意发送。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "docs/leetcode-coach.md",
+    "browser/leetcode/*",
+    "scripts/leetcode_bridge.py",
+    "scripts/tests/test_leetcode_bridge.py",
+    "src/main/java/app/coach/*.java",
+    "src/test/java/app/coach/*.java",
+    "src/main/java/app/ui/coach/*.java",
+    "src/test/java/app/ui/coach/*.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "单题明确选择状态或同步，只有代码模式可读取前台普通题页当前编辑器，正确传输完整文本，无法确认完整性或超限时明确提示。",
+      "verification": "扩展契约测试和隔离 Chrome 编辑器回放，覆盖授权范围、前后台、文档绑定、过期读、变更去重与降级。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "转发程序和桌宠对启用模式、帧长度、字段、题目、文本上限和作用域独立校验，拒绝不合规内容。",
+      "verification": "测试真实临时套接字、注册与双端协议，含 Unicode、错误数据和状态模式注入拒绝。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "预览自动填入本题代码且可删改或仅求思路。同步、询问与预览均不请求模型。每次明确确认只分析当次可见材料，旧回复不可覆盖新代码。",
+      "verification": "原生窗口与模型替身验证实时预览、零自动调用、变更、四层提示、取消、切页与清空。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "编辑后前台停笔约二十秒无需判错也能询问，初次读题、继续输入、判题中、后台、拒绝、冷却和免打扰不会误报。保留三次同类失败路径。",
+      "verification": "可控时间测试、桌宠状态展示和浏览器到桌宠真实计时回放。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "文档与交付包含开启、确认、升级、限制与退出方式，保持原安装路径，给出端到端验证边界。",
+      "verification": "核验使用说明、精确提交范围、相关检查、合并树、主线 CI、实际交付和离线启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "网站编辑器接口和页面布局可能随版本变化。真实站点识别率、使用者感受与模型提示质量需实际练习验证。确认后已发出的材料不能追回。"
+  ],
+  "rollback": "在扩展停止本题或仅监测状态。回退到原桌面版本与配套扩展、转发程序。无需数据库迁移。",
+  "review_budget": {
+    "max_diff_bytes": 125000
+  }
+}
