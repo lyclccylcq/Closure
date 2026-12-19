@@ -10,6 +10,9 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.function.IntConsumer;
 import java.util.Map;
 
 import static app.ui.chat.ProjectReviewPane.*;
@@ -23,8 +26,11 @@ final class ProjectReviewProposal extends HBox {
     private final CheckBox spaces = new CheckBox("显示空白");
     private final ScrollPane changes = scroll(comparison);
     private FileChange selected;
+    private final Set<Integer> picked = new LinkedHashSet<>();
 
-    ProjectReviewProposal(ChatProjectProposal proposal) {
+    Set<Integer> selectedFiles() { return Set.copyOf(picked); }
+
+    ProjectReviewProposal(ChatProjectProposal proposal, IntConsumer count) {
         super(16);
         setId("review-proposal");
         getStyleClass().add("review-body");
@@ -35,7 +41,7 @@ final class ProjectReviewProposal extends HBox {
             getChildren().add(grow(empty));
             return;
         }
-        var index = new VBox(8, row(title("涉及文件"), spacer(), muted(proposal.files().size() + " 份")));
+        var index = new VBox(8, row(title("选择要写入的文件"), spacer(), muted(proposal.files().size() + " 份")));
         index.getStyleClass().add("review-results");
         for (var file : proposal.files()) {
             var label = file.source() + "   " + file.name();
@@ -45,7 +51,17 @@ final class ProjectReviewProposal extends HBox {
             button.setMinWidth(0);
             button.setMaxWidth(Double.MAX_VALUE);
             button.getStyleClass().add("proposal-file");
-            index.getChildren().add(button);
+            var pick = new CheckBox();
+            pick.setId("review-pick-" + file.source());
+            pick.setAccessibleText("选入第 " + file.source() + " 份文件 " + file.name());
+            pick.setTooltip(new Tooltip("只选中这一份文件的修改建议"));
+            pick.setMinWidth(Region.USE_PREF_SIZE);
+            pick.setOnAction(event -> {
+                if (pick.isSelected()) picked.add(file.source());
+                else picked.remove(file.source());
+                count.accept(picked.size());
+            });
+            index.getChildren().add(row(pick, grow(button)));
             buttons.put(file, button);
         }
         tests.setId("review-tests");

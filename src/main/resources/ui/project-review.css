@@ -29,3 +29,26 @@
 .review-page .proposal-old .label { -fx-text-fill: #ffbbcc; }
 .review-page .proposal-new .label { -fx-text-fill: #a3eed3; }
 .review-page .proposal-why { -fx-padding: 10 12; -fx-text-fill: #d1d4ef; }
+
+.review-page #review-plan-spaces { -fx-text-fill: #bbcee4; -fx-font-size: 12px; }
+.review-page #review-plan-root { -fx-text-fill: #c8d9f5; -fx-padding: 2 0; -fx-font-size: 13px; }
+.review-page #review-impact { -fx-text-fill: #f7cd91; }
+.review-page #review-commit {
+    -fx-background-color: #224561;
+    -fx-border-color: #82dafe;
+    -fx-text-fill: white;
+}
+.review-page #review-commit:hover, .review-page #review-commit:focused {
+    -fx-background-color: #256488;
+    -fx-border-color: white;
+}
+.review-page .edit-result {
+    -fx-background-color: #1a1d30;
+    -fx-background-radius: 6;
+    -fx-padding: 12 14;
+}
+.review-page .edit-result .review-paragraph { -fx-padding: 0; }
+.review-page .edit-alert { -fx-text-fill: #ffbe9d; }
+.review-page .edit-ok { -fx-text-fill: #a0edcb; }
+.review-page .edit-result .review-title { -fx-font-size: 13px; }
+.review-page .check-box:focused .box { -fx-border-color: #a1e0ff; }

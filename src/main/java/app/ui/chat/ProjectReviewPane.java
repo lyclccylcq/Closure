@@ -1,6 +1,8 @@
 package app.ui.chat;
 
 import app.service.ChatProjectAnalysis;
+import app.service.ChatProjectEdits;
+import app.service.ChatProjectEdits.Plan;
 import app.service.ChatProjectAnalysis.Answer;
 import app.service.ChatProjectAnalysis.Observation;
 import app.service.ChatProjectMaterials;
@@ -21,15 +23,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** A transient page with a deliberate local preview, confirmation and read-only result. */
+/** Temporary materials with separate, explicit consent for sending and for local actions. */
 final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     static final String LOCAL_NOTE = "仅在本机预览。核对后再决定是否发送，每轮最多 20 KiB。";
     private final Path directory;
     private final BiConsumer<Path, Consumer<List<Path>>> chooser;
     private final ChatProjectAnalysis analysis;
+    private final ProjectReviewHistory history;
+    private final Runnable refresh;
+    private Plan pending;
+    private Runnable returnFromPlan;
+    private AtomicBoolean running;
     private final TextArea question = input("question", "希望可露检查什么？例如，为什么空列表会让这次调用失败？");
     private final TextArea error = input("error", "可贴入报错或调用栈，请先移除个人信息和凭据。");
     private final Label status = muted(LOCAL_NOTE);
@@ -52,11 +60,13 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
 
     ProjectReviewPane(Path directory, ProjectChanges.Snapshot summary,
                       BiConsumer<Path, Consumer<List<Path>>> chooser,
-                      ChatProjectAnalysis analysis, Runnable exit) {
+                      ChatProjectAnalysis analysis, ProjectReviewHistory history, Runnable refresh, Runnable exit) {
         this.directory = directory;
         this.snapshot = summary;
         this.chooser = chooser;
         this.analysis = analysis;
+        this.history = history;
+        this.refresh = refresh;
         setId("review-page");
         getStyleClass().add("review-page");
         getStylesheets().add(ProjectReviewPane.class.getResource("/ui/project-review.css").toExternalForm());
@@ -73,7 +83,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         location.setPrefWidth(0);
         location.setGraphic(WorkbenchTheme.accent("read-only"));
         var back = action("back", "返回会话", exit);
-        back.setTooltip(new Tooltip("返回时清空本轮材料和结果"));
+        back.setTooltip(new Tooltip("返回会清空本轮材料并请求停止后续操作。本机操作记录保留。"));
         clear.getStyleClass().add("review-minor");
         var header = row(WorkbenchTheme.logo(), heading, phase, grow(location), clear, back);
         header.getStyleClass().add("workbench-toolbar");
@@ -86,7 +96,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         setBottom(bottom);
         check.setGraphic(WorkbenchTheme.glyph("changes"));
         check.setTooltip(new Tooltip("核对材料后，请可露定位问题并列出检查方法"));
-        suggest.setTooltip(new Tooltip("核对材料后，请可露提出修改和关联测试。不会写入文件。"));
+        suggest.setTooltip(new Tooltip("核对材料后，请可露提出修改和关联测试。写入需另行确认。"));
         primary(check);
 
         var clearError = action("remove-error", "清空报错", () -> error.setText(""));
@@ -107,7 +117,9 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         editor.getStyleClass().add("review-body");
         setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ESCAPE) {
-                if (waiting) stop();
+                if (running != null) requestStop();
+                else if (pending != null) dismiss(pending);
+                else if (waiting) stop();
                 else if (reader != null && materials != null) {
                     ++generation;
                     reader.interrupt();
@@ -130,7 +142,8 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     }
 
     private void busy(boolean value) {
-        if (getCenter() instanceof ProjectReviewChanges picker) picker.setDisable(value);
+        if (getCenter() instanceof ProjectReviewChanges || getCenter() instanceof ProjectReviewProposal
+                || getCenter() instanceof ProjectReviewResults) getCenter().setDisable(value);
         footer.setDisable(value);
         editor.setDisable(value || materials == null);
         check.setDisable(value || materials == null);
@@ -145,7 +158,10 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
             try {
                 T value = read.call();
                 Platform.runLater(() -> {
-                    if (closed || ticket != generation) return;
+                    if (closed || ticket != generation) {
+                        if (value instanceof Checked checked) checked.plan().close();
+                        return;
+                    }
                     reader = null;
                     busy(false);
                     then.accept(value);
@@ -256,8 +272,9 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     }
 
     private void edit(String note) {
+        discardPlan();
         setCenter(editor);
-        footer.getChildren().setAll(structure, suggest, check);
+        footer.getChildren().setAll(action("history", "操作记录", () -> showHistory(0)), structure, suggest, check);
         phase.setText("本机预览");
         status.setText(note);
         busy(false);
@@ -286,7 +303,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         setCenter(preview);
         phase.setText("等待确认");
         status.setText(proposal
-                ? "请先检查隐私。只向当前模型发送上方材料。只预览修改和测试建议，不写文件，不执行测试。"
+                ? "请先检查隐私。只向当前模型发送上方材料。生成建议不写文件，写入需另行确认。"
                 : "请检查凭据和私人信息。仅向当前模型发送上方材料，不带入会话或记忆。");
         // Keep the confirmation away from the previous button's hit area, even on double click.
         var send = action("send", "确认发送", () -> {
@@ -332,11 +349,160 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     private void showProposal(ChatProjectProposal proposal) {
         phase.setText("修改建议");
         boolean empty = proposal.files().isEmpty();
-        setCenter(new ProjectReviewProposal(proposal));
+        var preview = new Button("核对写入");
+        preview.setId("review-prepare");
+        preview.getStyleClass().add("workbench-action");
+        preview.setMinWidth(Region.USE_PREF_SIZE);
+        preview.setDisable(true);
+        primary(preview);
+        var changes = new ProjectReviewProposal(proposal, count -> {
+            preview.setDisable(count == 0);
+            preview.setText(count == 0 ? "核对写入" : "核对写入 " + count + " 份");
+        });
+        preview.setOnAction(event -> {
+            if (getCenter() != changes) return;
+            var ids = changes.selectedFiles();
+            preparePlan(() -> ChatProjectEdits.prepare(proposal, ids), 0);
+        });
+        setCenter(changes);
         status.setText(empty ? "本次没有可预览的修改。可返回调整问题或材料。"
-                : "这是发送时的快照。建议来自模型，尚未修改文件或运行测试。");
+                : "建议来自模型。勾选后可核对写入范围，尚未修改文件或运行测试。");
         footer.getChildren().setAll(action("discard", empty ? "调整材料" : "放弃建议",
                 () -> edit("材料已保留，再次发送需重新确认。")));
+        if (!empty) footer.getChildren().add(preview);
+    }
+
+    private void showHistory(int focus) {
+        if (closed || materials == null || running != null || reader != null) return;
+        if (history.busy()) {
+            status.setText("上一批操作正在收尾，完成后可查阅记录。");
+            return;
+        }
+        var entries = history.records(materials);
+        var results = new ProjectReviewResults(entries, focus, (entry, ids) ->
+                preparePlan(() -> entry.receipt().prepareUndo(ids), entry.number()));
+        setCenter(results);
+        phase.setText("操作记录");
+        status.setText("工作台只在本机内存中保留最近 " + ProjectReviewHistory.LIMIT + " 次操作，退出后不可撤销。");
+        footer.getChildren().setAll(action("history-back", "返回材料", () -> edit(LOCAL_NOTE)));
+        if (!entries.isEmpty()) footer.getChildren().add(action("forget", "清除本项目记录", () -> {
+            if (getCenter() == results) confirmForget();
+        }));
+    }
+
+    private void confirmForget() {
+        var warning = new VBox(14);
+        warning.getStyleClass().add("review-body");
+        var back = action("keep-records", "保留记录", () -> showHistory(0));
+        var remove = action("forget-confirm", "确认清除记录", () -> {
+            if (getCenter() != warning || closed) return;
+            if (history.clear(materials)) showHistory(0);
+            else status.setText("请等当前操作结束后再清除。");
+        });
+        warning.getChildren().addAll(title("清除本项目的操作记录？"), paragraph(materials.project().toString()),
+                paragraph("将一并清除这个项目的撤销副本，之后无法通过可露恢复。磁盘上的项目文件保持原样。"),
+                row(back, remove));
+        setCenter(warning);
+        phase.setText("清除记录");
+        status.setText("其他项目的记录会保留。");
+        footer.getChildren().clear();
+        back.requestFocus();
+    }
+
+    private record Checked(Plan plan, List<Integer> changed) { }
+
+    private void preparePlan(Callable<Plan> prepare, int undoOf) {
+        if (closed || reader != null || waiting || running != null || pending != null) return;
+        if (history.busy()) {
+            status.setText("上一批操作正在收尾，请稍后再核对。");
+            return;
+        }
+        status.setText("正在本机复核所选文件…");
+        load(() -> {
+            Plan plan = prepare.call();
+            return new Checked(plan, plan.changedSources());
+        }, checked -> showConfirmation(checked, undoOf));
+    }
+
+    private void showConfirmation(Checked checked, int undoOf) {
+        Node previous = getCenter();
+        var previousActions = List.copyOf(footer.getChildren());
+        String previousPhase = phase.getText();
+        Plan plan = checked.plan();
+        pending = plan;
+        returnFromPlan = () -> {
+            setCenter(previous);
+            footer.getChildren().setAll(previousActions);
+            phase.setText(previousPhase);
+            status.setText("已放弃本次确认。可以调整选择，文件保持原样。");
+        };
+        var page = new ProjectReviewExecution(plan, checked.changed(), () -> dismiss(plan), () -> {
+            if (checked.changed().isEmpty()) execute(plan, undoOf);
+        });
+        setCenter(page);
+        footer.getChildren().clear();
+        phase.setText(plan.undo() ? "确认撤销" : "确认写入");
+        status.setText(checked.changed().isEmpty()
+                ? "仅操作受信的本机项目。请暂停其他写入。中途停止不会恢复已完成的文件。"
+                : "返回后可排除有变化的文件。若要调整建议，请重新选择材料。");
+    }
+
+    private void dismiss(Plan plan) {
+        if (pending != plan || closed) return;
+        var back = returnFromPlan;
+        discardPlan();
+        back.run();
+    }
+
+    private void discardPlan() {
+        if (pending != null) pending.close();
+        pending = null;
+        returnFromPlan = null;
+    }
+
+    private void requestStop() {
+        if (running == null) return;
+        running.set(true);
+        status.setText("已请求停止，正在核对已完成的操作…");
+        footer.setDisable(true);
+    }
+
+    private void execute(Plan plan, int undoOf) {
+        if (closed || pending != plan || running != null) return;
+        pending = null;
+        returnFromPlan = null;
+        long ticket = ++generation;
+        running = new AtomicBoolean();
+        clear.setDisable(true);
+        getCenter().setDisable(true);
+        phase.setText(plan.undo() ? "撤销中" : "写入中");
+        status.setText("正在复核整批文件…");
+        footer.getChildren().setAll(action("stop-execution", "停止后续", this::requestStop));
+        history.start(materials, plan, undoOf, running, source -> Platform.runLater(() -> {
+            if (!closed && generation == ticket && running != null && !running.get())
+                status.setText("正在处理第 " + source + " 份材料…");
+        })).whenComplete((entry, error) -> Platform.runLater(() -> {
+            var invalidated = new java.util.HashSet<String>();
+            if (entry != null) for (var outcome : entry.receipt().outcomes()) {
+                switch (outcome.state()) {
+                    case WRITTEN, UNDONE, CONFLICT, UNVERIFIED -> invalidated.add(outcome.name());
+                    default -> { }
+                }
+            }
+            if (!invalidated.isEmpty()) refresh.run();
+            if (closed || generation != ticket) return;
+            running = null;
+            busy(false);
+            if (error != null) {
+                edit("这次操作没有可核对的结果。请检查实际文件，再重新选择。");
+                return;
+            }
+            if (!invalidated.isEmpty()) {
+                snapshot = null;
+                files.invalidate(invalidated);
+            }
+            showHistory(entry.number());
+        }));
     }
 
     private void display(Review review, Answer answer) {
@@ -401,6 +567,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     }
 
     private void clear() {
+        if (closed || running != null || reader != null) return;
         ++generation;
         analysis.cancel();
         waiting = false;
@@ -412,6 +579,8 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
 
     @Override public void close() {
         closed = true;
+        if (running != null) running.set(true);
+        discardPlan();
         ++generation;
         if (reader != null) reader.interrupt();
         git.close();
@@ -442,7 +611,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         return button;
     }
 
-    private static void primary(Button button) {
+    static void primary(Button button) {
         button.getStyleClass().add("review-primary");
         ChatStyles.chamfer(button, 8);
     }

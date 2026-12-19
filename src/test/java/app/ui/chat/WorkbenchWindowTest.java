@@ -338,6 +338,237 @@ class WorkbenchWindowTest {
         }
     }
 
+    private javafx.scene.control.CheckBox pick(String id) {
+        return (javafx.scene.control.CheckBox)view().lookup("#review-" + id);
+    }
+
+    private void requestEdits(BlockingQueue<ChatWindowLifecycleTest.Client> created) throws Exception {
+        fx(() -> { button("review-add").fire(); return null; });
+        await(() -> materials().getItems().size() == 2);
+        fx(() -> {
+            material("question").setText("把第一处返回值改成二，示例也同步修改。");
+            button("review-suggest").fire();
+            button("review-send").fire();
+            return null;
+        });
+        var client = created.poll(5, TimeUnit.SECONDS);
+        assertNotNull(client);
+        var call = client.take();
+        call.listener().onToken("""
+                {"summary":"调整返回值及示例。","files":[
+                  {"source":1,"edits":[{"first":2,"before":["    int value = 1;"],
+                    "after":["    int value = 2;"],"why":"更新默认返回值。"}],
+                   "tests":[{"step":"读取返回值。","expect":"得到二。"}]},
+                  {"source":2,"edits":[{"first":1,"before":["expected 1"],
+                    "after":["expected 2"],"why":"更新文档示例。"}],
+                   "tests":[{"step":"核对示例。","expect":"与输出一致。"}]}]}
+                """);
+        call.listener().onComplete();
+        await(() -> pick("pick-2") != null);
+        assertTrue(client.calls.isEmpty());
+    }
+
+    private void commitEdits(String resultId) throws Exception {
+        fx(() -> {
+            Button commit = button("review-commit");
+            assertFalse(commit.isDisabled());
+            commit.fire();
+            commit.fire();
+            assertTrue(button("review-clear").isDisabled());
+            assertNotNull(button("review-stop-execution"));
+            return null;
+        });
+        await(() -> button(resultId) != null && suggestionLabel("state-1") != null);
+    }
+
+    @Test void explicitPerFileWriteAndUndoRetainOnlyLocalHistoryAndProtectLaterChanges() throws Exception {
+        previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
+        prepareSpeech();
+        var root = Files.createDirectory(temporary.resolve("工程样例"));
+        var other = Files.createDirectory(temporary.resolve("另一个目录"));
+        String before = "class Service {\r\n    int value = 1;\r\n}\r\n";
+        var source = Files.writeString(root.resolve("Service.java"), before);
+        var example = Files.writeString(root.resolve("Example.txt"), "expected 1\n");
+        var created = new LinkedBlockingQueue<ChatWindowLifecycleTest.Client>();
+        var registry = new app.memory.Conversations(temporary.resolve("sessions"), () -> {
+            var client = new ChatWindowLifecycleTest.Client();
+            created.add(client);
+            return client;
+        });
+        try {
+            swing(() -> {
+                window = new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE);
+                window.setSize(904, 590);
+                window.setVisible(true);
+                return null;
+            });
+            window.whenReady().get(10, TimeUnit.SECONDS);
+            await(() -> editor() != null);
+            var chat = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(chat);
+            fx(() -> {
+                view().setSourceChooser((directory, accept) -> accept.accept(List.of(source, example)));
+                view().openProject(root);
+                return null;
+            });
+            readyReview();
+            requestEdits(created);
+            var position = fx(() -> {
+                assertTrue(button("review-prepare").isDisabled());
+                assertFalse(pick("pick-1").isSelected());
+                assertFalse(pick("pick-2").isSelected());
+                button("review-change-2").fire();
+                assertTrue(button("review-prepare").isDisabled());
+                pick("pick-1").fire();
+                capture("edits-selection");
+                var next = button("review-prepare");
+                assertFullyVisible("review-prepare");
+                var bounds = next.localToScene(next.getBoundsInLocal());
+                next.fire();
+                return bounds;
+            });
+            await(() -> button("review-commit") != null);
+            var stale = fx(() -> {
+                capture("edits-preview");
+                assertFullyVisible("review-commit");
+                assertFullyVisible("review-revise-plan");
+                var button = button("review-commit");
+                assertFalse(position.intersects(button.localToScene(button.getBoundsInLocal())));
+                String diff = material("exact-changes").getText();
+                assertTrue(diff.contains(root.toRealPath().toString()));
+                assertTrue(diff.contains("Service.java"));
+                assertFalse(diff.contains("Example.txt"));
+                assertTrue(diff.contains("− 2 │     int value = 1;"));
+                assertTrue(diff.contains("+ 2 │     int value = 2;"));
+                assertFalse(material("exact-changes").isEditable());
+                pick("plan-spaces").fire();
+                assertTrue(material("exact-changes").getText().contains("····int"));
+                view().lookup("#review-page").fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                        KeyCode.ESCAPE, false, false, false, false));
+                assertTrue(pick("pick-1").isSelected());
+                button.fire();
+                assertNull(button("review-commit"));
+                button("review-prepare").fire();
+                return button;
+            });
+            await(() -> button("review-commit") != null);
+            fx(() -> { stale.fire(); return null; });
+            assertEquals(before, Files.readString(source));
+            commitEdits("review-record-1");
+            assertEquals(before.replace("1;", "2;"), Files.readString(source));
+            assertEquals("expected 1\n", Files.readString(example));
+            fx(() -> {
+                capture("edits-success");
+                assertEquals("已写入", suggestionLabel("state-1").getText());
+                assertNull(suggestionLabel("state-2"));
+                assertNull(button("review-record-2"));
+                assertTrue(button("review-undo-preview").isDisabled());
+                assertFullyVisible("review-undo-preview");
+                button("review-history-back").fire();
+                assertEquals(1, materials().getItems().size());
+                assertTrue(material("source").getText().contains("expected 1"));
+                assertFalse(material("question").getText().isEmpty());
+                view().openProject(other);
+                return null;
+            });
+            readyReview();
+            fx(() -> {
+                button("review-history").fire();
+                assertNull(button("review-record-1"));
+                view().openProject(root);
+                return null;
+            });
+            readyReview();
+            fx(() -> { button("review-history").fire(); return null; });
+            await(() -> pick("revert-1") != null);
+            fx(() -> {
+                pick("revert-1").fire();
+                button("review-undo-preview").fire();
+                return null;
+            });
+            await(() -> button("review-commit") != null);
+            fx(() -> {
+                capture("edits-reverse");
+                assertTrue(button("review-commit").getText().contains("撤销"));
+                assertTrue(material("exact-changes").getText().contains("+ 2 │     int value = 1;"));
+                button("review-revise-plan").fire();
+                assertTrue(pick("revert-1").isSelected());
+                button("review-undo-preview").fire();
+                return null;
+            });
+            await(() -> button("review-commit") != null);
+            assertEquals(before.replace("1;", "2;"), Files.readString(source));
+            commitEdits("review-record-2");
+            assertEquals(before, Files.readString(source));
+            fx(() -> {
+                assertEquals("已撤销", suggestionLabel("state-1").getText());
+                button("review-record-1").fire();
+                assertNull(pick("revert-1"));
+                button("review-history-back").fire();
+                return null;
+            });
+            requestEdits(created);
+            fx(() -> {
+                pick("pick-1").fire();
+                pick("pick-2").fire();
+                button("review-prepare").fire();
+                return null;
+            });
+            await(() -> button("review-commit") != null);
+            commitEdits("review-record-3");
+            assertEquals("expected 2\n", Files.readString(example));
+            Files.writeString(example, "subsequent edit\n");
+            fx(() -> {
+                pick("revert-1").fire();
+                pick("revert-2").fire();
+                button("review-undo-preview").fire();
+                return null;
+            });
+            await(() -> suggestionLabel("changed") != null);
+            fx(() -> {
+                capture("edits-changed");
+                assertTrue(button("review-commit").isDisabled());
+                assertTrue(suggestionLabel("changed").getText().contains("2"));
+                button("review-revise-plan").fire();
+                pick("revert-2").fire();
+                button("review-undo-preview").fire();
+                return null;
+            });
+            await(() -> button("review-commit") != null);
+            Files.writeString(source, "// later edit\n");
+            commitEdits("review-record-4");
+            fx(() -> {
+                capture("edits-conflict");
+                assertEquals("冲突", suggestionLabel("state-1").getText());
+                button("review-forget").fire();
+                button("review-keep-records").fire();
+                return null;
+            });
+            await(() -> button("review-record-4") != null);
+            fx(() -> {
+                button("review-forget").fire();
+                button("review-forget-confirm").fire();
+                assertNull(button("review-forget"));
+                assertNull(button("review-record-1"));
+                button("review-history-back").fire();
+                return null;
+            });
+            assertEquals("// later edit\n", Files.readString(source));
+            assertEquals("subsequent edit\n", Files.readString(example));
+            assertTrue(created.isEmpty());
+            assertTrue(chat.calls.isEmpty());
+            assertTrue(spoken.isEmpty());
+            assertTrue(registry.read(s -> s.transcript("daily", false).isEmpty()).get(5, TimeUnit.SECONDS));
+            System.out.println("CLOSURE_LOCAL_EDITS_PASS explicit=true subset=true stale=true conflict=true undo=true");
+        } finally {
+            if (window != null) {
+                swing(() -> { window.dispose(); return null; });
+                fx(() -> null);
+            }
+            registry.close();
+        }
+    }
+
     @Test void navigatesOnlySelectedImportsLocallyAndExplicitlyAttachesTheSameSummary() throws Exception {
         previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
         prepareSpeech();

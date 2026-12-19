@@ -35,6 +35,7 @@ final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
     private HandoffPane handoff;
+    private final ProjectReviewHistory projectHistory = new ProjectReviewHistory();
     private ProjectReviewPane projectReview;
     private javafx.scene.Node reviewNavigation;
     private java.util.function.BiConsumer<Path, Consumer<java.util.List<Path>>> sourceChooser =
@@ -382,7 +383,8 @@ final class WorkbenchView extends BorderPane {
         Session selected = sessions.getSelectionModel().getSelectedItem();
         if (selected != null) selected.chat.setSpeechActive(false);
         var analysis = conversations == null ? new app.service.ChatProjectAnalysis(() -> null) : conversations.projectAnalysis();
-        projectReview = new ProjectReviewPane(directory, project.summary(), sourceChooser, analysis, this::leaveProjectReview);
+        projectReview = new ProjectReviewPane(directory, project.summary(), sourceChooser, analysis,
+                projectHistory, () -> project.refreshIfSelected(directory), this::leaveProjectReview);
         reviewNavigation = getLeft();
         setLeft(null);
         setCenter(projectReview);
@@ -460,6 +462,7 @@ final class WorkbenchView extends BorderPane {
     void close() {
         closed=true;
         leaveProjectReview();
+        projectHistory.close();
         if (handoff != null) handoff.dispose();
         components.dispose();
         settingsMenu.hide();
