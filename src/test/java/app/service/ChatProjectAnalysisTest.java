@@ -122,6 +122,22 @@ class ChatProjectAnalysisTest {
         }
     }
 
+    @Test void timedOutSuggestionCannotRetryOrPublishALateAnswer() throws Exception {
+        var selected = materials.previewProposal(review.sources(), "", "给修改建议", null);
+        var client = new Fake();
+        try (var service = new ChatProjectAnalysis(() -> client, Duration.ofSeconds(1))) {
+            var pending = service.propose(selected);
+            client.request.get(5, SECONDS);
+            var failure = assertThrows(ExecutionException.class, () -> pending.get(5, SECONDS));
+            assertInstanceOf(TimeoutException.class, failure.getCause());
+            client.cancelled.get(5, SECONDS);
+            client.reply(SUGGESTION);
+            assertTrue(pending.isCompletedExceptionally());
+            assertThrows(IllegalStateException.class, () -> service.propose(selected));
+            assertEquals(1, client.count.get());
+        }
+    }
+
     @Test void changedProposalInputDuringSetupDoesNotSendOrRetry() throws Exception {
         var selection = materials.previewProposal(review.sources(), "", "给修改建议", null);
         var client = new Fake();

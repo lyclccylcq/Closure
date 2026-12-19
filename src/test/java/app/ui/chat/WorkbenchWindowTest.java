@@ -296,11 +296,27 @@ class WorkbenchWindowTest {
             var secondCall = other.take();
             secondCall.listener().onToken("{\"summary\":\"需要明确空值约定。\",\"files\":[]}");
             secondCall.listener().onComplete();
-            await(() -> button("review-discard") != null);
+            await(() -> button("review-discard") != null && suggestionLabel("proposal-summary") != null);
             fx(() -> {
                 assertTrue(suggestionLabel("proposal-summary").getText().contains("约定"));
                 assertNull(button("review-change-1"));
                 capture("proposal-no-change");
+                button("review-discard").fire();
+                button("review-suggest").fire();
+                button("review-send").fire();
+                return null;
+            });
+            var malformed = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(malformed);
+            var bad = malformed.take();
+            bad.listener().onToken("{\"files\":[],\"summary\":\"不应出现的内容\",\"command\":\"bad\"}");
+            bad.listener().onComplete();
+            await(() -> button("review-suggest") != null && !button("review-suggest").isDisabled());
+            fx(() -> {
+                assertTrue(reviewStatus().getText().contains("无法核对"));
+                assertFalse(reviewStatus().getText().contains("不应出现的内容"));
+                assertNull(view().lookup("#review-proposal"));
+                assertEquals(2, materials().getItems().size());
                 button("review-clear").fire();
                 assertTrue(materials().getItems().isEmpty());
                 return null;
