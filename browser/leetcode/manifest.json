@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "可露 · 力扣陪练",
-  "description": "仅在你主动开启的力扣中国站练习页，将本题活动状态交给本机可露。",
-  "version": "1.0.0",
+  "description": "只在你选定的力扣中国站练习页启用。可选本机代码同步，点头后才把预览内容交给模型。",
+  "version": "1.1.0",
   "minimum_chrome_version": "106",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtyYwJ2MPO+6bGTP5zfcqIu29f0P56OCtlD3LWO7uqzlYQJAL1najnix6EQiyonoslyH7YGtYr2MJMwgBIqAhd497xn3fSQHm2CVTF9DI2taZppMCgyx2Qc3xRArBhzyDtq7aw8qqxndmWhmMCW1zbELwpBWCxm1h55e/7/kvq7Kbn0aluVVxuXxCdS30JEjwHQTqOpWC5Odvp53a9yFXYbibPcj4OaKIoOb3d+tLAV+zicllvSMyauaTmRywyUOK0Pj1i44fZt/GN+s04LzlRqEMYF8dk/YqbQTCvlol0dJ44elBPa0IPvUcKnv9VPYXWfQSizD9VvVXFb/DYVIhlwIDAQAB",
   "permissions": [

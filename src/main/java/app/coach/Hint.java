@@ -106,7 +106,7 @@ public record Hint(Topic topic, int line, boolean local) {
 
     public record Material(String problem, String goal, String snippet, boolean debug) {
         public Material {
-            if (goal.length() > 2000 || snippet.length() > 12000 || problem.length() > 160)
+            if (goal.length() > 2000 || snippet.length() > Practice.MAX_CODE || problem.length() > 160)
                 throw new IllegalArgumentException("请缩短材料");
             if (!debug) snippet = "";
         }

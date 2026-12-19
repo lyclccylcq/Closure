@@ -22,7 +22,7 @@ import static app.coach.Practice.Event.*;
 public final class CoachWindow extends JDialog {
     private static final Color BASE = new Color(0x151729), PANEL = new Color(0x21243a),
             TEXT = new Color(0xf0f4ff), DIM = new Color(0xb7bfdc), ACCENT = new Color(0x79e2ed);
-    private static final String QUESTION = "博士，要不要一起看看卡在哪儿了？";
+    private static final String QUESTION = "博士，要不要一起看看这一步？";
     private final JFrame pet;
     private final Supplier<ChatSpeechController> voice;
     private final BooleanSupplier free;
@@ -32,6 +32,9 @@ public final class CoachWindow extends JDialog {
     private final JWindow offer;
     private final Timer focusTransfer;
     private final JLabel status = label("手动模式", ACCENT, 13);
+    private final JLabel connection = label("仅限日常练习。连接后，在扩展里选择同步代码或只看状态。", DIM, 12);
+    private final JLabel sourceInfo = label("粘贴相关片段　行号以这里为准", DIM, 13);
+    private final JButton latest = button("latest", "使用网页原文", false, this::useLatest);
     private final JLabel topic = label("本次材料", TEXT, 15);
     private final JLabel progress = label("提示", ACCENT, 13);
     private final JTextArea goal = input("goal", 3);
@@ -50,6 +53,8 @@ public final class CoachWindow extends JDialog {
     private Hint card;
     private int level;
     private String slug = "";
+    private String liveCode;
+    private boolean sync, filling, modified, outdated;
     private long asked, lastSeen;
     private boolean hidden, pending;
 
@@ -67,6 +72,9 @@ public final class CoachWindow extends JDialog {
         this.session = session;
         this.folder = folder;
         setName("coach");
+        status.setName("status");
+        sourceInfo.setName("source-info");
+        connection.setName("connection");
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         offer = new JWindow(pet);
         focusTransfer = new Timer(650, e -> offer.setVisible(false));
@@ -100,21 +108,24 @@ public final class CoachWindow extends JDialog {
         aloud.addActionListener(e -> { if (!aloud.isSelected()) stopVoice(); });
         hint.setEditable(false);
         hint.setForeground(TEXT);
+        code.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        code.setTabSize(4);
         var body = column();
         body.setBorder(BorderFactory.createEmptyBorder(12, 18, 14, 18));
         body.add(row(label("力扣陪练", TEXT, 20), Box.createHorizontalGlue(), aloud, link));
         body.add(row(status));
-        body.add(row(label("仅限日常练习。扩展只传题目标识和活动状态，不读取代码。", DIM, 12)));
+        body.add(row(connection));
         body.add(Box.createVerticalStrut(8));
         body.add(row(topic));
         body.add(row(idea, debug));
         body.add(row(label("目标、限制或自测现象", DIM, 13)));
         body.add(scroll(goal));
-        snippet.add(row(label("粘贴相关片段　行号以这里为准", DIM, 13)));
+        snippet.add(row(sourceInfo, Box.createHorizontalGlue(), latest));
+        latest.setVisible(false);
         snippet.add(scroll(code));
         snippet.setVisible(false);
         body.add(snippet);
-        body.add(row(label("只将本题标识和上方所选材料发给已配置的模型。请先移除隐私和密钥。", DIM, 12)));
+        body.add(row(label("请先删除隐私和密钥。确认后将题目标识和上方材料发给模型。「找思路」不发代码。", DIM, 12)));
         body.add(row(submit, button("local", "本地提示", false, () -> {
             resetHint();
             present(new Hint.Material("", "", "", debug.isSelected()).general(), -1);
@@ -133,9 +144,18 @@ public final class CoachWindow extends JDialog {
         setSize(574, Math.min(704, GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height - 40));
         setLocationRelativeTo(null);
         var invalidate = new DocumentListener() {
-            public void insertUpdate(DocumentEvent e) { resetHint(); }
-            public void removeUpdate(DocumentEvent e) { resetHint(); }
-            public void changedUpdate(DocumentEvent e) { resetHint(); }
+            public void insertUpdate(DocumentEvent e) { changed(e); }
+            public void removeUpdate(DocumentEvent e) { changed(e); }
+            public void changedUpdate(DocumentEvent e) { changed(e); }
+            private void changed(DocumentEvent e) {
+                if (filling) return;
+                if (sync && e.getDocument() == code.getDocument()) {
+                    modified = true;
+                    if (!outdated) sourceInfo.setText("已修改预览 · 仅发送框内内容");
+                    latest.setEnabled(liveCode != null);
+                }
+                resetHint();
+            }
         };
         goal.getDocument().addDocumentListener(invalidate);
         code.getDocument().addDocumentListener(invalidate);
@@ -158,8 +178,51 @@ public final class CoachWindow extends JDialog {
     private void mode() {
         resetHint();
         snippet.setVisible(debug.isSelected());
-        if (idea.isSelected()) code.setText("");
+        if (!sync && idea.isSelected()) code.setText("");
         revalidate();
+    }
+
+    private void fill(String text) {
+        filling = true;
+        try {
+            code.setText(text);
+            code.setCaretPosition(0);
+        } finally { filling = false; }
+    }
+
+    private void useLatest() {
+        if (liveCode == null) return;
+        modified = outdated = false;
+        fill(liveCode);
+        latest.setEnabled(false);
+        sourceInfo.setText(liveCode.isBlank() ? "编辑器为空" :
+                "已同步 " + liveCode.lines().count() + " 行 · 可在这里删改预览");
+        resetHint();
+    }
+
+    private void snapshot(Practice.Signal signal) {
+        liveCode = signal.code();
+        if (signal.event() == SOURCE) {
+            if (!modified) {
+                useLatest();
+                return;
+            }
+            // Never put removed material back into a user-edited preview on a timer.
+            outdated = true;
+            latest.setEnabled(true);
+            sourceInfo.setText("网页有新版本 · 请重新载入并检查");
+        } else {
+            latest.setEnabled(false);
+            if (!modified) fill("");
+            outdated = modified;
+            sourceInfo.setText(switch (signal.event()) {
+                case TOO_LONG -> "超过 12000 字，未同步 · 可只找思路";
+                case EDIT -> "正在同步网页代码…";
+                case HIDDEN -> "已切到后台 · 已清空网页代码";
+                default -> "读不到完整代码 · 请点一下题目编辑器";
+            });
+        }
+        resetHint();
     }
 
     private void toggle() {
@@ -194,25 +257,48 @@ public final class CoachWindow extends JDialog {
 
     void onSignal(Practice.Signal signal, long time) {
         var event = signal.event();
-        if (event == START) {
+        if (event.opens()) {
             clearProblem("已连接");
             slug = signal.problem();
             topic.setText("当前题目  ·  " + slug);
             topic.setToolTipText(slug);
             practice = new Practice();
+            sync = event == START_SYNC;
+            connection.setText(sync ? "本题代码同步 · 只暂存在本机，确认后才交给模型" :
+                    "只看练习状态 · 未开启代码同步");
+            if (sync) {
+                latest.setVisible(true);
+                latest.setEnabled(false);
+                sourceInfo.setText("请回到练习页，等待编辑器就绪…");
+                debug.setSelected(true);
+                mode();
+            }
             monitor.start();
         }
         if (practice == null || !signal.problem().equals(slug)) return;
         lastSeen = time;
         if (event == TICK) return;
+        if (event.snapshot()) {
+            if (sync && practice.active()) snapshot(signal);
+            return;
+        }
         practice.accept(event, time);
         if (practice.completed()) {
             clearProblem(event == ACCEPTED ? "提交通过，已清空本题" : "本题连接结束，已清空材料");
             return;
         }
-        if (event == ACTIVE || event == START) hidden = false;
+        if (event == ACTIVE || event.opens()) {
+            hidden = false;
+            if (!pending) submit.setEnabled(canSend());
+        }
         if (event == HIDDEN) hidden = true;
-        if (event == EDIT || event == RUN || event == SUBMIT || event == HIDDEN) {
+        if (sync && (event == EDIT || event == HIDDEN)) {
+            if (event == HIDDEN) {
+                goal.setText("");
+                fill("");
+            }
+            snapshot(signal);
+        } else if (event == EDIT || event == RUN || event == SUBMIT || event == HIDDEN) {
             resetHint();
             if (event == EDIT) code.setText("");
         }
@@ -223,7 +309,12 @@ public final class CoachWindow extends JDialog {
             if (event == BLUR) focusTransfer.start();
             else hideOffer();
         }
-        status.setText(practice.status() + (practice.muted() ? "  ·  本题不再主动询问" : ""));
+        updateStatus(time);
+    }
+
+    private void updateStatus(long time) {
+        String note = practice.pauseStatus(time);
+        status.setText(practice.status() + (note.isEmpty() ? "" : "  ·  " + note));
     }
 
     void poll(long time) {
@@ -234,6 +325,7 @@ public final class CoachWindow extends JDialog {
             return;
         }
         if (offer.isVisible() && time - asked >= 15_000) dismiss(false);
+        if (practice.active() && !offer.isVisible()) updateStatus(time);
         if (practice.offer(time, !isFocused() && !pending && pet.isShowing() && free.getAsBoolean())) {
             asked = time;
             Rectangle area = pet.getGraphicsConfiguration().getBounds();
@@ -242,6 +334,7 @@ public final class CoachWindow extends JDialog {
             if (y < area.y) y = pet.getY() + pet.getHeight() + 6;
             offer.setLocation(x, Math.min(y, area.y + area.height - offer.getHeight()));
             offer.setVisible(true);
+            status.setText("要不要一起看看这一步？");
             speak(QUESTION, version());
         }
     }
@@ -264,10 +357,18 @@ public final class CoachWindow extends JDialog {
         monitor.stop();
         practice = null;
         slug = "";
+        liveCode = null;
+        sync = modified = outdated = false;
+        latest.setVisible(false);
+        sourceInfo.setText("粘贴相关片段　行号以这里为准");
+        connection.setText(bridge == null ? "仅限日常练习。连接后，在扩展里选择同步代码或只看状态。" :
+                "本机连接已开 · 请在扩展中重新选择练习题");
         hidden = false;
         hideOffer();
         goal.setText("");
-        code.setText("");
+        fill("");
+        idea.setSelected(true);
+        snippet.setVisible(false);
         topic.setText("本次材料");
         topic.setToolTipText(null);
         status.setText(message);
@@ -275,16 +376,13 @@ public final class CoachWindow extends JDialog {
     }
 
     private void confirm() {
-        if (pending) return;
+        if (pending || !canSend()) return;
         resetHint();
-        if (hidden) {
-            hint.setText("请先回到当前练习页，或关闭浏览器连接后手动求助。");
-            return;
-        }
         String detail = goal.getText().strip();
         String fragment = debug.isSelected() ? code.getText() : "";
         if (debug.isSelected() ? fragment.isBlank() : detail.isEmpty() && slug.isEmpty()) {
-            hint.setText(debug.isSelected() ? "请先放入你想复查的代码片段。" : "用一句话告诉我题目想求什么。");
+            hint.setText(debug.isSelected() ? (sync ? "还没有可用代码。请回到编辑器，或切到「找思路」。" :
+                    "请先放入你想复查的代码片段。") : "用一句话告诉我题目想求什么。");
             return;
         }
         Hint.Material material;
@@ -306,7 +404,7 @@ public final class CoachWindow extends JDialog {
         pending = false;
         card = value;
         level = 1;
-        submit.setEnabled(true);
+        submit.setEnabled(canSend());
         cancel.setEnabled(true);
         showLevel(expected);
     }
@@ -326,6 +424,10 @@ public final class CoachWindow extends JDialog {
         if (!card.local() && expected >= 0 && isShowing()) speak(text, expected);
     }
 
+    private boolean canSend() {
+        return !hidden && !(sync && debug.isSelected() && (outdated || code.getDocument().getLength() == 0));
+    }
+
     private void resetHint() {
         session.cancel();
         pending = false;
@@ -333,7 +435,7 @@ public final class CoachWindow extends JDialog {
         card = null;
         next.setEnabled(false);
         cancel.setEnabled(false);
-        submit.setEnabled(true);
+        submit.setEnabled(canSend());
         progress.setText("提示");
         hint.setText("一次只看一条线索。需要更多时，再点「再提示一步」。");
     }

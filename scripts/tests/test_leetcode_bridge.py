@@ -89,6 +89,50 @@ class PracticeBridgeTests(unittest.TestCase):
         host.stdin.write(struct.pack("=I", len(payload)) + payload)
         host.stdin.flush()
 
+    def test_sync_relay_is_bound_to_an_active_opted_in_problem(self):
+        bridge.register(self.home, "chrome", True)
+        code = "练🧩" * 4000
+        frame = {"problem": "one", "event": "SOURCE", "code": code}
+        for first, rejection in [
+            ("START ACTIVE", dict(frame, code="short")),
+            ("START_SYNC", dict(frame, code="short")),
+            ("START_SYNC ACTIVE BLUR", dict(frame, code="short")),
+            ("START_SYNC ACTIVE HIDDEN", dict(frame, code="short")),
+            ("START_SYNC ACTIVE", dict(frame, code=code + "1")),
+            ("START_SYNC ACTIVE", dict(frame, code="short", problem="two")),
+            ("START_SYNC ACTIVE", dict(frame, code="short", extra=1)),
+            ("START_SYNC ACTIVE", dict(frame, code="\0")),
+            ("START_SYNC ACTIVE", dict(frame, code="\ud800")),
+            ("START_SYNC ACTIVE", dict(frame, code=123)),
+        ]:
+            with self.subTest(first=first), socket.socket(socket.AF_UNIX) as server:
+                path = self.root / "coach.sock"
+                path.unlink(missing_ok=True)
+                server.bind(str(path))
+                server.listen(1)
+                server.settimeout(4)
+                with subprocess.Popen([sys.executable, str(self.root / "native-host"), bridge.ORIGIN],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        env={**os.environ, "HOME": str(self.home)}) as host:
+                    try:
+                        with server.accept()[0] as peer, peer.makefile("rb") as reader:
+                            peer.settimeout(4)
+                            messages = [{"problem": "one", "event": name} for name in first.split()]
+                            if first == "START_SYNC ACTIVE":
+                                messages.extend([frame, dict(frame, code=""), {"problem": "one", "event": "TOO_LONG"}])
+                            for message in messages:
+                                self.send(host, message)
+                                size, = struct.unpack(">I", reader.read(4))
+                                self.assertEqual(message, json.loads(reader.read(size)))
+                                peer.sendall(b"\x01")
+                            self.send(host, rejection)
+                            self.assertEqual(b"", reader.read(1))
+                            self.assertNotEqual(0, host.wait(timeout=5))
+                            self.assertNotIn(b"short", host.stderr.read())
+                    finally:
+                        if host.poll() is None:
+                            host.kill()
+
     def test_unknown_origin_and_public_directory_fail_closed(self):
         self.root.mkdir(mode=0o700)
         self.root.chmod(0o755)

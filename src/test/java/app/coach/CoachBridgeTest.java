@@ -55,6 +55,46 @@ class CoachBridgeTest {
         out.write(bytes);
     }
 
+    @Test void codeFramesRequireAnOptInAndForegroundAndHaveABoundedUnicodePayload() throws Exception {
+        Path dir = temp.resolve("sync");
+        String content = "练🧩".repeat(4000);
+        String source = "{\"problem\":\"demo\",\"event\":\"SOURCE\",\"code\":\"" + content + "\"}";
+        var signal = Practice.Signal.parse(source);
+        assertEquals(12000, signal.code().length());
+        assertFalse(signal.toString().contains("练"));
+        for (String invalid : new String[]{source.replace(content, content + "x"), source.replace(content, "\\ud800"),
+                source.replace(content, "\\u0000"), source.replace("SOURCE", "EDIT"),
+                source.replace("\"code\"", "\"code\":\"x\",\"code\"")}) {
+            assertThrows(IllegalArgumentException.class, () -> Practice.Signal.parse(invalid));
+        }
+        try (var server = new CoachBridge(dir, events::add, states::add)) {
+            server.start();
+            assertEquals(true, states.poll(3, TimeUnit.SECONDS));
+            var endpoint = UnixDomainSocketAddress.of(dir.resolve("coach.sock"));
+            for (String sequence : new String[]{"START ACTIVE", "START_SYNC", "START_SYNC ACTIVE BLUR",
+                    "START_SYNC ACTIVE HIDDEN", "START_SYNC ACTIVE"}) {
+                try (var peer = SocketChannel.open(endpoint)) {
+                    var in = Channels.newInputStream(peer);
+                    var out = new DataOutputStream(Channels.newOutputStream(peer));
+                    for (String event : sequence.split(" ")) {
+                        send(out, "{\"problem\":\"demo\",\"event\":\"" + event + "\"}");
+                        assertEquals(1, in.read());
+                        assertEquals(event, events.poll(2, TimeUnit.SECONDS).event().name());
+                    }
+                    if (sequence.equals("START_SYNC ACTIVE")) {
+                        send(out, source);
+                        assertEquals(1, in.read());
+                        assertEquals(signal, events.poll(2, TimeUnit.SECONDS));
+                        send(out, source.replace("demo", "other"));
+                    } else {
+                        send(out, source.replace(content, "short"));
+                    }
+                    assertEquals(Practice.Event.END, events.poll(2, TimeUnit.SECONDS).event());
+                }
+            }
+        }
+    }
+
     @Test void refusesPublicDirectoryAndNeverReplacesAFile() throws Exception {
         Path dir = Files.createDirectory(temp.resolve("c"));
         var file = Files.writeString(dir.resolve("coach.sock"), "preserve");
