@@ -244,6 +244,48 @@ class ChatWindowLifecycleTest {
             assertEquals(1,stored.size());
             assertEquals("新会话第一条。",stored.getFirst().user());
             assertTrue(speechSpy.spoken.isEmpty());
+
+            send("切静音前的问题。");
+            var muteBoundary=client.take();
+            speech.setMuted(true);
+            speech.setMuted(false);
+            muteBoundary.finish("只看文字。");
+            awaitVisibleText("只看文字。");
+            assertTrue(speechSpy.spoken.isEmpty());
+
+            speech.setMuted(true);
+            send("静音期间发送。");
+            var muted=client.take();
+            speech.setMuted(false);
+            muted.finish("仍然安静。");
+            awaitVisibleText("仍然安静。");
+            assertTrue(speechSpy.spoken.isEmpty());
+
+            send("快速隐藏并恢复。");
+            var hidden=client.take();
+            // Both Swing events reach JavaFX in the same pulse. The transient hide still counts.
+            fx(() -> {
+                swing(() -> {
+                    window.dispatchEvent(new java.awt.event.ComponentEvent(window,
+                            java.awt.event.ComponentEvent.COMPONENT_HIDDEN));
+                    window.dispatchEvent(new java.awt.event.ComponentEvent(window,
+                            java.awt.event.ComponentEvent.COMPONENT_SHOWN));
+                    return null;
+                });
+                return null;
+            });
+            awaitEditor(2);
+            hidden.finish("保留内容。");
+            awaitVisibleText("保留内容。");
+            assertTrue(speechSpy.spoken.isEmpty());
+            send("现在可以读。");
+            client.take().finish("恢复朗读。");
+            assertEquals("恢复朗读。",speechSpy.take());
+            var refreshed=conversations.read(db->db.transcript(active,true)).get(5,TimeUnit.SECONDS);
+            assertEquals(5,refreshed.size());
+            assertEquals("保留内容。",refreshed.get(3).display());
+            System.out.println("CLOSURE_CHAT_VOICE_BOUNDARIES_PASS muteBefore=true mutedSubmit=true "
+                    + "rapidHide=true history=true freshReply=true");
             System.out.println("CLOSURE_CHAT_LOCAL_SMOKE_PASS recreated=true context=true stop=true newSession=true staleSpeech=false requestPose=true idleSleep=true");
         }finally{
             if(window!=null) swing(() -> { window.dispose(); return null; });

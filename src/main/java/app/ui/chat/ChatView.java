@@ -149,6 +149,8 @@ final class ChatView extends BorderPane {
 
     private void handleUserMessage(String userText){
         if(disposed) return;
+        Consumer<AssistantReply> voice = speechSession != null && speechActive
+                ? speechSession.beginReply() : ignored -> {};
         if(getCenter()!=scrollPane){
             setCenter(scrollPane);
             showComposer();
@@ -157,7 +159,7 @@ final class ChatView extends BorderPane {
         onUserMessage.accept(userText);
         addMessage(new ChatMessage(MessageRole.USER,userText));
         MessageBubble bubble=addMessage(new ChatMessage(MessageRole.CLOSURE,"等待回复..."));
-        streamReplyInto(bubble,userText);
+        streamReplyInto(bubble,userText,voice);
     }
 
     private MessageBubble addMessage(ChatMessage message){
@@ -167,7 +169,7 @@ final class ChatView extends BorderPane {
         return bubble;
     }
 
-    private void streamReplyInto(MessageBubble bubble,String userText){
+    private void streamReplyInto(MessageBubble bubble,String userText,Consumer<AssistantReply> voice){
         long epoch=viewEpoch;
         AtomicReference<ChatActivity.Request> activity=new AtomicReference<>();
         StringBuilder replyText=new StringBuilder();
@@ -197,7 +199,7 @@ final class ChatView extends BorderPane {
                     }
                     Platform.runLater(() -> {
                         pendingRequests.remove(handle[0]);
-                        if(isCurrent(epoch)) renderer.finishWith(reply);
+                        if(isCurrent(epoch)) renderer.finishWith(reply, voice);
                     });
                 }
 
@@ -227,10 +229,10 @@ final class ChatView extends BorderPane {
     }
 
     private void cancelReplies(){
+        if(speechSession!=null) speechSession.stop();
         chatService.cancelReplies(pendingRequests);
         pendingRequests.clear();
         for(var renderer:List.copyOf(renderers)) renderer.stopTyping();
-        if(speechSession!=null) speechSession.stop();
     }
 
     void setSpeechActive(boolean active){
@@ -249,6 +251,7 @@ final class ChatView extends BorderPane {
     void dispose(){
         if(disposed) return;
         disposed=true;
+        setSpeechActive(false);
         releaseStore.run();
         characterActivity.close();
         Platform.runLater(() -> {
@@ -282,7 +285,7 @@ final class ChatView extends BorderPane {
             });
         }
 
-        private void finishWith(AssistantReply reply){
+        private void finishWith(AssistantReply reply, Consumer<AssistantReply> voice){
             if(!isCurrent(epoch)) return;
             if(stopped){
                 bubble.setContent(reply.getDisplayText());
@@ -291,7 +294,7 @@ final class ChatView extends BorderPane {
             }
             pendingFinalReply=reply;
             setTargetTextOnFx(reply.getDisplayText());
-            if(speechSession!=null && speechActive) speechSession.speak(reply);
+            if(speechActive) voice.accept(reply);
             completeIfFinalTextRendered();
         }
 

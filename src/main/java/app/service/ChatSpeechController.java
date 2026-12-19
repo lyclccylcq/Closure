@@ -46,6 +46,8 @@ public final class ChatSpeechController implements AutoCloseable {
     private boolean muted;
     private boolean speechActive;
     private long requestGeneration;
+    // Guarded by requestLock. A temporary mute still revokes pending chat replies.
+    private long voiceModeVersion;
 
     public ChatSpeechController(
             AssistantSpeechService speechService,
@@ -253,6 +255,7 @@ public final class ChatSpeechController implements AutoCloseable {
         }
         boolean nowEnabled = isAutoSpeakEnabled();
         if (wasEnabled == nowEnabled) return;
+        voiceModeVersion++;
         if (!nowEnabled) {
             if (speechService != null) speechService.cancelWarmUp();
             stop();
@@ -302,7 +305,32 @@ public final class ChatSpeechController implements AutoCloseable {
     public enum DesktopSpeech { GREETING, ANNOUNCEMENT, REMINDER }
 
     public final class SpeechSession {
+        private long replyVersion;
+
         private SpeechSession() {}
+
+        /** Called when the user sends a question. The text stream stays independent of this one-shot permission. */
+        public Consumer<AssistantReply> beginReply() {
+            synchronized (requestLock) {
+                stop();
+                if (!isAutoSpeakEnabled()) return ignored -> {};
+                long ticket = replyVersion;
+                long mode = voiceModeVersion;
+                long playback = speechRequestVersion();
+                return reply -> {
+                    synchronized (requestLock) {
+                        if (ticket != replyVersion || mode != voiceModeVersion) return;
+                        replyVersion++;
+                        // An unrelated voice request can finish in the meantime. Never interrupt
+                        // a newer request that's still playing when this answer comes back.
+                        synchronized (ChatSpeechController.this) {
+                            if (requestGeneration != playback && activeSpeechFuture != null) return;
+                        }
+                        speak(reply);
+                    }
+                };
+            }
+        }
 
         public CompletableFuture<Void> speak(AssistantReply reply) {
             synchronized (requestLock) {
@@ -331,6 +359,7 @@ public final class ChatSpeechController implements AutoCloseable {
 
         public void stop() {
             synchronized (requestLock) {
+                replyVersion++;
                 boolean ownsSpeech;
                 synchronized (ChatSpeechController.this) { ownsSpeech = activeSpeechOwner == this; }
                 if (ownsSpeech) ChatSpeechController.this.stop();
@@ -445,11 +474,11 @@ public final class ChatSpeechController implements AutoCloseable {
         long requestId = startNewRequest(owner);
         CompletableFuture<Void> speechFuture;
         try {
+            speechService.stop();
             speechFuture = fixedPhrase ? speechService.speakFixedPhrase(speechText, profile)
                     : speechService.speak(speechText, profile);
         } catch (RuntimeException exception) {
-            notifySpeechFinished();
-            warnOnce(errorKey(exception), warningMessage(exception));
+            handleSpeechComplete(requestId, exception);
             return CompletableFuture.failedFuture(exception);
         }
 
@@ -484,16 +513,20 @@ public final class ChatSpeechController implements AutoCloseable {
                 activeSpeechOwner = null;
             }
 
-            if (speechService != null) {
-                speechService.stop();
+            try {
+                if (speechService != null) speechService.stop();
+            } catch (RuntimeException failure) {
+                warnOnce("stop", "语音停止失败。文字聊天可以继续。");
+            } finally {
+                notifySpeechFinished();
             }
-            notifySpeechFinished();
         }
     }
 
     @Override
     public void close() {
         synchronized (requestLock) {
+            voiceModeVersion++;
             if (speechService != null) speechService.cancelWarmUp();
             stop();
         }
@@ -508,7 +541,6 @@ public final class ChatSpeechController implements AutoCloseable {
             activeSpeechOwner = owner;
         }
 
-        speechService.stop();
         return requestId;
     }
 

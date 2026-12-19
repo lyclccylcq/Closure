@@ -118,7 +118,7 @@ public final class WorkbenchWindow extends JFrame {
             @Override public void componentShown(ComponentEvent event) { updateVisibility(true); }
             @Override public void componentHidden(ComponentEvent event) { updateVisibility(false); }
         });
-        addWindowStateListener(event -> updateVisibility(isVisible() && (getExtendedState() & ICONIFIED) == 0));
+        addWindowStateListener(event -> updateVisibility(isVisible() && (event.getNewState() & ICONIFIED) == 0));
 
         Platform.setImplicitExit(false);
         Platform.runLater(() -> {
@@ -160,9 +160,11 @@ public final class WorkbenchWindow extends JFrame {
     }
 
     private void updateVisibility(boolean visible) {
-        windowVisible = visible && (getExtendedState() & ICONIFIED) == 0;
+        boolean shown = visible && (getExtendedState() & ICONIFIED) == 0;
+        windowVisible = shown;
+        // Preserve the hidden transition even when Swing has already reopened the window.
         Platform.runLater(() -> {
-            if (view != null) view.setVisible(windowVisible);
+            if (!disposed && view != null) view.setVisible(shown);
         });
     }
 
