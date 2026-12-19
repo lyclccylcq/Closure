@@ -1,5 +1,7 @@
 package app.ui.chat;
 
+import app.service.ChatProjectMaterials;
+import app.service.ChatProjectMaterials.Version;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -20,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
-/** Local, bounded Git reads only. Project text is never submitted to a chat service. */
+/** Local, bounded Git reads. Only an explicitly picked version can become a review source. */
 final class ProjectChanges implements AutoCloseable {
     static final int PREVIEW_LIMIT = 120_000;
     private static final int LIST_LIMIT = 2_000_000;
@@ -64,7 +66,7 @@ final class ProjectChanges implements AutoCloseable {
         String path = top.text();
         if (path.endsWith("\n")) path = path.substring(0, path.length() - 1);
         Path root = Path.of(path).toRealPath();
-        String status = successful(command(root, LIST_LIMIT, false, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--renames"));
+        String status = successful(command(root, LIST_LIMIT, false, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--renames", "--ignore-submodules=all"));
         Map<String, Count> staged = counts(successful(command(root, LIST_LIMIT, false, "diff", "--cached", "--numstat", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", "--")));
         Map<String, Count> working = counts(successful(command(root, LIST_LIMIT, false, "diff", "--numstat", "-z", "--find-renames", "--no-ext-diff", "--no-textconv", "--")));
         String[] fields = status.split("\\x00", -1);
@@ -84,6 +86,46 @@ final class ProjectChanges implements AutoCloseable {
         }
         changes.sort(Comparator.comparing(c -> c.path().toLowerCase(Locale.ROOT)));
         return new Snapshot(root, true, changes, changes.isEmpty() ? "工作区干净，暂无改动。" : "点击文件查看差异；这里只预览，不会修改项目。");
+    }
+
+    record Candidate(Path relative, ChatProjectMaterials.Change change) {
+        String label() {
+            return switch (change.kind()) { case 'D' -> "删除"; case 'A' -> "新增"; default -> "修改"; };
+        }
+    }
+
+    static List<Candidate> candidates(Snapshot snapshot, ChatProjectMaterials project) {
+        if (!snapshot.repository()) return List.of();
+        var candidates = new ArrayList<Candidate>();
+        for (Change file : snapshot.changes()) {
+            if (!file.knownLines() || file.previousPath() != null
+                    || !file.status().matches("[ AMD]{2}") || Set.of("AA", "DD").contains(file.status())) continue;
+            Path relative;
+            try { relative = project.patchPath(snapshot.directory(), file.path()); }
+            catch (IOException | java.nio.file.InvalidPathException outside) { continue; }
+            for (Version version : Version.values()) {
+                char kind = file.status().charAt(version == Version.STAGED ? 0 : 1);
+                if (kind != ' ') candidates.add(new Candidate(relative,
+                        new ChatProjectMaterials.Change(snapshot.directory(), file.path(), version, kind)));
+            }
+        }
+        return List.copyOf(candidates);
+    }
+
+    String patch(ChatProjectMaterials.Change change) throws IOException {
+        relative(change.path());
+        Path root = change.repository();
+        String current = successful(command(root, LIST_LIMIT, false, "rev-parse", "--show-toplevel"));
+        if (!current.equals(root + "\n")) throw new IOException("Git 项目已变化，请重新选择项目。");
+        var args = new ArrayList<>(List.of("diff"));
+        if (change.version() == Version.STAGED) args.add("--cached");
+        args.addAll(List.of("--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--no-renames",
+                "--ignore-submodules=all", "--src-prefix=a/", "--dst-prefix=b/", "--full-index", "--unified=3",
+                "--", change.path()));
+        Output result = command(root, 256 * 1024, false, args.toArray(String[]::new));
+        String patch = successful(result);
+        if (patch.isBlank()) throw new IOException("这个版本没有可用的文本差异，请刷新改动清单。");
+        return patch;
     }
 
     String preview(Snapshot snapshot, Change change) throws IOException {
@@ -165,20 +207,25 @@ final class ProjectChanges implements AutoCloseable {
 
     private Output command(Path directory, int limit, boolean truncate, String... arguments) throws IOException {
         if (closed || Thread.currentThread().isInterrupted()) throw new IOException("项目改动读取已取消。");
-        List<String> command = new ArrayList<>(List.of("git", "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "color.ui=false"));
+        List<String> command = new ArrayList<>(List.of("git", "--no-pager", "--no-optional-locks", "--literal-pathspecs",
+                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false",
+                "-c", "color.ui=false", "-c", "diff.ignoreSubmodules=all", "-c", "protocol.allow=never"));
         if (arguments.length > 0 && (arguments[0].equals("status") || arguments[0].equals("diff"))) {
             Output filters = command(directory, LIST_LIMIT, false, "config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$");
             if (filters.code() != 0 && filters.code() != 1) throw new IOException("无法读取项目 Git 设置，请检查配置后重试。");
             for (String key : filters.text().split("\\x00", -1)) {
                 if (key.startsWith("filter.") && (key.endsWith(".clean") || key.endsWith(".smudge") || key.endsWith(".process") || key.endsWith(".required"))) {
+                    if (key.contains("=") || key.contains("\n") || key.contains("\r"))
+                        throw new IOException("无法安全读取 Git 过滤器设置。");
                     command.add("-c"); command.add(key + (key.endsWith(".required") ? "=false" : "="));
-                }
+                } else if (!key.isEmpty()) throw new IOException("无法核对 Git 过滤器设置。");
             }
         }
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
         builder.environment().entrySet().removeIf(e -> e.getKey().matches("(?i).*(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL).*") || e.getKey().startsWith("GIT_")
                 || e.getKey().matches("^(CLOSURE_|OPENAI_|ANTHROPIC_|FISH_|SSH_ASKPASS|SSH_AUTH_SOCK).*"));
+        builder.environment().put("GIT_ALLOW_PROTOCOL", "");
         builder.environment().put("GIT_TERMINAL_PROMPT", "0"); builder.environment().put("GIT_NO_LAZY_FETCH", "1"); builder.environment().put("LC_ALL", "C");
         Process process;
         try { process = builder.start(); }
@@ -196,7 +243,7 @@ final class ProjectChanges implements AutoCloseable {
             if (closed || !process.waitFor(8, TimeUnit.SECONDS)) throw new IOException("读取项目改动超时，请稍后刷新。");
             byte[] data = reader.get(2, TimeUnit.SECONDS);
             boolean over = data.length > limit;
-            if (over && !truncate) throw new IOException("改动信息较多，暂时无法完整展示摘要。");
+            if (over && !truncate) throw new IOException("改动较多，无法完整读取。请改选普通文件并缩小行范围。");
             return new Output(process.exitValue(), over ? Arrays.copyOf(data, limit) : data, over);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt(); throw new IOException("项目改动读取已取消。");

@@ -36,16 +36,20 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     private final Button check = action("check", "核对发送内容", this::preview);
     private final HBox footer = row();
     private final HBox editor = new HBox(18);
-    private final ProjectReviewFiles files = new ProjectReviewFiles(this::choose, status::setText);
+    private final ProjectReviewFiles files = new ProjectReviewFiles(this::choose, this::chooseChange, status::setText);
+    private final ProjectChanges git = new ProjectChanges();
+    private ProjectChanges.Snapshot snapshot;
     private ChatProjectMaterials materials;
     private Thread reader;
     private long generation;
     private boolean closed;
     private boolean waiting;
 
-    ProjectReviewPane(Path directory, BiConsumer<Path, Consumer<List<Path>>> chooser,
+    ProjectReviewPane(Path directory, ProjectChanges.Snapshot summary,
+                      BiConsumer<Path, Consumer<List<Path>>> chooser,
                       ChatProjectAnalysis analysis, Runnable exit) {
         this.directory = directory;
+        this.snapshot = summary;
         this.chooser = chooser;
         this.analysis = analysis;
         setId("review-page");
@@ -96,7 +100,12 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ESCAPE) {
                 if (waiting) stop();
-                else if (getCenter() != editor) edit(LOCAL_NOTE);
+                else if (reader != null && materials != null) {
+                    ++generation;
+                    reader.interrupt();
+                    reader = null;
+                    edit("已停止读取，原有材料保留。");
+                } else if (getCenter() != editor) edit(LOCAL_NOTE);
                 else exit.run();
                 event.consume();
             }
@@ -113,6 +122,8 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     }
 
     private void busy(boolean value) {
+        if (getCenter() instanceof ProjectReviewChanges picker) picker.setDisable(value);
+        footer.setDisable(value);
         editor.setDisable(value || materials == null);
         check.setDisable(value || materials == null);
         clear.setDisable(value || materials == null);
@@ -151,7 +162,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
             busy(false);
             if (paths.isEmpty()) return;
             if (paths.size() + files.size() > ChatProjectMaterials.MAX_FILES) {
-                status.setText("每轮最多选择 " + ChatProjectMaterials.MAX_FILES + " 个文件。");
+                status.setText("每轮最多选择 " + ChatProjectMaterials.MAX_FILES + " 份材料。");
                 return;
             }
             status.setText("正在本机检查所选文件…");
@@ -161,6 +172,41 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
                 for (var path : paths) selected.add(project.select(path));
                 return selected;
             }, files::add);
+        });
+    }
+
+    private void chooseChange() {
+        if (closed || materials == null || reader != null) return;
+        if (files.size() >= ChatProjectMaterials.MAX_FILES) {
+            status.setText("已达材料上限，请先移除一份材料。");
+            return;
+        }
+        var project = materials;
+        var original = snapshot;
+        status.setText("正在本机核对改动清单…");
+        record Choices(ProjectChanges.Snapshot summary, List<ProjectChanges.Candidate> entries) { }
+        load(() -> {
+            var summary = original == null ? git.read(directory) : original;
+            return new Choices(summary, ProjectChanges.candidates(summary, project));
+        }, choices -> {
+            snapshot = choices.summary();
+            var picker = new ProjectReviewChanges(choices.entries(), () -> {
+                snapshot = null;
+                chooseChange();
+            }, entry -> {
+                status.setText("正在本机检查" + entry.change().version().label + "差异…");
+                load(() -> project.selectPatch(entry.change(), git::patch), source -> {
+                    edit(LOCAL_NOTE);
+                    files.add(List.of(source));
+                });
+            });
+            setCenter(picker);
+            phase.setText("选择差异");
+            primary(picker.add);
+            footer.getChildren().setAll(action("cancel-diff", "返回材料", () -> edit(LOCAL_NOTE)), picker.add);
+            status.setText(snapshot.repository()
+                    ? "仅列出当前目录内的普通文本改动。未跟踪文件可返回后单独选择。"
+                    : "这里没有 Git 仓库。返回后可直接选择文件。");
         });
     }
 
@@ -179,7 +225,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         catch (IOException invalid) { status.setText(invalid.getMessage()); return; }
 
         var summary = title("即将发送给当前模型的内容");
-        var size = muted(review.sources().size() + " 个文件  ·  合计 " + bytes(review.size()));
+        var size = muted(review.sources().size() + " 份材料  ·  合计 " + bytes(review.size()));
         var outgoing = codeArea("payload");
         outgoing.setAccessibleText("将发送的完整用户材料");
         outgoing.setText(review.payload());
@@ -211,7 +257,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         waiting = true;
         clear.setDisable(true);
         phase.setText("分析中");
-        status.setText("正在复核源文件并请求分析。停止后不会自动重试。");
+        status.setText("正在复核本轮材料并请求分析。停止后不会自动重试。");
         footer.getChildren().setAll(action("stop", "停止分析", this::stop));
         analysis.confirm(review).whenComplete((answer, failure) -> Platform.runLater(() -> {
             if (closed || ticket != generation) return;
@@ -235,7 +281,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         sourceName.setId("review-location");
         sourceName.setPrefWidth(0);
         var code = codeArea("evidence");
-        code.setAccessibleText("确认时的源码快照");
+        code.setAccessibleText("确认时的材料快照");
         var source = new VBox(10, row(grow(sourceName), muted("发送时的快照")), code);
         source.setMinWidth(0);
         VBox.setVgrow(code, Priority.ALWAYS);
@@ -246,7 +292,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         int index = 0;
         for (Observation point : answer.observations()) {
             Source file = review.sources().get(point.source() - 1);
-            var ref = action("ref-" + (++index), file.name() + "  ·  第 " + point.line() + " 行",
+            var ref = action("ref-" + (++index), file.reference(point.line()),
                     () -> locate(file, point.line(), code, sourceName));
             ref.setGraphic(WorkbenchTheme.glyph("file"));
             ref.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
@@ -278,7 +324,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     }
 
     private static void locate(Source file, int line, TextArea code, Label title) {
-        title.setText(file.name() + "  ·  第 " + line + " 行");
+        title.setText(file.reference(line));
         title.setTooltip(new Tooltip(title.getText()));
         title.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
         String numbered = file.numbered();
@@ -304,6 +350,8 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         closed = true;
         ++generation;
         if (reader != null) reader.interrupt();
+        git.close();
+        snapshot = null;
         analysis.close();
         files.clear();
         question.setText("");

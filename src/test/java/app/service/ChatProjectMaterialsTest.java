@@ -29,6 +29,64 @@ class ChatProjectMaterialsTest {
         return Files.writeString(target, text);
     }
 
+    @Test void fileStagedAndWorkingExcerptsKeepDistinctLabelsAndNeverSubstituteEachOther() throws Exception {
+        Path path = write("A", "working copy");
+        Path repo = root.toRealPath();
+        var change = new ChatProjectMaterials.Change(repo, "A", ChatProjectMaterials.Version.STAGED, 'M');
+        var unstaged = new ChatProjectMaterials.Change(repo, "A", ChatProjectMaterials.Version.WORKING, 'M');
+        var diff = new java.util.concurrent.atomic.AtomicReference<>(
+                ChatProjectPatchTest.diff("A", "@@ -15 +15 @@ hidden method\n-old\n+to commit\n"));
+        var stage = project.selectPatch(change, entry -> diff.get()).range(2, 2);
+        var working = project.selectPatch(unstaged, entry ->
+                ChatProjectPatchTest.diff("A", "@@ -15 +15 @@\n-to commit\n+not committed\n"));
+        var file = project.select(path);
+        assertFalse(working.sameMaterial(stage));
+        assertFalse(working.sameMaterial(file));
+        assertTrue(working.sameMaterial(working.range(1, 1)));
+        assertEquals("工作区差异 · A  ·  − 旧15", working.reference(1));
+        assertEquals("已暂存差异 · A  ·  + 新15", stage.reference(2));
+        assertThrows(IllegalArgumentException.class, () -> stage.reference(1));
+        assertThrows(IOException.class, () -> project.preview(List.of(working, working.range(1, 1)), "", "检查"));
+        var mixed = project.preview(List.of(file, stage, working), "示例错误", "看看");
+        mixed.verify();
+        assertTrue(mixed.payload().contains("材料 3 · 工作区差异 · A"));
+        var reviewed = project.preview(List.of(stage), "", "只看已暂存");
+        assertEquals("我的问题\n只看已暂存\n\n材料 1 · 已暂存差异 · A · 差异第 2–2 行\n2 │ [+ 新15] to commit", reviewed.payload());
+        reviewed.verify();
+        diff.set(diff.get().replace("old", "older"));
+        assertThrows(IOException.class, reviewed::verify);
+        assertFalse(reviewed.payload().contains("older"));
+        diff.set(diff.get().replace("older", "old"));
+        FileTime timestamp = Files.getLastModifiedTime(path);
+        Files.writeString(path, "another copy");
+        Files.setLastModifiedTime(path, timestamp);
+        assertThrows(IOException.class, reviewed::verify);
+    }
+
+    @Test void disallowedDiffPathsNeverInvokeGitAndDeletionTracksMissingParents() throws Exception {
+        Path repo = root.toRealPath();
+        var version = ChatProjectMaterials.Version.WORKING;
+        var target = write("plain", "source");
+        Files.createSymbolicLink(root.resolve("link"), target);
+        Files.createLink(root.resolve("alias"), target);
+        Files.createSymbolicLink(root.resolve("outside"), temp);
+        write("inner/.git", "synthetic marker");
+        for (String name : List.of("", ".", ".env", "src/../other", "src/./a", "../else", "/outside",
+                "items//A", "A\nB", "secrets.json", "link", "plain", "alias", "outside/file", "inner/gone")) {
+            var entry = new ChatProjectMaterials.Change(repo, name, version, 'D');
+            assertThrows(IOException.class, () -> project.selectPatch(entry, ignored -> fail("read " + name)), name);
+        }
+        var removed = new ChatProjectMaterials.Change(repo, "gone/removed", version, 'D');
+        String deletion = "diff --git a/gone/removed b/gone/removed\ndeleted file mode 100644\nindex "
+                + "b".repeat(40) + ".." + "0".repeat(40) + "\n--- a/gone/removed\n+++ /dev/null\n@@ -1 +0,0 @@\n-demo\n";
+        var source = project.selectPatch(removed, x -> deletion);
+        var review = project.preview(List.of(source), "", "为什么删除？");
+        assertTrue(review.payload().contains("− 旧1"));
+        review.verify();
+        Files.createDirectories(root.resolve("gone"));
+        assertThrows(IOException.class, review::verify);
+    }
+
     @Test void exactUtf8BudgetAbsoluteLineNumbersAndRemovalPreserveOnlyTheChosenSlice() throws Exception {
         var left = project.select(write("源代码/A.java", "\uFEFF不发的第一行\r\n语句 🐳\r\n\r\nreturn;\r\n尾部\n"));
         var right = project.select(write("B.java", "另外一个文件\n"));

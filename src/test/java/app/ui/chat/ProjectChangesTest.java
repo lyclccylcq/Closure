@@ -1,5 +1,8 @@
 package app.ui.chat;
 
+import app.service.ChatProjectMaterials;
+import app.service.ChatProjectMaterials.Version;
+import java.io.IOException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +43,93 @@ class ProjectChangesTest {
         assertEquals(2,snapshot.unknown()); assertArrayEquals(index,Files.readAllBytes(project.resolve(".git/index")));
         assertEquals("work\n",Files.readString(project.resolve("tracked.txt")));
     }
+    @Test void onlyLiteralEntriesUnderExplicitDirectoryAndVersionReachTheConfirmedReview() throws Exception {
+        var sub = Files.createDirectories(project.resolve("app"));
+        var sibling = Files.createDirectories(project.resolve("app-other"));
+        String name = "-输入 [test].java";
+        Files.writeString(sub.resolve(name), "one\nbefore\n");
+        Files.writeString(sibling.resolve(name), "sibling\n");
+        write("app/rename.txt", "rename me\n");
+        write("app/.env", "hidden\n");
+        write("app/credentials.json", "sensitive\n");
+        Files.write(project.resolve("app/binary"), new byte[]{0, 1});
+        git("add", "."); git("commit", "-qm", "initial");
+        write("app/" + name, "one\nindex version\n");
+        git("add", "--", "app/" + name);
+        write("app/" + name, "one\nworking version\n");
+        write("app-other/" + name, "outside\n");
+        write("app/new.java", "untracked\n");
+        write("app/.env", "changed hidden\n");
+        write("app/credentials.json", "changed sensitive\n");
+        Files.write(project.resolve("app/binary"), new byte[]{0, 2});
+        git("mv", "app/rename.txt", "app/moved.txt");
+        byte[] index = Files.readAllBytes(project.resolve(".git/index"));
+        var materials = new ChatProjectMaterials(sub);
+        var snapshot = service.read(sub);
+        var choices = ProjectChanges.candidates(snapshot, materials);
+        assertEquals(List.of(Version.STAGED, Version.WORKING), choices.stream().map(c -> c.change().version()).toList());
+        assertEquals(List.of(name, name), choices.stream().map(c -> c.relative().toString()).toList());
+        var stage = materials.selectPatch(choices.getFirst().change(), service::patch);
+        var file = materials.selectPatch(choices.getLast().change(), service::patch);
+        var review = materials.preview(List.of(stage.range(2, 3)), "错误", "解释");
+        var second = materials.preview(List.of(file.range(3, 3)), "", "再对比");
+        review.verify();
+        second.verify();
+        assertTrue(review.payload().contains("− 旧2] before"));
+        assertTrue(review.payload().contains("+ 新2] index version"));
+        assertTrue(second.payload().contains("+ 新2] working version"));
+        for (var text : List.of("outside", "app/", "working version", "one", "diff --git", "initial"))
+            assertFalse(review.payload().contains(text), text);
+        assertFalse(second.payload().contains("index version"));
+        assertArrayEquals(index, Files.readAllBytes(project.resolve(".git/index")));
+        git("add", "--", "app/" + name);
+        assertThrows(IOException.class, review::verify);
+        assertThrows(IOException.class, second::verify);
+        var latest = materials.preview(List.of(materials.selectPatch(choices.getFirst().change(), service::patch)), "", "复核");
+        write("app/" + name, "more changes");
+        assertThrows(IOException.class, latest::verify);
+    }
+
+    @Test void handlesNewAndDeletedFilesAndDoesNotPassAnOptionLookingNameToGitAsAFlag() throws Exception {
+        write("old", "deleted\n"); git("add", "."); git("commit", "-qm", "initial");
+        write("--output=unexpected", "first\nsecond"); git("add", "--", "--output=unexpected");
+        Files.delete(project.resolve("old"));
+        var materials = new ChatProjectMaterials(project);
+        var choices = ProjectChanges.candidates(service.read(project), materials);
+        assertEquals(2, choices.size());
+        var added = materials.selectPatch(choices.getFirst().change(), service::patch);
+        var deleted = materials.selectPatch(choices.getLast().change(), service::patch);
+        assertTrue(added.reference(2).endsWith("+ 新2"));
+        assertTrue(added.line(2).endsWith("末尾无换行⟩"));
+        assertTrue(deleted.reference(1).endsWith("− 旧1"));
+        materials.preview(List.of(added, deleted), "", "比较").verify();
+        assertFalse(Files.exists(project.resolve("unexpected")));
+        assertFalse(Files.exists(project.resolve("old")));
+    }
+
+    @Test void refusesConflictsBinarySymlinksCredentialsAndOversizedOutputEvenWithForgedSelection() throws Exception {
+        var other = Files.writeString(temporary.resolve("other"), "private sample");
+        Files.createSymbolicLink(project.resolve("link"), other);
+        write("huge", "a".repeat(145_000));
+        write("sensitive", "password=example");
+        Files.write(project.resolve("binary"), new byte[]{0,3,1});
+        git("add", "."); git("commit", "-qm", "initial");
+        write("huge", "b".repeat(145_000));
+        write("sensitive", "no secret now");
+        Files.write(project.resolve("binary"), new byte[]{0,3,2});
+        var materials = new ChatProjectMaterials(project);
+        var root = project.toRealPath();
+        for (var name : List.of("huge", "link", "sensitive", "binary")) {
+            var request = new ChatProjectMaterials.Change(root, name, Version.WORKING, 'M');
+            assertThrows(IOException.class, () -> materials.selectPatch(request, service::patch));
+        }
+        for (String status : List.of("AA", "DD", "UM", "UU", "DU", " R", "T ", "??")) {
+            var fake = new ProjectChanges.Change("huge", null, status, ProjectChanges.Count.ZERO);
+            var snapshot = new ProjectChanges.Snapshot(root, true, List.of(fake), "");
+            assertTrue(ProjectChanges.candidates(snapshot, materials).isEmpty());
+        }
+    }
+
     @Test void supportsAnUnbornRepositoryAndReportsACleanOrNonGitDirectory() throws Exception {
         write("initial.txt","one\ntwo\n");git("add","initial.txt");
         var unborn=service.read(project);assertEquals(2,unborn.added());assertTrue(service.preview(unborn,file(unborn,"initial.txt")).contains("new file mode"));
@@ -60,7 +150,15 @@ class ProjectChangesTest {
         Files.writeString(project.resolve(".git/fake-hook"),"#!/bin/sh\nprintf called > .git/called\n");
         git("config","diff.fixture.command","/bin/sh .git/fake-hook");git("config","diff.fixture.textconv","/bin/sh .git/fake-hook");git("config","core.fsmonitor","/bin/sh .git/fake-hook");
         git("config","filter.fixture.clean","/bin/sh .git/fake-hook");git("config","filter.fixture.process","/bin/sh .git/fake-hook");git("config","filter.fixture.required","true");
-        write("tracked.txt","after\n");var snapshot=service.read(project);assertTrue(service.preview(snapshot,file(snapshot,"tracked.txt")).contains("+after"));assertFalse(Files.exists(project.resolve(".git/called")));
+        write("tracked.txt","after\n");
+        var snapshot = service.read(project);
+        assertTrue(service.preview(snapshot, file(snapshot,"tracked.txt")).contains("+after"));
+        var materials = new ChatProjectMaterials(project);
+        var chosen = ProjectChanges.candidates(snapshot, materials).getFirst();
+        var source = materials.selectPatch(chosen.change(), service::patch);
+        assertTrue(source.line(2).contains("after"));
+        materials.preview(List.of(source), "", "对比").verify();
+        assertFalse(Files.exists(project.resolve(".git/called")));
     }
     @Test void binaryInvalidUtf8AndEmptyUntrackedFilesHaveClearPreviews() throws Exception {
         Files.write(project.resolve("binary"),new byte[]{0,1});Files.write(project.resolve("legacy"),new byte[]{(byte)0xff,(byte)0xfe});write("empty","");

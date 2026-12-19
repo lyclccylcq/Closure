@@ -42,14 +42,16 @@ final class ProjectReviewFiles {
     private final Consumer<String> status;
     private boolean selecting;
 
-    ProjectReviewFiles(Runnable add, Consumer<String> status) {
+    ProjectReviewFiles(Runnable add, Runnable diff, Consumer<String> status) {
         this.status = status;
         var choose = action("add", "选择文件", add);
-        choose.setGraphic(WorkbenchTheme.glyph("file"));
+        var patch = action("diff", "添加差异", diff);
+        choose.getStyleClass().add("review-addition");
+        patch.getStyleClass().add("review-addition");
         files.setId("review-files");
         files.setAccessibleText("本轮材料与行范围");
         files.getStyleClass().add("review-files");
-        files.setPlaceholder(muted("可一次选择多个文件"));
+        files.setPlaceholder(muted("选择文件或一份 Git 差异"));
         files.setMinHeight(74);
         files.setCellFactory(view -> new ListCell<>() {
             { setMinWidth(0); prefWidthProperty().bind(view.widthProperty().subtract(18)); }
@@ -58,7 +60,7 @@ final class ProjectReviewFiles {
                 setText(null);
                 setTooltip(null);
                 if (empty || item == null) { setGraphic(null); return; }
-                String path = item.original.name();
+                String path = item.original.label();
                 var file = title(path);
                 file.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
                 file.setMinWidth(0);
@@ -77,10 +79,10 @@ final class ProjectReviewFiles {
         from.textProperty().addListener((p, old, value) -> updateRange());
         to.textProperty().addListener((p, old, value) -> updateRange());
         code.setAccessibleText("所选材料的原始行号和文本");
-        code.setPromptText("选择文件后可在这里调整发送范围。");
+        code.setPromptText("加入材料后可在这里调整发送范围。");
         VBox.setVgrow(files, Priority.ALWAYS);
         VBox.setVgrow(code, Priority.ALWAYS);
-        listing.getChildren().addAll(row(count, spacer(), choose), files);
+        listing.getChildren().addAll(row(count, spacer(), choose, patch), files);
         name.setPrefWidth(0);
         range.setMinWidth(Region.USE_PREF_SIZE);
         inspector.getChildren().addAll(row(grow(name), range), code);
@@ -105,7 +107,7 @@ final class ProjectReviewFiles {
     void add(List<Source> additions) {
         int added = 0;
         for (Source source : additions) {
-            if (files.getItems().stream().noneMatch(item -> item.original.name().equals(source.name()))) {
+            if (files.getItems().stream().noneMatch(item -> item.original.sameMaterial(source))) {
                 files.getItems().add(new Row(source));
                 added++;
             }
@@ -126,13 +128,13 @@ final class ProjectReviewFiles {
     }
 
     private void refreshCount() {
-        count.setText("本轮材料  " + size() + " / " + app.service.ChatProjectMaterials.MAX_FILES);
+        count.setText("材料 " + size() + "/" + app.service.ChatProjectMaterials.MAX_FILES);
     }
 
     private void select(Row item) {
         selecting = true;
-        name.setText(item == null ? "源码预览" : item.original.name());
-        name.setTooltip(item == null ? null : new Tooltip(item.original.name()));
+        name.setText(item == null ? "材料预览" : item.original.label());
+        name.setTooltip(item == null ? null : new Tooltip(item.original.label()));
         name.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
         from.setText(item == null ? "" : item.first);
         to.setText(item == null ? "" : item.last);
@@ -162,7 +164,9 @@ final class ProjectReviewFiles {
             }
             code.setText(visible);
             code.positionCaret(0);
-            status.accept(large ? "这个文件超过单轮上限，请先缩小行范围。" : LOCAL_NOTE);
+            status.accept(large ? "这份材料超过单轮上限，请先缩小行范围。"
+                    : item.range.isPatch() ? "按竖线左侧序号选择。方括号里是对应的旧行和新行，跳号表示省略了未修改的行。"
+                    : LOCAL_NOTE);
         } catch (IOException invalid) {
             item.range = null;
             code.clear();

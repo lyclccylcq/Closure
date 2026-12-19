@@ -54,7 +54,7 @@ final class WorkbenchProjectPane extends VBox {
         analyze.setId("workbench-project-review");
         analyze.getStyleClass().add("workbench-action");
         analyze.setMinWidth(Region.USE_PREF_SIZE);
-        analyze.setTooltip(new Tooltip("选择本轮文件和行范围，核对后再发送"));
+        analyze.setTooltip(new Tooltip("选择本轮文件、Git 差异和行范围，核对后再发送"));
         analyze.disableProperty().bind(root.isNull());
         analyze.setOnAction(event -> review.accept(explicitSelection));
         caption.setId("workbench-summary-heading");
@@ -131,6 +131,7 @@ final class WorkbenchProjectPane extends VBox {
     }
 
     ReadOnlyObjectProperty<Path> directory() { return root.getReadOnlyProperty(); }
+    ProjectChanges.Snapshot summary() { return refresh.isDisable() ? null : snapshot; }
     void chooseDirectory() { chooseProject.accept(this::openProject); }
     void openProject(Path directory) {
         if (closed || directory == null) return;

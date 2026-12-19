@@ -382,7 +382,7 @@ final class WorkbenchView extends BorderPane {
         Session selected = sessions.getSelectionModel().getSelectedItem();
         if (selected != null) selected.chat.setSpeechActive(false);
         var analysis = conversations == null ? new app.service.ChatProjectAnalysis(() -> null) : conversations.projectAnalysis();
-        projectReview = new ProjectReviewPane(directory, sourceChooser, analysis, this::leaveProjectReview);
+        projectReview = new ProjectReviewPane(directory, project.summary(), sourceChooser, analysis, this::leaveProjectReview);
         reviewNavigation = getLeft();
         setLeft(null);
         setCenter(projectReview);

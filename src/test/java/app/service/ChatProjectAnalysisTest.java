@@ -80,6 +80,28 @@ class ChatProjectAnalysisTest {
         }
     }
 
+    @Test void patchUsesOnlyLeftHandRowAndRechecksIndexAfterCreatingClient() throws Exception {
+        var patch = new java.util.concurrent.atomic.AtomicReference<>(
+                ChatProjectPatchTest.diff("First.java", "@@ -23 +23 @@\n-original\n+changed\n"));
+        var selection = new ChatProjectMaterials.Change(temp.toRealPath(), "First.java",
+                ChatProjectMaterials.Version.STAGED, 'M');
+        var patchSource = materials.selectPatch(selection, x -> patch.get()).range(2, 2);
+        var details = materials.preview(List.of(patchSource, review.sources().getLast()), "", "看变化");
+        assertEquals(2, ChatProjectAnalysis.parse(details, ANSWER).observations().getFirst().line());
+        assertThrows(Exception.class, () -> ChatProjectAnalysis.parse(details, ANSWER.replace("line\":2", "line\":23")));
+        assertThrows(Exception.class, () -> ChatProjectAnalysis.parse(details, ANSWER.replace("line\":2", "line\":1")));
+        var fake = new Fake();
+        try (var service = new ChatProjectAnalysis(() -> {
+            patch.set(patch.get().replace("changed", "not reviewed"));
+            return fake;
+        })) {
+            var failure = assertThrows(ExecutionException.class, () -> service.confirm(details).get(5, SECONDS));
+            assertTrue(ChatProjectAnalysis.explain(failure.getCause()).contains("未发送"));
+            fake.closed.get(5, SECONDS);
+            assertEquals(0, fake.count.get());
+        }
+    }
+
     @Test void editsSincePreviewNeverCreateAClientOrChangeTheSnapshot() throws Exception {
         var created = new AtomicInteger();
         try (var service = new ChatProjectAnalysis(() -> { created.incrementAndGet(); return null; })) {
