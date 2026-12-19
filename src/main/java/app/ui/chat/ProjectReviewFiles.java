@@ -40,9 +40,11 @@ final class ProjectReviewFiles {
     private final ListView<Row> files = new ListView<>();
     private final TextArea code = codeArea("source");
     private final Consumer<String> status;
+    private final Runnable changed;
     private boolean selecting;
 
-    ProjectReviewFiles(Runnable add, Runnable diff, Consumer<String> status) {
+    ProjectReviewFiles(Runnable add, Runnable diff, Runnable changed, Consumer<String> status) {
+        this.changed = changed;
         this.status = status;
         var choose = action("add", "选择文件", add);
         var patch = action("diff", "添加差异", diff);
@@ -113,6 +115,7 @@ final class ProjectReviewFiles {
             }
         }
         if (added != 0) {
+            changed.run();
             files.getSelectionModel().selectLast();
             files.scrollTo(size() - 1);
         }
@@ -122,6 +125,7 @@ final class ProjectReviewFiles {
 
     private void remove(Row item) {
         files.getItems().remove(item);
+        changed.run();
         if (size() > 0 && files.getSelectionModel().isEmpty()) files.getSelectionModel().selectFirst();
         refreshCount();
         status.accept(LOCAL_NOTE);
@@ -150,6 +154,7 @@ final class ProjectReviewFiles {
     private void updateRange() {
         Row item = files.getSelectionModel().getSelectedItem();
         if (item == null || selecting) return;
+        if (!item.first.equals(from.getText()) || !item.last.equals(to.getText())) changed.run();
         item.first = from.getText();
         item.last = to.getText();
         try {
@@ -191,6 +196,7 @@ final class ProjectReviewFiles {
 
     void clear() {
         files.getItems().clear();
+        changed.run();
         select(null);
     }
 }

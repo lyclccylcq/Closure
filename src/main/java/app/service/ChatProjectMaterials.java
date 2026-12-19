@@ -213,7 +213,11 @@ public final class ChatProjectMaterials {
         public String name() { return file.relative().toString(); }
         public boolean isPatch() { return file.patch() != null; }
         private Version version() { return isPatch() ? file.patch().change().version() : null; }
-        public String label() { return isPatch() ? version().label + "差异 · " + name() : name(); }
+        public String kind() { return isPatch() ? version().label + "差异" : "文件"; }
+        public String label() { return isPatch() ? kind() + " · " + name() : name(); }
+        boolean sameExcerpt(Source other) {
+            return file == other.file && first == other.first && last == other.last;
+        }
         public boolean sameMaterial(Source other) { return version() == other.version() && name().equals(other.name()); }
         public String reference(int line) {
             if (!contains(line)) throw new IllegalArgumentException("引用行不在已选范围内。");
@@ -272,27 +276,46 @@ public final class ChatProjectMaterials {
         }
     }
 
-    public Review preview(List<Source> sources, String error, String question) throws IOException {
+    private List<Source> checked(List<Source> sources) throws IOException {
         sources = List.copyOf(sources);
         if (sources.isEmpty() || sources.size() > MAX_FILES)
             throw new IOException("请加入 1 到 " + MAX_FILES + " 份项目材料。");
-        var problem = pasted(question, selected, root);
-        if (problem.isBlank()) throw new IOException("请先写下希望可露检查的问题。");
-        var trace = pasted(error, selected, root);
-        StringBuilder payload = new StringBuilder("我的问题\n").append(problem);
-        if (!trace.isBlank()) payload.append("\n\n附上的报错\n").append(trace);
         record Identity(Version version, Object key) { }
         Set<Identity> names = new HashSet<>(), identities = new HashSet<>();
-        int index = 0;
         for (Source source : sources) {
             if (source.owner() != this) throw unsafePath();
             if (!names.add(new Identity(source.version(), source.name()))
                     || !identities.add(new Identity(source.version(), source.file.stamp().key())))
                 throw new IOException("同一份材料只需加入一次，可以调整已选行范围。");
+        }
+        return sources;
+    }
+
+    public ChatProjectStructure structure(List<Source> sources) throws IOException {
+        return new ChatProjectStructure(checked(sources));
+    }
+
+    public Review preview(List<Source> sources, String error, String question) throws IOException {
+        return preview(sources, error, question, null);
+    }
+
+    public Review preview(List<Source> sources, String error, String question, ChatProjectStructure structure) throws IOException {
+        sources = checked(sources);
+        var problem = pasted(question, selected, root);
+        if (problem.isBlank()) throw new IOException("请先写下希望可露检查的问题。");
+        var trace = pasted(error, selected, root);
+        StringBuilder payload = new StringBuilder("我的问题\n").append(problem);
+        if (!trace.isBlank()) payload.append("\n\n附上的报错\n").append(trace);
+        int index = 0;
+        for (Source source : sources) {
             if (source.size() > MAX_BYTES) throw overBudget();
             payload.append("\n\n材料 ").append(++index).append(" · ").append(source.label())
                     .append(source.isPatch() ? " · 差异第 " : " · 第 ").append(source.first()).append("–").append(source.last()).append(" 行\n")
                     .append(source.numbered());
+        }
+        if (structure != null) {
+            if (!structure.describes(sources)) throw new IOException("已选材料变化，请重新查看结构后再附上。");
+            payload.append("\n\n").append(structure.summary());
         }
         String exact = payload.toString();
         outgoing(exact, selected, root);

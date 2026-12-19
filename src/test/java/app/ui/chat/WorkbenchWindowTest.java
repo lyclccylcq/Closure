@@ -102,6 +102,157 @@ class WorkbenchWindowTest {
         await(() -> button("review-add") != null && !button("review-add").isDisabled());
     }
 
+    private void openStructure() throws Exception {
+        fx(() -> { button("review-structure").fire(); return null; });
+        await(() -> material("structure-text") != null && !button("review-attach").isDisabled());
+    }
+
+    @Test void navigatesOnlySelectedImportsLocallyAndExplicitlyAttachesTheSameSummary() throws Exception {
+        previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
+        prepareSpeech();
+        var project = Files.createDirectories(temporary.resolve("物资管理"));
+        var app = Files.createDirectories(project.resolve("src/app"));
+        var lib = Files.createDirectories(project.resolve("src/inventory"));
+        var first = Files.writeString(app.resolve("Orders.java"), "package app;\nimport inventory.Stock;\n\n"
+                + "public class Orders {\n    Stock stock;\n}\n");
+        var second = Files.writeString(lib.resolve("Stock.java"), "package inventory;\n\npublic record Stock(int count) {}\n");
+        Files.writeString(lib.resolve("Hidden.java"), "package inventory;\npublic class Hidden {}\n");
+        var other = Files.createDirectory(temporary.resolve("其他项目"));
+        var created = new LinkedBlockingQueue<ChatWindowLifecycleTest.Client>();
+        var registry = new app.memory.Conversations(temporary.resolve("dialogs"), () -> {
+            var client = new ChatWindowLifecycleTest.Client();
+            created.add(client);
+            return client;
+        });
+        try {
+            swing(() -> {
+                window = new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE);
+                window.setSize(904, 590);
+                window.setVisible(true);
+                return null;
+            });
+            window.whenReady().get(10, TimeUnit.SECONDS);
+            await(() -> editor() != null);
+            var chat = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(chat);
+            fx(() -> {
+                view().setSourceChooser((directory, accept) -> accept.accept(List.of(first, second)));
+                view().openProject(project);
+                return null;
+            });
+            readyReview();
+            fx(() -> { button("review-add").fire(); return null; });
+            await(() -> materials().getItems().size() == 2);
+            fx(() -> {
+                material("question").setText("订单依赖的库存类型在哪里声明？");
+                return null;
+            });
+            openStructure();
+            String summary = fx(() -> {
+                var text = material("structure-text");
+                String full = text.getText();
+                assertTrue(full.contains("材料 1 第 2 行 → 材料 2"));
+                assertFalse(full.contains("Hidden"));
+                assertFalse(full.contains(project.toString()));
+                assertFalse(text.isEditable());
+                capture("project-structure");
+                assertFullyVisible("review-attach");
+                assertFullyVisible("review-phase");
+                button("review-structure-link-1-from").fire();
+                assertEquals("2 │ import inventory.Stock;", text.getSelectedText());
+                button("review-structure-link-1-to").fire();
+                assertTrue(text.getSelectedText().contains("public record Stock"));
+                capture("project-structure-type");
+                button("review-structure-link-1-package").fire();
+                assertEquals("1 │ package inventory;", text.getSelectedText());
+                button("review-structure-file-1").fire();
+                assertTrue(text.getText().contains("Stock stock"));
+                button("review-overview").fire();
+                assertEquals(full, text.getText());
+                button("review-structure-back").fire();
+                button("review-check").fire();
+                assertFalse(material("payload").getText().contains("结构摘要"));
+                button("review-edit").fire();
+                return full;
+            });
+            assertTrue(created.isEmpty());
+            openStructure();
+            fx(() -> {
+                button("review-attach").fire();
+                materials().getSelectionModel().select(0);
+                assertTrue(button("review-structure").getText().contains("已附"));
+                capture("project-structure-attached");
+                assertFullyVisible("review-structure");
+                assertFullyVisible("review-check");
+                range("2", "5");
+                assertEquals("查看结构", button("review-structure").getText());
+                button("review-check").fire();
+                assertFalse(material("payload").getText().contains("结构摘要"));
+                button("review-edit").fire();
+                return null;
+            });
+            openStructure();
+            fx(() -> {
+                assertNull(button("review-structure-link-1-from"));
+                button("review-structure-back").fire();
+                range("1", "6");
+                return null;
+            });
+            openStructure();
+            fx(() -> { button("review-attach").fire(); return null; });
+            openStructure();
+            fx(() -> {
+                assertEquals("移除结构摘要", button("review-attach").getText());
+                button("review-attach").fire();
+                assertEquals("查看结构", button("review-structure").getText());
+                return null;
+            });
+            openStructure();
+            String outgoing = fx(() -> {
+                button("review-attach").fire();
+                button("review-check").fire();
+                assertTrue(material("payload").getText().endsWith(summary));
+                return material("payload").getText();
+            });
+            assertTrue(created.isEmpty());
+            assertTrue(chat.calls.isEmpty());
+            fx(() -> { button("review-send").fire(); return null; });
+            var model = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(model);
+            var call = model.take();
+            assertEquals(outgoing, call.request().getMessages().getLast().getContent());
+            call.listener().onToken("""
+                    {"observations":[{"source":1,"line":2,"text":"订单导入了库存类型。"},
+                    {"source":2,"line":3,"text":"库存记录在这里声明。"}],
+                    "hypotheses":[],"checks":["核对编译时使用的模块。"]}
+                    """);
+            call.listener().onComplete();
+            await(() -> button("review-ref-2") != null);
+            fx(() -> {
+                button("review-ref-2").fire();
+                assertTrue(material("evidence").getSelectedText().contains("public record Stock"));
+                button("review-edit").fire();
+                view().applyCss(); view().layout();
+                button("review-remove-1").fire();
+                assertEquals("查看结构", button("review-structure").getText());
+                return null;
+            });
+            openStructure();
+            fx(() -> { button("review-attach").fire(); view().openProject(other); return null; });
+            readyReview();
+            assertEquals("查看结构", fx(() -> button("review-structure").getText()));
+            assertTrue(fx(() -> materials().getItems().isEmpty()));
+            assertTrue(created.isEmpty());
+            assertTrue(spoken.isEmpty());
+        } finally {
+            if (window != null) {
+                swing(() -> { window.dispose(); return null; });
+                fx(() -> null);
+            }
+            registry.close();
+        }
+    }
+
     private ListView<?> patchChoices() { return (ListView<?>)view().lookup("#review-changes"); }
 
     private void openChanges() throws Exception {
