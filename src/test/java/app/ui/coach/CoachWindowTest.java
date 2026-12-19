@@ -632,6 +632,40 @@ class CoachWindowTest {
         }
     }
 
+    @Test void manualCardCanDeferAndOnlyKeepsTheInitialTransferToThePet() throws Exception {
+        var speech = new SilentSpeech();
+        try (var controller = speech.controller()) {
+            edt(() -> {
+                owner = new JFrame();
+                owner.setBounds(200, 100, 120, 120);
+                owner.setVisible(true);
+                panel = new CoachWindow(owner, () -> controller, () -> true,
+                        new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+                panel.onSignal(new Practice.Signal("demo", START), now());
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+                panel.onSignal(new Practice.Signal("demo", BLUR), now());
+                panel.manualReviewAction().run();
+                action("later").doClick(0);
+                long t = now();
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+                panel.onSignal(new Practice.Signal("demo", EDIT), t);
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 20_000);
+                assertFalse(invite().isShowing());
+                assertTrue(component(panel, "status", JLabel.class).getText().contains("暂不打扰"));
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 21_000);
+                panel.manualReviewAction().run();
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t + 22_000);
+                assertTrue(invite().isShowing());
+                assertFalse(speech.active.isCancelled());
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 23_000);
+                assertTrue(speech.active.isCancelled());
+                assertEquals(2, speech.texts.size());
+                return null;
+            });
+            await(() -> !invite().isShowing());
+        }
+    }
+
     @Test void oldCodeAndLateAnswersCannotReviveAQuickRequest() throws Exception {
         var replies = new LinkedBlockingQueue<AiStreamListener>();
         edt(() -> {

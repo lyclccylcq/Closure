@@ -51,7 +51,8 @@ public final class Practice {
     private Event pending, failure;
     private boolean active, edited, muted, completed, offered;
     private int failures, offers;
-    private long quietSince, lastOffer;
+    private long quietSince;
+    private Long lastOffer;
     private String status = "等你开始练习";
 
     public boolean active() { return active && !completed; }
@@ -147,10 +148,12 @@ public final class Practice {
 
     private long delay() { return atEditor() ? EDITOR_TIME : reading() ? READING_TIME : QUIET; }
 
+    private boolean coolingDown(long now) { return lastOffer != null && now - lastOffer < COOLDOWN; }
+
     public String pauseStatus(long now) {
         if (muted) return "本题不再主动询问";
         if (offers >= 2) return "本题已提醒两次，可主动求助";
-        if (offers > 0 && now - lastOffer < COOLDOWN) return "暂不打扰，可主动求助";
+        if (coolingDown(now)) return "暂不打扰，可主动求助";
         int left = secondsLeft(now);
         if (reading()) return left > 0 ? left + " 秒后询问是否需要思路" : "等待空闲";
         return left > 0 ? "继续停笔 " + left + " 秒后询问" : "";
@@ -158,7 +161,7 @@ public final class Practice {
 
     /** Count uninterrupted foreground reading or the quiet period after coding. */
     public int secondsLeft(long now) {
-        if (!armed() || offers > 0 && now - lastOffer < COOLDOWN) return 0;
+        if (!armed() || coolingDown(now)) return 0;
         return (int) Math.max(0, (delay() - (now - quietSince) + 999) / 1_000);
     }
 
@@ -170,12 +173,17 @@ public final class Practice {
         reading = Reading.OFF;
         reset();
         status = "陪练中";
-        if (!available || overdue > GRACE ||
-                offers > 0 && now - lastOffer < COOLDOWN) return false;
+        if (!available || overdue > GRACE || coolingDown(now)) return false;
         offered = true;
         offers++;
         lastOffer = now;
         return true;
+    }
+
+    /** An explicit "later" also applies to manual help, without consuming an automatic question. */
+    public void defer(long now) {
+        dismiss(now, false);
+        lastOffer = now;
     }
 
     public void dismiss(long now, boolean forThisProblem) {

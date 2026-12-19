@@ -125,6 +125,23 @@ class PracticeTest {
         }
     }
 
+    @Test void explicitDeferralKeepsBothAutomaticSlotsButWaitsTenMinutes() {
+        practice.accept(START, 0);
+        practice.accept(ACTIVE, 1);
+        practice.defer(1_000);
+        assertTrue(practice.pauseStatus(1_001).contains("暂不打扰"));
+        practice.accept(EDIT, 2_000);
+        assertFalse(practice.offer(22_000, true));
+        practice.accept(EDIT, 580_999);
+        assertFalse(practice.offer(600_999, true));
+        assertFalse(practice.offer(601_000, true), "No replay at cooldown expiry");
+        practice.accept(EDIT, 601_001);
+        assertTrue(practice.offer(621_001, true));
+        practice.dismiss(621_002, false);
+        practice.accept(EDIT, 1_230_000);
+        assertTrue(practice.offer(1_250_000, true));
+    }
+
     @Test void readingToleratesBriefBusyPeriodsAndSharesCooldownMuteAndCap() {
         practice.accept(START, 0);
         practice.accept(ACTIVE, 0);

@@ -205,7 +205,7 @@ public final class CoachWindow extends JDialog {
     public void open() {
         if (invitation != null) {
             (invitation.debug() ? debug : idea).setSelected(true);
-            dismiss(false);
+            practice.dismiss(now(), false);
             mode();
         } else if (offer.isVisible()) hideOffer();
         Rectangle area = CoachPlacement.workArea(pet);
@@ -356,12 +356,17 @@ public final class CoachWindow extends JDialog {
             if (event == EDIT || event == HIDDEN) code.setText("");
             if (event == HIDDEN) goal.setText("");
         }
-        if (invitation != null && !manualOffer) {
-            // Clicking a desktop button can blur Chrome before Swing delivers mouseReleased.
-            if (event == BLUR) {
+        if (invitation != null) {
+            if (event == ACTIVE) {
+                // A manual click can own the first transfer to the pet. Once back on
+                // the page, leaving Chrome again should withdraw either kind of card.
+                manualOffer = false;
+                if (focusTransfer.isRunning()) hideOffer();
+            } else if (event == BLUR && !(manualOffer && pet.isActive())) {
+                manualOffer = false;
                 stopVoice();
                 focusTransfer.restart();
-            } else if (!practice.offered()) hideOffer();
+            }
         }
         updateStatus(time);
     }
@@ -435,7 +440,8 @@ public final class CoachWindow extends JDialog {
 
     private void dismiss(boolean mute) {
         if (practice != null) {
-            practice.dismiss(now(), mute);
+            if (mute) practice.dismiss(now(), true);
+            else practice.defer(now());
             status.setText(mute ? "本题不再主动询问" : "陪练中  ·  先留时间给你");
         }
         resetHint();
