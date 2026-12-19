@@ -14,6 +14,37 @@ import static org.junit.jupiter.api.Assertions.*;
 class PcmAudioStreamTest {
     @TempDir Path temporary;
 
+    @Test void usesDeviceStartAndUnderrunEventsAndIgnoresTrailingStops() throws Exception {
+        var device = new FakeLine();
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timing = SpeechTiming.configured("true", () -> clock.get() * 1_000_000L, samples::add).begin();
+        var stream = new PcmAudioStream(format -> device.line, timing);
+        try {
+            clock.set(15);
+            timing.received(); timing.output(true);
+            stream.append(wav("small.wav", new byte[480])).get(2, TimeUnit.SECONDS);
+            assertEquals(0, device.starts);
+            clock.set(80);
+            timing.received();
+            stream.append(wav("next.wav", new byte[30000])).get(2, TimeUnit.SECONDS);
+            assertEquals(1, device.starts);
+            clock.set(300);
+            for (var callback : device.listeners) callback.update(new LineEvent(device.line, LineEvent.Type.STOP, 1));
+            clock.set(324);
+            for (var callback : device.listeners) callback.update(new LineEvent(device.line, LineEvent.Type.START, 1));
+            clock.set(500);
+            stream.finish().get(2, TimeUnit.SECONDS);
+            for (var callback : device.listeners) callback.update(new LineEvent(device.line, LineEvent.Type.STOP, 2));
+            timing.complete(true);
+            assertEquals(1, stream.snapshot().unexpectedStops());
+            assertEquals(1, samples.size());
+            assertEquals("CLOSURE_SPEECH_TIMING result=DONE output=PCM fragments=2 firstAudioMs=15 "
+                    + "firstPlayMs=80 gaps=1 longestGapMs=24 stopMs=-1 totalMs=500", samples.getFirst().line());
+            System.out.println("SYNTHETIC_FIXTURE " + samples.getFirst().line());
+        } finally { stream.cancel(); }
+    }
+
     @Test
     void fragmentsUseOneDeviceAndKeepTheirExactPcmWithoutDrainingBetweenThem() throws Exception {
         FakeLine device=new FakeLine();

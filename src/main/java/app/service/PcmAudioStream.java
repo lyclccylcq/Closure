@@ -21,6 +21,7 @@ public final class PcmAudioStream implements VoiceAudioStream {
                            float sampleRate,long firstPlaybackNanos,boolean drained) { }
 
     private final LineFactory lines;
+    private final VoiceAudioPlayer.Events events;
     private final ExecutorService writer=Executors.newSingleThreadExecutor(command->{
         Thread thread=new Thread(command,"closure-pcm-playback");
         thread.setDaemon(true);
@@ -46,8 +47,13 @@ public final class PcmAudioStream implements VoiceAudioStream {
         this(AudioSystem::getSourceDataLine);
     }
 
-    PcmAudioStream(LineFactory lines){
+    PcmAudioStream(LineFactory lines){ this(lines, VoiceAudioPlayer.Events.NONE); }
+
+    PcmAudioStream(VoiceAudioPlayer.Events events){ this(AudioSystem::getSourceDataLine, events); }
+
+    PcmAudioStream(LineFactory lines, VoiceAudioPlayer.Events events) {
         this.lines=lines;
+        this.events=events;
     }
 
     @Override
@@ -79,8 +85,8 @@ public final class PcmAudioStream implements VoiceAudioStream {
     public void cancel(){
         if(!cancelled.compareAndSet(false,true)) return;
         for(var future:List.copyOf(pending)) future.cancel(false);
-        closeLine(true);
-        writer.shutdownNow();
+        try { closeLine(true); }
+        finally { writer.shutdownNow(); }
     }
 
     public Snapshot snapshot(){
@@ -105,7 +111,10 @@ public final class PcmAudioStream implements VoiceAudioStream {
         pending.add(next);
         next.whenComplete((unused,error)->{
             pending.remove(next);
-            if(error!=null && !cancelled.get()){closeLine(true);writer.shutdown();}
+            if(error!=null && !cancelled.get()){
+                try { closeLine(true); }
+                finally { writer.shutdown(); }
+            }
         });
         return next;
     }
@@ -154,8 +163,10 @@ public final class PcmAudioStream implements VoiceAudioStream {
                 if(event.getType()==LineEvent.Type.START){
                     starts.incrementAndGet();
                     firstPlayback.compareAndSet(0,System.nanoTime());
+                    if (!cancelled.get() && !drained) events.started();
                 } else if(event.getType()==LineEvent.Type.STOP && !draining && !cancelled.get()){
                     unexpectedStops.incrementAndGet();
+                    events.paused();
                 }
             });
             created.open(incoming,bufferBytes);

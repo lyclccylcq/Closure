@@ -30,6 +30,192 @@ class SpeechServiceTest {
     @TempDir
     Path tempDir;
 
+    private static final class MeasuredOutput implements VoiceAudioPlayer {
+        final List<CompletableFuture<Void>> audio = new ArrayList<>();
+        VoiceAudioPlayer.Events events;
+        CompletableFuture<Void> cleanup = CompletableFuture.completedFuture(null);
+
+        public void play(Path file) { throw new AssertionError("untimed"); }
+        public CompletableFuture<Void> playAndWait(Path file) { throw new AssertionError("untimed"); }
+        public CompletableFuture<Void> playAndWait(Path file, VoiceAudioPlayer.Events listener) {
+            events = listener;
+            var result = new CompletableFuture<Void>();
+            audio.add(result);
+            return result;
+        }
+
+        public void stop() { audio.forEach(future -> future.cancel(false)); }
+        @Override public CompletableFuture<Void> stopAndWait() { stop(); return cleanup; }
+    }
+
+    @Test void measuresPlaybackEventsNotDeliveryIntervalsAndDeletesFragmentsAfterProducerEnds() throws Exception {
+        var client = new StreamingTtsClient();
+        var player = new MeasuredOutput();
+        var ms = new java.util.concurrent.atomic.AtomicLong();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timer = SpeechTiming.configured("true", () -> ms.get() * 1_000_000, samples::add);
+        var service = new SpeechService(client, player, timer);
+        var pending = service.speak("合成样例。不要打印内容。", profile("private-profile", "private.wav"));
+        var one = outputAudio("private-one.wav");
+        var two = outputAudio("private-two.wav");
+        ms.set(40);
+        client.consumer.accept(new FileTtsAudioResult(one));
+        ms.set(65);
+        player.events.started();
+        ms.set(90);
+        client.consumer.accept(new FileTtsAudioResult(two));
+        client.stream.complete(null);
+        assertEquals(1, player.audio.size());
+        assertTrue(samples.isEmpty());
+        var stray = outputAudio("private-stray.wav");
+        client.consumer.accept(new FileTtsAudioResult(stray));
+        assertFalse(Files.exists(stray));
+        ms.set(230);
+        player.events.paused();
+        player.audio.getFirst().complete(null);
+        assertEquals(2, player.audio.size());
+        ms.set(247);
+        player.events.started();
+        ms.set(530);
+        player.events.paused();
+        player.audio.getLast().complete(null);
+        pending.join();
+        assertFalse(Files.exists(one));
+        assertFalse(Files.exists(two));
+        assertEquals(1, samples.size());
+        assertEquals("CLOSURE_SPEECH_TIMING result=DONE output=FILE fragments=2 firstAudioMs=40 "
+                + "firstPlayMs=65 gaps=1 longestGapMs=17 stopMs=-1 totalMs=530", samples.getFirst().line());
+        System.out.println("SYNTHETIC_FIXTURE " + samples.getFirst().line());
+        var late = outputAudio("late-after-completion.wav");
+        client.consumer.accept(new FileTtsAudioResult(late));
+        service.stop();
+        assertFalse(Files.exists(late));
+        assertEquals(2, player.audio.size());
+        assertEquals(1, samples.size());
+    }
+
+    @Test void replacementWaitsForItsOwnStopConfirmationAndOldEventsCannotAffectNewRequest() throws Exception {
+        var client = new FakeTtsClient();
+        var player = new MeasuredOutput();
+        var ms = new java.util.concurrent.atomic.AtomicLong();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timer = SpeechTiming.configured("true", () -> ms.get() * 1_000_000, samples::add);
+        var service = new SpeechService(client, player, timer);
+        var voice = profile("neutral", "voice.wav");
+        var first = service.speak("旧回复。", voice);
+        ms.set(10);
+        var old = outputAudio("one.wav");
+        client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(old));
+        var stale = player.events;
+        ms.set(25); stale.started();
+        var confirmation = new CompletableFuture<Void>();
+        player.cleanup = confirmation;
+        ms.set(90);
+        var next = service.speak("新回复。", voice);
+        assertTrue(first.isCompletedExceptionally());
+        assertFalse(Files.exists(old));
+        assertTrue(samples.isEmpty());
+        stale.paused();
+        ms.set(95);
+        var current = outputAudio("two.wav");
+        client.synthesisFutures.getLast().complete(new FileTtsAudioResult(current));
+        player.events.started();
+        stale.started();
+        ms.set(102);
+        confirmation.complete(null);
+        assertFalse(next.isDone());
+        ms.set(140);
+        player.audio.getLast().complete(null);
+        next.join();
+        assertFalse(Files.exists(current));
+        assertEquals("CLOSURE_SPEECH_TIMING result=STOPPED output=FILE fragments=1 firstAudioMs=10 "
+                + "firstPlayMs=25 gaps=0 longestGapMs=-1 stopMs=12 totalMs=102", samples.getFirst().line());
+        System.out.println("SYNTHETIC_FIXTURE " + samples.getFirst().line());
+        assertEquals(2, samples.size());
+        assertEquals(SpeechTiming.Outcome.DONE, samples.getLast().result());
+        assertEquals(5, samples.getLast().firstPlayMs());
+        assertEquals(50, samples.getLast().totalMs());
+    }
+
+    @Test void reentrantFollowUpSeesCompletedTurnRatherThanAnInterruption() throws Exception {
+        var client = new FakeTtsClient();
+        var player = new MeasuredOutput();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timer = SpeechTiming.configured("true", () -> 1L, samples::add);
+        var service = new SpeechService(client, player, timer);
+        var profile = profile("neutral", "ref.wav");
+        var followUp = service.speak("第一页。", profile)
+                .thenCompose(done -> service.speak("下一页。", profile));
+        client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(outputAudio("first.wav")));
+        player.audio.getFirst().complete(null);
+        assertEquals(2, client.requests.size());
+        assertEquals(1, samples.size());
+        assertEquals(SpeechTiming.Outcome.DONE, samples.getFirst().result());
+        assertFalse(followUp.isDone());
+        client.synthesisFutures.getLast().complete(new FileTtsAudioResult(outputAudio("second.wav")));
+        player.audio.getLast().complete(null);
+        followUp.join();
+        assertEquals(2, samples.size());
+        assertEquals(SpeechTiming.Outcome.DONE, samples.getLast().result());
+    }
+
+    @Test void providerThrowingImmediatelyAfterDeliveryStopsAndDeletesPlayingAndQueuedFiles() throws Exception {
+        var first = outputAudio("partial.wav");
+        var next = outputAudio("queued.wav");
+        var client = new StreamingTtsClient() {
+            Consumer<TtsAudioResult> late;
+            @Override public CompletableFuture<Void> synthesizeStream(TtsRequest request, Consumer<TtsAudioResult> sink) {
+                late = sink;
+                sink.accept(new FileTtsAudioResult(first));
+                sink.accept(new FileTtsAudioResult(next));
+                throw new IllegalStateException("fixture failed before returning a future");
+            }
+        };
+        var player = new MeasuredOutput();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timer = SpeechTiming.configured("true", () -> 1L, samples::add);
+        var service = new SpeechService(client, player, timer);
+        var result = service.speak("模拟提前失败。", profile("neutral", "ref.wav"));
+        assertTrue(result.isCompletedExceptionally());
+        assertEquals(1, player.audio.size());
+        assertTrue(player.audio.getFirst().isCancelled());
+        assertFalse(Files.exists(first));
+        assertFalse(Files.exists(next));
+        var late = outputAudio("late.wav");
+        client.late.accept(new FileTtsAudioResult(late));
+        assertFalse(Files.exists(late));
+        assertEquals(1, player.audio.size());
+        assertEquals(1, samples.size());
+        assertEquals(SpeechTiming.Outcome.FAILED, samples.getFirst().result());
+    }
+
+    @Test void failingAndPreAudioStopsEmitNoPrivateDetailsOrLateSuccess() throws Exception {
+        var client = new FakeTtsClient();
+        var player = new FakeAudioPlayer();
+        var samples = new ArrayList<SpeechTiming.Sample>();
+        var timer = SpeechTiming.configured("TRUE", () -> 1L, samples::add);
+        var service = new SpeechService(client, player, timer);
+        var profile = profile("secret-label", "private-file.wav");
+        service.speak("private text", profile);
+        service.stop();
+        var late = outputAudio("private-late.wav");
+        client.synthesisFutures.getFirst().complete(new FileTtsAudioResult(late));
+        assertFalse(Files.exists(late));
+        var failed = service.speak("private text", profile);
+        client.synthesisFutures.getLast().completeExceptionally(new IOException("private file " + tempDir));
+        assertTrue(failed.isCompletedExceptionally());
+        assertEquals(List.of(SpeechTiming.Outcome.STOPPED, SpeechTiming.Outcome.FAILED),
+                samples.stream().map(SpeechTiming.Sample::result).toList());
+        for (var sample : samples) {
+            assertEquals(-1, sample.firstPlayMs());
+            assertEquals(-1, sample.firstAudioMs());
+            assertFalse(sample.line().contains("private"));
+            assertFalse(sample.line().contains("secret"));
+            assertFalse(sample.line().contains(tempDir.toString()));
+        }
+        assertTrue(player.playedFiles.isEmpty());
+    }
+
     @Test
     void fixedPhraseRoutePreservesPlaybackLifecycleAndOrdinarySpeechUsesNormalSynthesis() throws Exception {
         FakeTtsClient client = new FakeTtsClient();
@@ -545,7 +731,7 @@ class SpeechServiceTest {
         }
     }
 
-    private static final class StreamingTtsClient implements VoiceSynthesisClient {
+    private static class StreamingTtsClient implements VoiceSynthesisClient {
         private final CompletableFuture<Void> stream = new CompletableFuture<>();
         private Consumer<TtsAudioResult> consumer;
         private TtsRequest request;
