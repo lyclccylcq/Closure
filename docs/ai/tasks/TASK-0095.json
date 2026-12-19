@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0095",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Lambda 所选材料的结构与引用回看",
+  "objective": "完成第 03 阶段的项目结构和模块关系入口。完全在本机呈现本轮选中的材料，给出能从源码定位的导入线索。在用户同意附上结构并核对后才交给模型。",
+  "architecture": [
+    "Codex direct implementation。在项目分析页增加“查看结构”。目录树只用已选相对路径。分开列出源码与各版本差异。一次仅处理当前有效行范围，按材料编号回看，不遍历目录、不解析项目配置、不加载依赖或执行源码。",
+    "只分析本轮源码自首行开始的声明和导入区。Java 单行显式 import 对照目标中已选的包名与顶层类型声明，JavaScript 或 TypeScript 的静态相对导入对照已选文件路径。重名、缺少证据、外部依赖、注释和无法判断的语法不强行连线。差异单列，不还原文件。展示导入位置和匹配依据，注明静态线索的限制。",
+    "“附上结构”默认关闭，明确启用并核对后才把可见结构摘要附在同一份请求中。保持总字节限制、确认时源快照核验、引用行约束、模型隔离和取消语义。移除材料或改行范围时丢弃过时的结构选择。"
+  ],
+  "non_goals": [
+    "不读取未选文件，不拉取外部依赖，不实现完整编译器或语言服务器。不写项目或历史，不自动请求或朗读，不连接真实模型或语音。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/ChatProjectMaterials.java",
+    "src/main/java/app/service/ChatProjectAnalysis.java",
+    "src/main/java/app/service/ChatProjectStructure.java",
+    "src/main/java/app/ui/chat/ProjectReviewFiles.java",
+    "src/main/java/app/ui/chat/ProjectReviewPane.java",
+    "src/main/java/app/ui/chat/ProjectReviewStructure.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/service/ChatProjectMaterialsTest.java",
+    "src/test/java/app/service/ChatProjectAnalysisTest.java",
+    "src/test/java/app/service/ChatProjectStructureTest.java",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "src/main/java/app/service/ChatProjectImports.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "只展示已选材料的相对结构和可核对的导入线索。只利用所选行，能回看匹配来源。",
+      "verification": "临时多模块项目和未选文件，覆盖源码、差异、不同目录同名文件、行裁剪、备注、外部依赖与不明确目标。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "入口、结构视图与回看在窄窗可用。用户不必请求模型即可查看和返回原材料。",
+      "verification": "原生窗口走选择、切换来源、回看和返回，核对截图与模型替身零请求。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "只有明确选择附上、核对完整内容且确认后才提交。本地线索不绕过字节限制、引用和过期保护。",
+      "verification": "核对不附上与附上时的完整请求、限制、移除或改行范围、切项目后清空和确认前修改。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "使用说明能说明支持的语法、范围与限制。",
+      "verification": "改动相关的构建、单元和原生窗口测试。区分自动化检查和真实体验。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "静态导入路径不能证明代码实际调用。别名、动态导入和语言特殊规则可能漏掉关联，遇到歧义不自动猜测。"
+  ],
+  "rollback": "关闭结构视图且不附上摘要即可保留原有文件和差异分析。回退不影响项目文件或聊天数据。",
+  "review_budget": {
+    "max_diff_bytes": 106000
+  }
+}

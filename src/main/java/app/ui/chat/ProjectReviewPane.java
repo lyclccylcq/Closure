@@ -4,6 +4,7 @@ import app.service.ChatProjectAnalysis;
 import app.service.ChatProjectAnalysis.Answer;
 import app.service.ChatProjectAnalysis.Observation;
 import app.service.ChatProjectMaterials;
+import app.service.ChatProjectStructure;
 import app.service.ChatProjectMaterials.Review;
 import app.service.ChatProjectMaterials.Source;
 import javafx.application.Platform;
@@ -34,9 +35,11 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     private final Label phase = title("本机预览");
     private final Button clear = action("clear", "清空本轮", this::clear);
     private final Button check = action("check", "核对发送内容", this::preview);
+    private final Button structure = action("structure", "查看结构", this::showStructure);
+    private ChatProjectStructure attached;
     private final HBox footer = row();
     private final HBox editor = new HBox(18);
-    private final ProjectReviewFiles files = new ProjectReviewFiles(this::choose, this::chooseChange, status::setText);
+    private final ProjectReviewFiles files = new ProjectReviewFiles(this::choose, this::chooseChange, this::detach, status::setText);
     private final ProjectChanges git = new ProjectChanges();
     private ProjectChanges.Snapshot snapshot;
     private ChatProjectMaterials materials;
@@ -210,9 +213,45 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         });
     }
 
+    private void detach() {
+        attached = null;
+        structure.setText("查看结构");
+        structure.getStyleClass().remove("review-attached");
+    }
+
+    private void showStructure() {
+        if (closed || materials == null || reader != null || waiting || getCenter() != editor) return;
+        var project = materials;
+        List<Source> selection;
+        try { selection = files.selections(); }
+        catch (IOException invalid) { status.setText(invalid.getMessage()); return; }
+        status.setText("正在整理本轮材料…");
+        load(() -> project.structure(selection), report -> {
+            setCenter(new ProjectReviewStructure(report));
+            phase.setText("材料结构");
+            status.setText(attached == null
+                    ? "当前仅本机查看。附上摘要后，仍需核对并确认发送。"
+                    : "本轮已附上摘要。增删材料或调整行范围会自动移除摘要。");
+            var back = action("structure-back", "返回材料", () -> edit(LOCAL_NOTE));
+            var toggle = action("attach", attached == null ? "附上结构摘要" : "移除结构摘要", () -> {
+                if (attached != null) {
+                    detach();
+                    edit("本轮已移除结构摘要，原有材料保留。");
+                } else {
+                    attached = report;
+                    structure.setText("已附结构 · 调整");
+                    structure.getStyleClass().add("review-attached");
+                    edit("已附上结构摘要。增删材料或调整行范围会自动移除摘要。");
+                }
+            });
+            if (attached == null) primary(toggle);
+            footer.getChildren().setAll(back, toggle);
+        });
+    }
+
     private void edit(String note) {
         setCenter(editor);
-        footer.getChildren().setAll(check);
+        footer.getChildren().setAll(structure, check);
         phase.setText("本机预览");
         status.setText(note);
         busy(false);
@@ -221,7 +260,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     private void preview() {
         if (closed || materials == null || waiting || getCenter() != editor) return;
         Review review;
-        try { review = materials.preview(files.selections(), error.getText(), question.getText()); }
+        try { review = materials.preview(files.selections(), error.getText(), question.getText(), attached); }
         catch (IOException invalid) { status.setText(invalid.getMessage()); return; }
 
         var summary = title("即将发送给当前模型的内容");

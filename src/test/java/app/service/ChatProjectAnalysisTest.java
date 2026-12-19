@@ -80,6 +80,27 @@ class ChatProjectAnalysisTest {
         }
     }
 
+    @Test void attachedSummaryIsNotACitableExtraFileAndOnlyTheReviewedPayloadIsSent() throws Exception {
+        var sources = review.sources();
+        var report = materials.structure(sources);
+        Review detailed = materials.preview(sources, "", "看看结构", report);
+        assertThrows(Exception.class, () -> ChatProjectAnalysis.parse(detailed, ANSWER.replace("source\":2", "source\":3")));
+        assertThrows(Exception.class, () -> ChatProjectAnalysis.parse(detailed, ANSWER.replace("line\":2", "line\":3")));
+        var client = new Fake();
+        try (var service = new ChatProjectAnalysis(() -> client)) {
+            assertEquals(0, client.count.get());
+            var pending = service.confirm(detailed);
+            var messages = client.request.get(5, SECONDS).getMessages();
+            assertEquals(2, messages.size());
+            assertEquals(detailed.payload(), messages.getLast().getContent());
+            assertTrue(messages.getLast().getContent().endsWith(report.summary()));
+            assertTrue(messages.getFirst().getContent().contains("不能将摘要当成新的材料"));
+            assertFalse(messages.getLast().getContent().contains("not selected"));
+            client.reply(ANSWER);
+            assertEquals(2, pending.get(5, SECONDS).observations().size());
+        }
+    }
+
     @Test void patchUsesOnlyLeftHandRowAndRechecksIndexAfterCreatingClient() throws Exception {
         var patch = new java.util.concurrent.atomic.AtomicReference<>(
                 ChatProjectPatchTest.diff("First.java", "@@ -23 +23 @@\n-original\n+changed\n"));

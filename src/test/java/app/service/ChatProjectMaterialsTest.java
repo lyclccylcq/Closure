@@ -29,6 +29,38 @@ class ChatProjectMaterialsTest {
         return Files.writeString(target, text);
     }
 
+    @Test void optionalStructureMustDescribeTheExactOrderedSelectionAndCannotOutliveIt() throws Exception {
+        var path = write("pkg/A.java", "package pkg;\npublic class A {}\n// hidden\n");
+        var first = project.select(path).range(1, 2);
+        var second = project.select(write("B.java", "import pkg.A;\nclass B {}\n"));
+        var sources = List.of(first, second);
+        var report = project.structure(sources);
+        var plain = project.preview(sources, "", "检查");
+        var attached = project.preview(List.of(first.range(1, 2), second), "", "检查", report);
+        assertEquals(plain.payload() + "\n\n" + report.summary(), attached.payload());
+        assertFalse(plain.payload().contains("结构摘要"));
+        assertFalse(attached.payload().contains("hidden"));
+        assertEquals(attached.payload().getBytes(StandardCharsets.UTF_8).length, attached.size());
+        assertThrows(IOException.class, () -> project.preview(List.of(first), "", "检查", report));
+        assertThrows(IOException.class, () -> project.preview(List.of(first.range(2, 2), second), "", "检查", report));
+        assertThrows(IOException.class, () -> project.preview(List.of(second, first), "", "检查", report));
+        assertThrows(IOException.class, () -> project.preview(List.of(project.select(path).range(1, 2), second), "", "检查", report));
+        assertThrows(IOException.class, () -> project.structure(List.of(first, first)));
+        assertThrows(IOException.class, () -> project.structure(List.of()));
+        assertThrows(IOException.class, () -> project.structure(List.of(new ChatProjectMaterials(root).select(path))));
+        attached.verify();
+        Files.writeString(path, "changed");
+        assertThrows(IOException.class, attached::verify);
+    }
+
+    @Test void structureCountsAgainstTheSingleCombinedBudget() throws Exception {
+        var sources = List.of(project.select(write("small", "x")));
+        var report = project.structure(sources);
+        String fill = "a".repeat(ChatProjectMaterials.MAX_BYTES - project.preview(sources, "", "a").size() + 1);
+        assertEquals(ChatProjectMaterials.MAX_BYTES, project.preview(sources, "", fill).size());
+        assertThrows(IOException.class, () -> project.preview(sources, "", fill, report));
+    }
+
     @Test void fileStagedAndWorkingExcerptsKeepDistinctLabelsAndNeverSubstituteEachOther() throws Exception {
         Path path = write("A", "working copy");
         Path repo = root.toRealPath();
