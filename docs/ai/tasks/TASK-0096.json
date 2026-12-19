@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0096",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "测量语音首播、连续播放与打断，隔离迟到的播放事件",
+  "objective": "按第 04 阶段先测量再优化。让本机语音链路可以选择输出首段到达、首播回调、连续片段间隙和打断完成耗时。修正测量时碰到的旧播放器回调干扰新会话的风险。",
+  "architecture": [
+    "Codex direct implementation。在语音服务按次记录单调时钟。诊断默认关闭，只在进程环境中明确设置 CLOSURE_SPEECH_TIMING=true 后才输出时长、计数、播放类型及结果，省略文本、音频、位置、凭据和错误内容。区分合成首段到达与播放器开始回调，缺少真实信号时不推测。",
+    "保留原有调用接口。在现有播放器上增加可选播出事件和异步停止确认。JavaFX 在前一片完成回调与下一次 onPlaying 之间计量。PCM 沿用一条输出线，记录非预期停止和恢复之间的间隔。打断从服务接受停止或替换开始，到当前输出清理结束。未观察到一对播放事件时不声称硬件无间隙。",
+    "新请求、会话关闭、静音和异常时隔离旧队列与回调。迟到音频清理保留，已结束记录不覆盖或重复，计时输出不得阻塞音频回调。仅使用临时音频样例、可控时钟、模拟声卡和播放器检查。",
+    "使用可注入的调度函数与播放器替身测试 JavaFX 队列和旧回调。以可控单调时钟和模拟声卡验证时序，并记录可重复的离线样例。"
+  ],
+  "non_goals": [
+    "此轮不更换模型、配置或语音服务，不增加合成次数，不记录原文或主动采集声音，不调用实际云服务。分句与角色校准在有基线后推进。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/SpeechTiming.java",
+    "src/main/java/app/service/SpeechService.java",
+    "src/main/java/app/service/AudioPlayerService.java",
+    "src/main/java/app/service/VoiceAudioPlayer.java",
+    "src/main/java/app/service/VoiceAudioStream.java",
+    "src/main/java/app/service/PcmAudioStream.java",
+    "src/test/java/app/service/SpeechTimingTest.java",
+    "src/test/java/app/service/SpeechServiceTest.java",
+    "src/test/java/app/service/PcmAudioStreamTest.java",
+    "src/test/java/app/service/AudioPlayerServiceTest.java",
+    "docs/roadmap.md",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "可选的诊断区分首段到达、播放开始、片段间隙及打断清理时长。默认无输出，无敏感内容。",
+      "verification": "用可控时钟、音频与播放器替身核对各项耗时和缺失信号，检查结果只含数值和固定状态。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "播放结束、异常、抢占、会话取消与静音不串台，旧回调不终止新请求。",
+      "verification": "模拟延迟开始、延迟清理、旧回包、PCM 停顿、停止前后竞态。核对临时音频释放、每次仅一次计时结果和既有语音行为。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "记录可复测的离线样例，解释数字的起点、终点与不可证明的范围。",
+      "verification": "运行相关构建、测试和原生窗口检查，说明书不把合成样例当成硬件延迟或实际听感。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "操作系统、JavaFX 与音频设备可能延迟或合并播放事件。测得的回调时间只代表应用能看到的状态。"
+  ],
+  "rollback": "关闭诊断开关即可恢复无计时报告的默认行为。版本回退不涉及配置和个人数据迁移。",
+  "review_budget": {
+    "max_diff_bytes": 102000
+  }
+}
