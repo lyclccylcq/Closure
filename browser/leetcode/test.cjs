@@ -155,6 +155,11 @@ function editor() {
   api.getEditors = () => [main];
   main.getOption = () => true;
   assert.equal(read().event, "UNAVAILABLE");
+  main.getOption = () => undefined;
+  assert.equal(read().event, "UNAVAILABLE");
+  main.getOption = () => false;
+  delete api.EditorOption;
+  assert.equal(read().event, "UNAVAILABLE");
   assert.equal(reads, 2);
   delete window.monaco;
   doc.querySelector = () => node;
@@ -165,6 +170,12 @@ function editor() {
   doc.querySelectorAll = () => [{...node, matches: () => false, closest: () => node,
     get value() { throw Error("Monaco textarea must never be used"); }}];
   assert.equal(read().event, "UNAVAILABLE");
+  const cm = {getOption: () => undefined, getValue: () => { reads++; return "plain"; }, hasFocus: () => true};
+  doc.querySelectorAll = () => [{...node, matches: sel => sel === ".CodeMirror", CodeMirror: cm}];
+  assert.equal(read().event, "UNAVAILABLE");
+  assert.equal(reads, 2);
+  cm.getOption = () => false;
+  assert.equal(read().code, "plain");
 }
 
 async function syncWorker() {

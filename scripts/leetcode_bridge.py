@@ -107,10 +107,13 @@ def relay(folder, source, sink):
                 code = message["code"]
                 if not isinstance(code, str) or "\0" in code or len(code.encode("utf-16-le")) > MAX_CODE * 2:
                     raise ValueError()
+                del code
             if event in ("ACTIVE", "BLUR", "HIDDEN"):
                 foreground = event == "ACTIVE"
             item = json.dumps(message, ensure_ascii=False).encode()
             client.sendall(struct.pack(">I", len(item)) + item)
+            # Drop both wire representations and the decoded snapshot before waiting.
+            del raw, message, item
             if client.recv(1) != b"\x01":
                 raise ValueError()
             if event in ("START", "START_SYNC"):

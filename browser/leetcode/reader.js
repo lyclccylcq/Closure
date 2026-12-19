@@ -24,11 +24,12 @@ function readPracticeEditor(expectedUrl, limit) {
   try {
     const api = window.monaco?.editor;
     if (typeof api?.getEditors === "function") {
+      const readOnly = api.EditorOption?.readOnly;
+      if (readOnly == null) return unavailable;
       const editors = api.getEditors().filter(editor => {
         const root = editor.getDomNode();
-        const readOnly = api.EditorOption?.readOnly;
         return visible(root) && root.matches(".monaco-editor") &&
-          !(readOnly != null && editor.getOption(readOnly));
+          editor.getOption(readOnly) === false;
       });
       if (editors.length !== 1) return unavailable;
       const editor = editors[0];
@@ -50,7 +51,7 @@ function readPracticeEditor(expectedUrl, limit) {
     const root = roots[0];
     if (root.matches(".CodeMirror")) {
       const cm = root.CodeMirror;
-      if (!cm || cm.getOption("readOnly")) return unavailable;
+      if (!cm || cm.getOption("readOnly") !== false) return unavailable;
       return complete(cm.getValue(), cm.hasFocus());
     }
     return complete(root.value, root === document.activeElement);

@@ -125,7 +125,7 @@ public final class CoachWindow extends JDialog {
         snippet.add(scroll(code));
         snippet.setVisible(false);
         body.add(snippet);
-        body.add(row(label("确认后发送本题标识和上方材料。预览可删改，选「找思路」会省略代码。", DIM, 12)));
+        body.add(row(label("请先删除隐私和密钥。确认后将题目标识和上方材料发给模型。「找思路」不发代码。", DIM, 12)));
         body.add(row(submit, button("local", "本地提示", false, () -> {
             resetHint();
             present(new Hint.Material("", "", "", debug.isSelected()).general(), -1);
@@ -196,7 +196,7 @@ public final class CoachWindow extends JDialog {
         fill(liveCode);
         latest.setEnabled(false);
         sourceInfo.setText(liveCode.isBlank() ? "编辑器为空" :
-                "已同步 " + liveCode.lines().count() + " 行 · 请先删除隐私和密钥");
+                "已同步 " + liveCode.lines().count() + " 行 · 可在这里删改预览");
         resetHint();
     }
 
