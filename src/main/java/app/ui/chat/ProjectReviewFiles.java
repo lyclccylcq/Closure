@@ -81,6 +81,8 @@ final class ProjectReviewFiles {
         VBox.setVgrow(files, Priority.ALWAYS);
         VBox.setVgrow(code, Priority.ALWAYS);
         listing.getChildren().addAll(row(count, spacer(), choose), files);
+        name.setPrefWidth(0);
+        range.setMinWidth(Region.USE_PREF_SIZE);
         inspector.getChildren().addAll(row(grow(name), range), code);
         listing.setMinHeight(0);
         inspector.setMinHeight(0);
@@ -113,7 +115,7 @@ final class ProjectReviewFiles {
             files.scrollTo(size() - 1);
         }
         refreshCount();
-        status.accept(added == 0 ? "已在本轮清单中，无需重复选择。" : LOCAL_NOTE);
+        if (added == 0) status.accept("已在本轮清单中，无需重复选择。");
     }
 
     private void remove(Row item) {
@@ -152,10 +154,15 @@ final class ProjectReviewFiles {
             int first = item.first.isEmpty() ? 0 : Integer.parseInt(item.first);
             int last = item.last.isEmpty() ? 0 : Integer.parseInt(item.last);
             item.range = item.original.range(first, last);
-            code.setText(item.range.numbered());
+            var visible = item.range.numbered();
+            boolean large = item.range.size() > app.service.ChatProjectMaterials.MAX_BYTES;
+            if (large && visible.length() > 12_000) {
+                int end = Character.isHighSurrogate(visible.charAt(11_999)) ? 11_999 : 12_000;
+                visible = visible.substring(0, end) + "\n…本地预览已截取。请缩小行范围后查看完整内容。";
+            }
+            code.setText(visible);
             code.positionCaret(0);
-            status.accept(item.range.size() > app.service.ChatProjectMaterials.MAX_BYTES
-                    ? "这个文件超过单轮上限，请先缩小行范围。" : LOCAL_NOTE);
+            status.accept(large ? "这个文件超过单轮上限，请先缩小行范围。" : LOCAL_NOTE);
         } catch (IOException invalid) {
             item.range = null;
             code.clear();

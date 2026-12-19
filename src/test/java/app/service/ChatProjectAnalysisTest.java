@@ -130,6 +130,27 @@ class ChatProjectAnalysisTest {
         assertThrows(IllegalStateException.class, () -> service.confirm(review));
     }
 
+    @Test void editsWhileClientStartsRequireANewPreviewBeforeAnyTransmission() throws Exception {
+        var starting = new CompletableFuture<Void>();
+        var proceed = new CompletableFuture<Void>();
+        var fake = new Fake();
+        try (var service = new ChatProjectAnalysis(() -> {
+            starting.complete(null);
+            proceed.join();
+            return fake;
+        })) {
+            var pending = service.confirm(review);
+            starting.get(5, SECONDS);
+            Files.writeString(first, "changed while opening");
+            proceed.complete(null);
+            var failure = assertThrows(ExecutionException.class, () -> pending.get(5, SECONDS));
+            assertTrue(ChatProjectAnalysis.explain(failure.getCause()).contains("未发送"));
+            fake.closed.get(5, SECONDS);
+            assertEquals(0, fake.count.get());
+            assertThrows(IllegalStateException.class, () -> service.confirm(review));
+        } finally { proceed.complete(null); }
+    }
+
     @Test void stoppingDuringClientCreationNeverStartsTransport() throws Exception {
         var started = new CompletableFuture<Void>();
         var release = new CompletableFuture<Void>();

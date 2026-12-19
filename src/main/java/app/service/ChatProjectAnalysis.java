@@ -113,6 +113,8 @@ public final class ChatProjectAnalysis implements AutoCloseable {
                     if (response.isDone()) { created.close(); return; }
                     client = created;
                 }
+                // A slow client factory can span another editor save. Only the frozen payload is eligible.
+                review.verify();
                 var request = AiChatRequest.singleTurn(INSTRUCTIONS, review.payload());
                 if (response.isDone()) return;
                 var started = created.streamChatCancellable(request, this);

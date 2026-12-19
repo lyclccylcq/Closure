@@ -57,7 +57,14 @@ final class WorkbenchProjectPane extends VBox {
         analyze.setTooltip(new Tooltip("选择本轮文件和行范围，核对后再发送"));
         analyze.disableProperty().bind(root.isNull());
         analyze.setOnAction(event -> review.accept(explicitSelection));
-        caption.setMinWidth(0);
+        caption.setId("workbench-summary-heading");
+        caption.textProperty().bind(Bindings.when(widthProperty().lessThan(215)).then("改动").otherwise("改动摘要"));
+        caption.setMinWidth(Region.USE_PREF_SIZE);
+        refresh.setMinWidth(Region.USE_PREF_SIZE);
+        refresh.setAccessibleText("刷新项目摘要");
+        refresh.setTooltip(new Tooltip("刷新项目摘要"));
+        refresh.contentDisplayProperty().bind(Bindings.when(widthProperty().lessThan(250))
+                .then(javafx.scene.control.ContentDisplay.GRAPHIC_ONLY).otherwise(javafx.scene.control.ContentDisplay.LEFT));
         HBox heading = new HBox(6, caption, analyze, refresh); heading.setAlignment(Pos.CENTER_LEFT);
         location.setId("workbench-summary-project"); location.getStyleClass().add("workbench-path"); location.setMinWidth(0); location.setMaxWidth(Double.MAX_VALUE); HBox.setHgrow(location, Priority.ALWAYS);
         Button choose = new Button("选择项目", WorkbenchTheme.icon(WorkbenchTheme.ADD_PROJECT));

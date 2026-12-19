@@ -52,11 +52,15 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         getStyleClass().add("review-page");
         var heading = title("项目分析");
         heading.getStyleClass().add("review-heading");
+        heading.setId("review-heading");
+        heading.setMinWidth(Region.USE_PREF_SIZE);
+        phase.setMinWidth(Region.USE_PREF_SIZE);
         phase.setId("review-phase");
         phase.getStyleClass().add("review-phase");
         var location = muted(directory.toString());
         location.setTooltip(new Tooltip(directory.toString()));
         location.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
+        location.setPrefWidth(0);
         location.setGraphic(WorkbenchTheme.accent("read-only"));
         var back = action("back", "返回会话", exit);
         back.setTooltip(new Tooltip("返回时清空本轮材料和结果"));
@@ -181,15 +185,21 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         outgoing.setText(review.payload());
         outgoing.positionCaret(0);
         VBox.setVgrow(outgoing, Priority.ALWAYS);
-        var preview = new VBox(12, row(summary, spacer(), size), outgoing);
+        var actions = row();
+        var preview = new VBox(12, row(summary, size, spacer(), actions), outgoing);
         preview.getStyleClass().add("review-body");
         setCenter(preview);
         phase.setText("等待确认");
         status.setText("请检查凭据和私人信息。仅发送上方材料，不带入会话或记忆。");
-        var send = action("send", "确认发送", () -> confirm(review, preview));
+        // Keep the confirmation away from the previous button's hit area, even on double click.
+        var send = action("send", "确认发送", () -> {
+            actions.getChildren().clear();
+            confirm(review, preview);
+        });
         send.setGraphic(WorkbenchTheme.glyph("send"));
         primary(send);
-        footer.getChildren().setAll(revise(), send);
+        footer.getChildren().clear();
+        actions.getChildren().setAll(revise(), send);
         outgoing.requestFocus();
     }
 
@@ -223,6 +233,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
         phase.setText("分析结果");
         var sourceName = title("");
         sourceName.setId("review-location");
+        sourceName.setPrefWidth(0);
         var code = codeArea("evidence");
         code.setAccessibleText("确认时的源码快照");
         var source = new VBox(10, row(grow(sourceName), muted("发送时的快照")), code);
@@ -312,6 +323,7 @@ final class ProjectReviewPane extends BorderPane implements AutoCloseable {
     static Button action(String id, String text, Runnable task) {
         var button = new Button(text);
         button.setId("review-" + id);
+        button.setMnemonicParsing(false);
         button.getStyleClass().add("workbench-action");
         button.setMinWidth(Region.USE_PREF_SIZE);
         button.setOnAction(event -> task.run());

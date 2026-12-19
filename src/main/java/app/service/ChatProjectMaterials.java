@@ -35,7 +35,9 @@ public final class ChatProjectMaterials {
     public ChatProjectMaterials(Path directory) throws IOException {
         selected = directory.toAbsolutePath().normalize();
         if (selected.getParent() == null || Files.isSymbolicLink(selected)) throw unsafePath();
+        path(selected.getFileName());
         root = selected.toRealPath();
+        path(root.getFileName());
         directoryId = directoryIdentity(root);
     }
 
@@ -194,6 +196,7 @@ public final class ChatProjectMaterials {
     }
 
     public Review preview(List<Source> sources, String error, String question) throws IOException {
+        sources = List.copyOf(sources);
         if (sources.isEmpty() || sources.size() > MAX_FILES)
             throw new IOException("请加入 1 到 " + MAX_FILES + " 个项目文件。");
         var problem = pasted(question, selected, root);

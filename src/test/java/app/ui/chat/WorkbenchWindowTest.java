@@ -89,6 +89,14 @@ class WorkbenchWindowTest {
         ((javafx.scene.control.TextField)view().lookup("#review-from")).setText(from);
         ((javafx.scene.control.TextField)view().lookup("#review-to")).setText(to);
     }
+    private void assertFullyVisible(String id) {
+        var label = (javafx.scene.control.Labeled)view().lookup("#" + id);
+        assertTrue(label.getWidth() + 1 >= label.prefWidth(-1), id + " should not be truncated");
+        var bounds = label.localToScene(label.getBoundsInLocal());
+        assertTrue(bounds.getMinX() >= 0 && bounds.getMaxX() <= view().getWidth() + 1,
+                id + " is outside the workbench");
+    }
+
     private void readyReview() throws Exception {
         fx(() -> { button("workbench-project-review").fire(); return null; });
         await(() -> button("review-add") != null && !button("review-add").isDisabled());
@@ -154,6 +162,10 @@ class WorkbenchWindowTest {
                 range("2", "5");
                 assertFalse(material("source").getText().contains("开头"));
                 capture("project-review-narrow");
+                assertFullyVisible("review-heading");
+                assertFullyVisible("review-phase");
+                var check = button("review-check");
+                var priorArea = check.localToScene(check.getBoundsInLocal());
                 assertTrue(material("source").getWidth() > 370);
                 assertTrue(material("source").getHeight() > 95);
                 button("review-check").fire();
@@ -162,6 +174,10 @@ class WorkbenchWindowTest {
                 assertEquals(2, materials().getItems().size());
                 button("review-check").fire();
                 capture("project-confirm-narrow");
+                assertFullyVisible("review-phase");
+                var send = button("review-send");
+                assertFalse(priorArea.intersects(send.localToScene(send.getBoundsInLocal())),
+                        "Double click on review may never send the request");
                 assertFalse(material("payload").isEditable());
                 return null;
             });
@@ -170,7 +186,12 @@ class WorkbenchWindowTest {
             fx(() -> { button("review-send").fire(); return null; });
             await(() -> reviewStatus().getText().contains("未发送"));
             assertTrue(created.isEmpty());
-            fx(() -> { button("review-clear").fire(); return null; });
+            fx(() -> {
+                button("review-clear").fire();
+                assertFalse(material("question").isUndoable());
+                assertFalse(material("error").isUndoable());
+                return null;
+            });
             assertEquals(0, fx(() -> materials().getItems().size()));
             picks.set(List.of(first, second));
             fx(() -> { button("review-add").fire(); return null; });
@@ -209,6 +230,7 @@ class WorkbenchWindowTest {
                 assertTrue(material("evidence").getSelectedText().contains("queue.head"));
                 assertFalse(material("evidence").isEditable());
                 capture("project-analysis-narrow");
+                assertFullyVisible("review-phase");
                 return null;
             });
             assertTrue(chat.calls.isEmpty());
@@ -471,6 +493,10 @@ class WorkbenchWindowTest {
         await(() -> view().lookup("#workbench-pet-dock") != null && preview() != null);
         fx(() -> {
             capture("workbench-docked-narrow");
+            assertFullyVisible("workbench-summary-heading");
+            assertFullyVisible("workbench-project-review");
+            assertFullyVisible("workbench-refresh-summary");
+            assertEquals("刷新项目摘要", button("workbench-refresh-summary").getAccessibleText());
             assertEquals(3, files().getItems().size());
             assertTrue(preview().getText().contains("刷新后的注释。"));
             assertFalse(preview().isEditable());

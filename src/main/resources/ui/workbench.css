@@ -606,8 +606,8 @@
     -fx-border-color: #6ec8ef;
 }
 .review-page .review-code {
-    -fx-font-size: 13px;
-    -fx-font-family: "Monospaced";
+    -fx-font-size: 14px;
+    -fx-font-family: "Menlo";
     -fx-text-fill: #d9e7fa;
 }
 .review-files, .review-scroll, .review-scroll > .viewport {

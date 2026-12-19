@@ -24,7 +24,9 @@ class ChatProjectMaterialsTest {
     }
 
     Path write(String file, String text) throws IOException {
-        return Files.writeString(Files.createDirectories(root.resolve(file).getParent()).resolve(root.resolve(file).getFileName()), text);
+        Path target = root.resolve(file);
+        Files.createDirectories(target.getParent());
+        return Files.writeString(target, text);
     }
 
     @Test void exactUtf8BudgetAbsoluteLineNumbersAndRemovalPreserveOnlyTheChosenSlice() throws Exception {
@@ -69,6 +71,8 @@ class ChatProjectMaterialsTest {
         var sub = write("vendor/lib/file.txt", "其他仓库");
         assertThrows(IOException.class, () -> project.select(sub));
         assertThrows(IOException.class, () -> project.select(root.resolve("src")));
+        Path hidden = Files.createDirectory(temp.resolve(".private"));
+        assertThrows(IOException.class, () -> new ChatProjectMaterials(hidden));
         Path link = Files.createSymbolicLink(temp.resolve("alias"), root);
         assertThrows(IOException.class, () -> new ChatProjectMaterials(link));
     }
