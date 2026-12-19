@@ -85,8 +85,8 @@ public final class PcmAudioStream implements VoiceAudioStream {
     public void cancel(){
         if(!cancelled.compareAndSet(false,true)) return;
         for(var future:List.copyOf(pending)) future.cancel(false);
-        closeLine(true);
-        writer.shutdownNow();
+        try { closeLine(true); }
+        finally { writer.shutdownNow(); }
     }
 
     public Snapshot snapshot(){
@@ -111,7 +111,10 @@ public final class PcmAudioStream implements VoiceAudioStream {
         pending.add(next);
         next.whenComplete((unused,error)->{
             pending.remove(next);
-            if(error!=null && !cancelled.get()){closeLine(true);writer.shutdown();}
+            if(error!=null && !cancelled.get()){
+                try { closeLine(true); }
+                finally { writer.shutdown(); }
+            }
         });
         return next;
     }

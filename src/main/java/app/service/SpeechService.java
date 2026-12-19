@@ -192,9 +192,10 @@ public final class SpeechService implements AssistantSpeechService {
         var turn = timing.begin();
         long generation = replace(turn);
         try {
-            var future = prepare(speechText, profile, fixedPhrase, generation, turn);
-            future.whenComplete((unused, error) -> complete(generation, turn, error == null));
-            return future;
+            // Publish completion only after retiring the turn. A caller may immediately speak again.
+            return prepare(speechText, profile, fixedPhrase, generation, turn)
+                    .whenComplete((unused, error) -> complete(generation, turn, error == null))
+                    .copy();
         } catch (RuntimeException failure) {
             complete(generation, turn, false);
             throw failure;
@@ -232,9 +233,11 @@ public final class SpeechService implements AssistantSpeechService {
                             ? ttsClient.synthesizeFixedPhraseStream(request, playback::accept)
                             : ttsClient.synthesizeStream(request, playback::accept);
                     if (ttsClient.supportsStreaming() || hostedVoice) rememberSynthesis(generation, synthesis);
-                    return synthesis.whenComplete((done, error) -> {
-                        if (error != null) stopPlaybackIfCurrent(generation);
-                    }).thenCompose(done -> playback.finished());
+                    return synthesis.thenCompose(done -> playback.finished());
+                }).whenComplete((done, error) -> {
+                    // Also covers providers that emit one or more fragments and then throw
+                    // before returning their synthesis future.
+                    if (error != null) playback.abort();
                 });
     }
 
@@ -309,7 +312,8 @@ public final class SpeechService implements AssistantSpeechService {
         private CompletableFuture<Void> tail = CompletableFuture.completedFuture(null);
         private VoiceAudioStream stream;
         private final SpeechTiming.Turn turn;
-        private boolean streamChecked, sealed;
+        private boolean streamChecked;
+        private volatile boolean sealed;
 
         private PlaybackQueue(long generation, SpeechTiming.Turn turn) {
             this.generation = generation;
@@ -338,6 +342,11 @@ public final class SpeechService implements AssistantSpeechService {
             tail = tail.thenCompose(unused -> appendAndDelete(audio))
                     // Also delete queued fragments if an earlier playback fails or is stopped.
                     .whenComplete((unused, error) -> deleteAudioResult(audio));
+        }
+
+        private void abort() {
+            sealed = true;
+            stopPlaybackIfCurrent(generation);
         }
 
         private synchronized CompletableFuture<Void> finished() {
