@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0093",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Lambda 单次只读项目分析与源码行回看",
+  "objective": "完成说明书第 03 阶段首个可运行场景。用户选定项目中的两个文本文件和报错，在本地调整行范围并核对清单。仅在本人确认这一轮后，向当前模型发送所见材料。结果能逐条定位回这次的源码行，区分已观察现象、待验证判断和接下来可做的检查。",
+  "architecture": [
+    "Codex direct implementation。Lambda 项目摘要提供明确入口。工程部风格的独立页面列出相对文件名、原始行范围、UTF-8 大小与带行号预览，可增删文件、缩小范围、附上报错、填写问题、清空和返回。显示当前目录供核对，分析与聊天、草稿、历史及语音分离，不提供后台自动加入。",
+    "分析只允许用户明确选择目录内的普通、单链接 UTF-8 文本，拒绝越界、嵌套仓库、隐藏或高风险路径、疑似凭据、二进制、异常编码及超限输入。目录和文件绑定到此次预览，发送前异步复核，变更或失效后必须重新核对。明确限制单次文件数、读取量、材料量和回复量，不上传未选内容或本机完整目录。 采用当前 macOS 文件系统支持的逐级无跟随属性和前后身份校验，核对仅引用先前的快照。",
+    "沿用现有模型适配接口，单独构造一次性系统指令和用户材料，不经普通对话、记忆或 TTS。先展示完整本轮用户材料，确认后才取客户端并请求，取消、失败或重试不会自动再发。按用户问题和可信边界区分材料里的文字，校验结构及来源编号和行号，只提供回看本次本地快照的链接，无命令、外部地址或任意路径跳转。",
+    "返回、切换项目和关闭窗口时取消上一轮、清除暂存文本并废弃过期回调。保持原有普通聊天、Git 预览和桌宠停靠。复用现有离线检查与原生窗口测试，实际模型质量另行验收。"
+  ],
+  "non_goals": [
+    "本轮不发送 Git 差异，不自动遍历项目或建立索引，不写项目，不生成补丁，不执行命令，不调用真实模型或语音，不读取用户私人会话、配置、目录和日程。下一轮再做主动选择的差异。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/ChatProjectMaterials.java",
+    "src/main/java/app/service/ChatProjectAnalysis.java",
+    "src/main/java/app/service/ChatProjectPolicy.java",
+    "src/main/java/app/memory/Conversations.java",
+    "src/main/java/app/ui/chat/ProjectReviewPane.java",
+    "src/main/java/app/ui/chat/ProjectReviewFiles.java",
+    "src/main/java/app/ui/chat/WorkbenchProjectPane.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchWindow.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/service/ChatProjectMaterialsTest.java",
+    "src/test/java/app/service/ChatProjectAnalysisTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/ui/chat/ProjectChangesTest.java",
+    "docs/user-guide.md",
+    "docs/roadmap.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "从项目摘要进入独立分析页，明确展示本轮项目和已选材料，可选两个文件、附报错、修改范围、移除或取消。核对页出现之前及确认之前没有模型请求。",
+      "verification": "原生 Lambda 在临时项目中检查入口、窄窗布局、增删、行范围、报错、本地预览、取消和单次确认。截图复核可读性。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "拒绝越界、符号链接、硬链接、嵌套仓库、敏感文件、异常编码和过大内容。只传选定文本范围，确认时若文件变化必须拦下。",
+      "verification": "用临时目录和模拟文件测试访问边界、重命名、替换、凭据和预算。检验假模型收到的原文与核对页一致，未选文件、其他项目、完整目录和历史草稿都不进入请求。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "独立单次分析明确区分观察、判断与检查。回看只定位已选快照的有效行。失败、超时、重复确认、停止或迟到响应不能意外重发或覆盖新项目。",
+      "verification": "模型替身覆盖正确和不可信输出、空响应、超时、取消与并发回调。原生界面检查两处有效引用可跳转，关闭、换项目后上一轮清空，不写历史、不启动语音。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "使用方式、限制和验收状态记录到指南与说明书，沿用既有工作台和项目预览。",
+      "verification": "核对精确改动、离线构建、受影响单元与原生窗口日志，检查关闭时聊天与原项目不受影响。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "常见凭据规则可能误报或漏报，仍需核对即将发送的内容。模型输出只能校验结构及引用范围，实际判断需回看所引原文。文件读取依赖本机文件标识和单链接检测，逐段检查路径与前后身份，无法为不可信进程并发替换整个目录提供系统级隔离。"
+  ],
+  "rollback": "返回会话取消当前分析。旧版忽略这项临时功能，无新增设置、项目文件、记忆或会话格式需要迁移。",
+  "review_budget": {
+    "max_diff_bytes": 134000
+  }
+}
