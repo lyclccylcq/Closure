@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0091",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "桌面免打扰与可分级的日程提醒",
+  "objective": "依次落实说明书第 02 阶段的手动专注、会议静默、日程优先级及恢复冷却。避免迟到的启动问候、后台速报或陪练自动询问打断专注，保留手动操作和全局静音。",
+  "architecture": [
+    "Codex direct implementation。桌宠右键的免打扰子菜单可恢复日常、专注 25 或 60 分钟、持续到手动恢复。默认关闭。只持久化结束时间和三类偏好，按本地时钟处理过期，手动恢复后留两分钟日常冷却。沿用独立配置和首帧后异步读写。",
+    "自动消息与用户手动操作分流。依据明确类型处理课程、截止时间和今日事件，默认只显示文字，可分别选择按原设置提醒或静默跳过。全局静音始终优先。暂停自主走动和日常闲聊，手动触碰、Lambda、速报和陪练仍可用。",
+    "在自动任务进入、排队与显示时按有效期校验，进入安静时撤下自动提示并只停止其对应的声音，不积压过时消息。仍允许力扣本机同步与点一次确认，恢复后不补发旧停顿。",
+    "复核第一版的交叠场景后，Practice 单独重置停顿计时并保留运行、提交结果，仍在读题时重新计足时间。免打扰解除旧问候等待。恢复时间沿用同一字段，不增加个人记录。"
+  ],
+  "non_goals": [
+    "不读取用户聊天、真实日程或网页，不调用真实模型、语音和在线速报。不检测按键、屏幕、会议应用、系统专注状态或睡眠信号。暂不改变默认提醒时长、力扣扩展、账户及存储协议。真实一周记忆体验与真实听感保留待验收。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/reminder/QuietHours.java",
+    "src/main/java/app/reminder/CourseScheduleReminder.java",
+    "src/main/java/app/ui/PetStartup.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/reminder/QuietMenu.java",
+    "src/main/java/app/ui/coach/CoachWindow.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/main/java/app/githubbrief/GitHubBrief.java",
+    "src/main/java/app/resetwatch/ResetAnnouncements.java",
+    "src/main/java/app/service/ChatSpeechController.java",
+    "src/test/java/app/reminder/QuietHoursTest.java",
+    "src/test/java/app/reminder/CourseScheduleReminderTest.java",
+    "src/test/java/app/ui/PetStartupTest.java",
+    "src/test/java/app/ui/coach/CoachWindowTest.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/githubbrief/GitHubBriefTest.java",
+    "src/test/java/app/resetwatch/ResetAnnouncementsTest.java",
+    "src/test/java/app/service/ChatSpeechControllerTest.java",
+    "src/test/java/app/MainStartupWindowTest.java",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "src/main/java/app/coach/Practice.java",
+    "src/test/java/app/coach/PracticeTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "右键有独立于静音的入口，可选择定时或持续免打扰、查看状态和恢复日常。关闭或重启前后保留未到期模式与优先级，过期与损坏设置有安全处理。",
+      "verification": "用可控时钟、临时配置、快速切换、窗口重建和真实 Swing 菜单验证。检查首帧、退出和原有上下文菜单。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "日常自动提醒、旧问候、重置动态及 GitHub 速报在免打扰期间跳过，恢复后不补播。专注时不自动走动和询问，手动操作仍可用。",
+      "verification": "模拟语音与后台队列，检查触发和显示间的状态变化、恢复冷却、退出及重播。验证陪练自动询问和手动确认路径，验证新语音不会被旧请求停止。覆盖提交过程中切换后仍清空已通过题目、预热迟到与立即重启仍有冷却。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "课程、截止时间、今日事件可独立选择按原设置、只显文字或静默跳过。默认日程只显文字，静音时没有任何语音请求，正常模式和一次性事件生命周期保持。",
+      "verification": "对照提醒类型和时间窗口、计时器和本地偏好，用模拟语音与真实窗口核对气泡和合成调用次数。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "使用指南说明默认值、限制、冷却、恢复和跳过规则。按改动范围通过检查并从合并树交付。",
+      "verification": "核对文档、构建、相关单测和 macOS 窗口日志。合并后独立核验交付与最终安装启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "只处理手动免打扰。系统时间大幅变动可能改变专注时长。静默跳过的一次性提醒到点即消费，不会在恢复后补播。用户手动操作仍受全局静音及已选语音服务限制。"
+  ],
+  "rollback": "右键恢复日常，或切换到上一版已验证桌面项目。旧版忽略单独保存的免打扰偏好，静音设置、会话、日程和陪练配对保持原样。",
+  "review_budget": {
+    "max_diff_bytes": 125000
+  }
+}

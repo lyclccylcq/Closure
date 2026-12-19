@@ -299,6 +299,8 @@ public final class ChatSpeechController implements AutoCloseable {
 
     public synchronized long speechRequestVersion() { return requestGeneration; }
 
+    public enum DesktopSpeech { GREETING, ANNOUNCEMENT, REMINDER }
+
     public final class SpeechSession {
         private SpeechSession() {}
 
@@ -306,6 +308,16 @@ public final class ChatSpeechController implements AutoCloseable {
             synchronized (requestLock) {
                 return reply == null ? CompletableFuture.completedFuture(null)
                         : requestSpeech(reply.getSpeechText(), reply.getDominantEmotion(), false, this);
+            }
+        }
+
+        /** Keep the pet's automatic speech interruptible independently of an active conversation. */
+        public CompletableFuture<Void> speakDesktop(String text, DesktopSpeech kind) {
+            Objects.requireNonNull(kind);
+            synchronized (requestLock) {
+                if ((kind == DesktopSpeech.GREETING && requestGeneration != 0)
+                        || (kind == DesktopSpeech.REMINDER && hostedVoice)) return CompletableFuture.completedFuture(null);
+                return requestSpeech(SpeechTextSanitizer.sanitizeFull(text), SpeechEmotion.NEUTRAL, false, this);
             }
         }
 

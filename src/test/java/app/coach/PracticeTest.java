@@ -7,6 +7,44 @@ import static org.junit.jupiter.api.Assertions.*;
 class PracticeTest {
     private final Practice practice = new Practice();
 
+    @Test void enteringAndLeavingQuietNeverLosesAnOutstandingRunOrSubmission() {
+        for (var action : new Practice.Event[]{RUN,SUBMIT}) {
+            var session = new Practice();
+            session.accept(START_SYNC,0);
+            session.accept(ACTIVE,1);
+            session.accept(action,2);
+            session.restartAutomaticClock(3);
+            session.restartAutomaticClock(4);
+            session.accept(ACCEPTED,5);
+            assertEquals(action == SUBMIT,session.completed());
+            assertFalse(session.status().contains("等待结果"));
+        }
+    }
+
+    @Test void quietResetsTheReadingOrEditorClockAndNeverReplaysAPreviousEdit() {
+        for (boolean editor : new boolean[]{false,true}) {
+            var session = new Practice();
+            session.accept(START,0);
+            session.accept(ACTIVE,1);
+            if (editor) session.accept(EDITOR_FOCUS,2);
+            session.restartAutomaticClock(30_000);
+            session.restartAutomaticClock(600_000);
+            int wait = editor ? 60 : 120;
+            assertEquals(wait,session.secondsLeft(600_000));
+            assertFalse(session.offer(600_000 + wait * 1000L - 1,true));
+            assertTrue(session.offer(600_000 + wait * 1000L,true));
+        }
+        practice.accept(START_SYNC,0);
+        practice.accept(ACTIVE,1);
+        practice.accept(EDIT,2);
+        practice.restartAutomaticClock(18_000);
+        practice.restartAutomaticClock(20_000);
+        assertFalse(practice.offer(20_002,true));
+        assertFalse(practice.offer(40_000,true));
+        practice.accept(EDIT,50_000);
+        assertTrue(practice.offer(70_000,true));
+    }
+
     @Test void readingNeedsAnExplicitForegroundAndTwoUninterruptedMinutesInBothModes() {
         for (var start : new Practice.Event[]{START, START_SYNC}) {
             var session = new Practice();

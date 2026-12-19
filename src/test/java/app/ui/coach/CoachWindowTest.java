@@ -436,6 +436,68 @@ class CoachWindowTest {
         assertTrue(requests.isEmpty());
     }
 
+    @Test void togglingQuietBetweenSubmitAndAcceptanceStillClearsTheProblemAndLocalCode() throws Exception {
+        edt(() -> {
+            owner = new JFrame();
+            owner.setVisible(true);
+            panel = new CoachWindow(owner,() -> null,() -> true,
+                    new HintSession(SwingUtilities::invokeLater,() -> { throw new AssertionError("No model"); }),temp);
+            long t = now();
+            panel.onSignal(new Practice.Signal("demo",START_SYNC),t);
+            panel.onSignal(new Practice.Signal("demo",ACTIVE),t);
+            panel.onSignal(new Practice.Signal("demo",SOURCE,"temporary preview"),t);
+            assertFalse(area("snippet").getText().isEmpty());
+            panel.onSignal(new Practice.Signal("demo",SUBMIT),t + 10);
+            panel.pauseAutomaticQuestions(true);
+            panel.pauseAutomaticQuestions(false);
+            panel.onSignal(new Practice.Signal("demo",ACCEPTED),t + 20);
+            assertFalse(panel.practicing());
+            assertTrue(area("snippet").getText().isEmpty());
+            assertFalse(invite().isShowing());
+            return null;
+        });
+    }
+
+    @Test void desktopFocusWithdrawsAutomaticQuestionsButManualReviewStillUsesTheCurrentPreview() throws Exception {
+        var requests = new LinkedBlockingQueue<AiChatRequest>();
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(80,150,180,180);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner,() -> null,() -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> (request, listener) -> requests.add(request)),temp);
+            long t = now();
+            panel.onSignal(new Practice.Signal("demo", START_SYNC),t);
+            panel.onSignal(new Practice.Signal("demo", ACTIVE),t);
+            panel.onSignal(new Practice.Signal("demo", EDIT),t);
+            panel.onSignal(new Practice.Signal("demo", SOURCE,"before"),t);
+            panel.onSignal(new Practice.Signal("demo", TICK),t + 20_100);
+            assertTrue(invite().isShowing());
+            panel.pauseAutomaticQuestions(true);
+            assertFalse(invite().isShowing());
+            panel.onSignal(new Practice.Signal("demo", EDIT),t + 180_000);
+            panel.onSignal(new Practice.Signal("demo", SOURCE,"during"),t + 180_000);
+            panel.onSignal(new Practice.Signal("demo", TICK),t + 200_000);
+            assertFalse(invite().isShowing());
+            assertTrue(component(panel,"status",JLabel.class).getText().contains("免打扰"));
+            panel.pauseAutomaticQuestions(false);
+            panel.poll(t + 200_300);
+            assertFalse(invite().isShowing(),"A pause predating resume must not trigger on resume");
+            panel.pauseAutomaticQuestions(true);
+            assertEquals("during",area("snippet").getText());
+            panel.manualReviewAction().run();
+            assertTrue(invite().isShowing() && !panel.isShowing());
+            assertTrue(requests.isEmpty());
+            action("coach-send").doClick(0);
+            return null;
+        });
+        var request = requests.poll(3,TimeUnit.SECONDS);
+        assertNotNull(request);
+        String sent = request.getMessages().get(1).getContent();
+        assertTrue(sent.contains("during") && !sent.contains("before"),sent);
+        assertTrue(requests.isEmpty());
+    }
+
     @Test void manualReviewWorksWhenMutedAndCannotFollowTheUserToAnotherProblem() throws Exception {
         edt(() -> {
             owner = new JFrame();

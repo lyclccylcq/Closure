@@ -22,6 +22,36 @@ class ResetAnnouncementsTest {
             time.advance(1); scheduler.runReady(); assertEquals(List.of("额度消息"), delivered);
         }
     }
+    @Test void permissionIsStillAvailableOnTheFinalUiCallbackAndManualItemsAreIndependent() throws Exception {
+        var scheduler = new Scheduler(new Time());
+        var allowed = new AtomicBoolean(true);
+        var pending = new ArrayList<Runnable>();
+        var spoken = new ArrayList<String>();
+        try (var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null),Duration.ZERO,
+                (report, permit, automatic) -> {
+                    var result = new CompletableFuture<Void>();
+                    pending.add(() -> {
+                        if (permit.getAsBoolean()) {
+                            spoken.add(report.text() + automatic);
+                            result.complete(null);
+                        } else result.cancel(false);
+                    });
+                    return result;
+                },error -> fail(error),scheduler)) {
+            var old = queue.enqueue(message("旧动态"),allowed::get,true);
+            var manual = queue.enqueue(message("手动"),() -> true,false);
+            scheduler.runReady();
+            allowed.set(false);
+            pending.removeFirst().run();
+            scheduler.runReady();
+            pending.removeFirst().run();
+            scheduler.runReady();
+            assertEquals(List.of("手动false"),spoken);
+            assertTrue(old.isCancelled());
+            assertTrue(manual.isDone() && !manual.isCompletedExceptionally());
+        }
+    }
+
     @Test void eachReportWaitsForActualAudioCompletion() throws Exception {
         var time = new Time(); var scheduler = new Scheduler(time); var firstAudio = new CompletableFuture<Void>(); var delivered = new ArrayList<String>();
         try (var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO, report -> {

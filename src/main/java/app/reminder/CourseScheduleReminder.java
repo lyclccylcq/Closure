@@ -11,13 +11,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 public final class CourseScheduleReminder {
     private static final int CHECK_INTERVAL_MILLIS = 30_000;
 
     private final Timer timer;
     private final Clock clock;
-    private final Consumer<String> reminderListener;
+    private final BiConsumer<CourseReminderType, String> reminderListener;
     private final Set<String> firedReminderKeys = new HashSet<>();
     private List<CourseScheduleEntry> entries;
 
@@ -26,6 +27,16 @@ public final class CourseScheduleReminder {
     }
 
     CourseScheduleReminder(List<CourseScheduleEntry> entries, Clock clock, Consumer<String> reminderListener) {
+        this(clock, entries, (type, text) -> reminderListener.accept(text));
+        Objects.requireNonNull(reminderListener, "reminderListener");
+    }
+
+    public static CourseScheduleReminder typed(List<CourseScheduleEntry> entries,
+                                               BiConsumer<CourseReminderType, String> listener) {
+        return new CourseScheduleReminder(Clock.systemDefaultZone(), entries, listener);
+    }
+
+    CourseScheduleReminder(Clock clock, List<CourseScheduleEntry> entries, BiConsumer<CourseReminderType, String> reminderListener) {
         this.entries = new ArrayList<>(Objects.requireNonNull(entries, "entries"));
         this.clock = Objects.requireNonNull(clock, "clock");
         this.reminderListener = Objects.requireNonNull(reminderListener, "reminderListener");
@@ -58,7 +69,7 @@ public final class CourseScheduleReminder {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), clock.getZone());
         for (CourseScheduleEntry entry : dueEntries(now)) {
             firedReminderKeys.add(entry.stableKey());
-            reminderListener.accept(formatReminder(entry));
+            reminderListener.accept(entry.type(), formatReminder(entry));
         }
     }
 

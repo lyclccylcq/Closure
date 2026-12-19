@@ -135,6 +135,7 @@ class ChatSpeechControllerTest {
         assertFalse(controller.usesLocalQwen());
         controller.speakStartupGreetingIfIdle("自动启动问候。");
         controller.speakBackgroundText("自动闲聊或提醒。");
+        controller.createSession().speakDesktop("新的自动提醒。",ChatSpeechController.DesktopSpeech.REMINDER).join();
         assertEquals(List.of("自动启动问候。"), service.spokenTexts);
 
         controller.speakAssistantReply(new AssistantReply("找到啦？", "找到啦？", SpeechEmotion.QUESTION));
@@ -319,6 +320,29 @@ class ChatSpeechControllerTest {
 
         assertEquals(List.of("第一条。", "第二条。"), speechService.spokenTexts);
         assertEquals(2, speechService.stopCount);
+    }
+
+    @Test
+    void quietingDesktopAnnouncementsOnlyStopsTheirOwnSpeechAndMuteBlocksEveryKind() throws Exception {
+        var service = new FakeSpeechService();
+        var controller = controller(service,true,new ArrayList<>());
+        var automatic = controller.createSession();
+        automatic.speakDesktop("休息。",ChatSpeechController.DesktopSpeech.REMINDER);
+        int active = service.stopCount;
+        automatic.stop();
+        assertEquals(active+1,service.stopCount);
+        automatic.speakDesktop("速报。",ChatSpeechController.DesktopSpeech.ANNOUNCEMENT);
+        controller.speakFullText("用户主动要求。");
+        int foreground = service.stopCount;
+        automatic.stop();
+        automatic.speakDesktop("迟到的早安。",ChatSpeechController.DesktopSpeech.GREETING).join();
+        assertEquals(foreground,service.stopCount);
+        controller.setMuted(true);
+        long silent = controller.speechRequestVersion();
+        for (var kind : ChatSpeechController.DesktopSpeech.values()) automatic.speakDesktop("不得启动。",kind).join();
+        assertEquals(silent,controller.speechRequestVersion());
+        assertEquals(List.of("休息。","速报。","用户主动要求。"),service.spokenTexts);
+        controller.close();
     }
 
     @Test

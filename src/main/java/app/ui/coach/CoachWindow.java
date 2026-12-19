@@ -58,7 +58,7 @@ public final class CoachWindow extends JDialog {
     private String liveCode;
     private boolean sync, filling, modified, outdated;
     private long lastSeen, pageVisit;
-    private boolean hidden, pending, manualOffer, modeChosen;
+    private boolean hidden, pending, manualOffer, modeChosen, automaticPaused;
     private Rectangle lastAnchor;
 
     public CoachWindow(JFrame pet, Supplier<ChatSpeechController> voice, BooleanSupplier free) {
@@ -178,6 +178,19 @@ public final class CoachWindow extends JDialog {
     }
 
     public boolean practicing() { return practice != null && !hidden; }
+
+    /** Keep the live preview and explicit requests. An old pause must never reappear after a meeting. */
+    public void pauseAutomaticQuestions(boolean paused) {
+        if (automaticPaused == paused) return;
+        automaticPaused = paused;
+        if (practice == null) return;
+        if (paused && invitation != null && !manualOffer) {
+            stopVoice();
+            hideOffer();
+        }
+        practice.restartAutomaticClock(now());
+        if (!pending && invitation == null) updateStatus(now());
+    }
 
     /** The delayed single click may follow Chrome's BLUR, but not an edit or tab change. */
     public Runnable manualReviewAction() {
@@ -372,6 +385,10 @@ public final class CoachWindow extends JDialog {
     }
 
     private void updateStatus(long time) {
+        if (automaticPaused) {
+            status.setText("免打扰中  ·  仍可单击可露主动询问");
+            return;
+        }
         String note = practice.pauseStatus(time);
         status.setText(practice.status() + (note.isEmpty() ? "" : "  ·  " + note));
     }
@@ -385,6 +402,7 @@ public final class CoachWindow extends JDialog {
         }
         if (offer.isVisible() && !pet.getBounds().equals(lastAnchor)) placeOffer();
         if (practice.active() && !offer.isVisible()) updateStatus(time);
+        if (automaticPaused) return;
         boolean reading = practice.reading(), editor = practice.atEditor();
         if (practice.offer(time, !isFocused() && !pending && !offer.isVisible()
                 && pet.isShowing() && free.getAsBoolean())) ask(false, reading, editor);
