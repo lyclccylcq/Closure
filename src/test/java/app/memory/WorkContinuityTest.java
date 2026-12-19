@@ -178,6 +178,33 @@ class WorkContinuityTest {
         }
     }
 
+    @Test void referencesToExplicitProgressAreRememberedAndNounPrefixesAreKept() {
+        try (var s = open(0)) {
+            for (var input : List.of("昨天我正在排查登录问题","我上周卡在表单报错","之前我还在处理跨项目报错"))
+                say(s,s.create(PROJECT).id(),input);
+            var memories = s.memories(PROJECT);
+            assertEquals(3,memories.size());
+            for (String subject : List.of("登录问题","表单报错","跨项目报错"))
+                assertTrue(memories.stream().anyMatch(m -> m.kind().equals("进展") && m.key().equals("工作 · "+subject)),subject);
+            assertTrue(recall(s,PROJECT,QUESTION).contains("昨天我正在排查登录问题"));
+            say(s,s.create(PROJECT).id(),"先序遍历还需要优化");
+            say(s,s.create(PROJECT).id(),"我还没解决再平衡的问题");
+            say(s,s.create(PROJECT).id(),"等待时间已经优化好了");
+            for (String topic : List.of("先序遍历","再平衡","等待时间"))
+                assertTrue(s.memories(PROJECT).stream().anyMatch(m -> m.key().equals("工作 · "+topic)),topic);
+        }
+    }
+
+    @Test void conditionsAndWishesNeverTurnIntoCompletions() {
+        for (String input : List.of("等我把窗口闪退的问题解决了","我想把窗口闪退的问题解决了","等窗口闪退修好了",
+                "窗口闪退解决了就好","修复了窗口闪退就能用","上回那个窗口闪退解决了就可以继续",
+                "等我解决了窗口闪退再说","我想解决了窗口闪退再去睡觉","登录错误解决了的话就好","过去那个问题已经解决了")) {
+            String subject = input.contains("窗口闪退") ? "窗口闪退" : input.substring(0,2);
+            for (var hints : List.of("","完成|"+subject+"|"+input))
+                assertTrue(AutomaticMemory.extract(input,hints).isEmpty(),input);
+        }
+    }
+
     @Test void noTopicNoAssertionAndNoQuestionCanCloseAnItemEvenWithHints() {
         for (String text : List.of("那个问题已经修好了","我上次的那个故障解决了","启动速度的问题解决了没",
                 "我只是举个例子说启动速度已经完成了","启动速度已经优化好了才怪","启动速度修好了再继续写",
