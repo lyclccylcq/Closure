@@ -541,3 +541,136 @@
 .platform-row { -fx-background-color: #22202f; -fx-background-radius: 7; -fx-padding: 2 14; }
 .platform-row:hover { -fx-background-color: #2c273e; }
 .platform-row.platform-today { -fx-background-color: #163135; -fx-border-color: #367771; -fx-border-radius: 7; }
+
+/* One-shot project analysis shares the workbench palette and keyboard focus treatment. */
+.workbench-project #workbench-project-review {
+    -fx-font-size: 12px;
+    -fx-padding: 5 8;
+    -fx-text-fill: #9cdeff;
+    -fx-border-color: #506c96;
+    -fx-background-color: #213046;
+}
+.workbench-project #workbench-project-review:hover,
+.workbench-project #workbench-project-review:focused {
+    -fx-background-color: #264a70;
+    -fx-border-color: #8cdcff;
+}
+.review-page {
+    -fx-background-color: linear-gradient(to bottom right, #171725, #10151e 78%), -closure-lines;
+    -fx-font-size: 13px;
+}
+.review-page .review-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: #e9e7fd;
+    -fx-font-size: 14px;
+}
+.review-page .review-heading { -fx-font-size: 19px; }
+.review-page .review-phase {
+    -fx-font-size: 12px;
+    -fx-text-fill: #94e6f9;
+    -fx-background-color: #183347;
+    -fx-border-color: #31566c;
+    -fx-padding: 4 10;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+}
+.review-page .review-muted { -fx-text-fill: #b3aec9; -fx-font-size: 12px; }
+.review-body { -fx-padding: 18 20; }
+.review-aside {
+    -fx-border-color: transparent #393452 transparent transparent;
+    -fx-padding: 0 17 0 0;
+}
+.review-footer {
+    -fx-padding: 12 20;
+    -fx-border-color: #3e365d transparent transparent transparent;
+    -fx-background-color: #1d1b2e;
+}
+.review-page .text-input {
+    -fx-background-color: #11151e;
+    -fx-control-inner-background: #11151e;
+    -fx-background-insets: 0;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-border-color: #4a4262;
+    -fx-text-fill: #f0f1fc;
+    -fx-prompt-text-fill: #9697b1;
+    -fx-highlight-fill: #235f83;
+    -fx-highlight-text-fill: #ffffff;
+    -fx-padding: 5 7;
+}
+.review-page .text-area .content {
+    -fx-background-color: #11151e;
+    -fx-padding: 6 5;
+}
+.review-page .text-input:focused, .review-files:focused {
+    -fx-border-color: #6ec8ef;
+}
+.review-page .review-code {
+    -fx-font-size: 14px;
+    -fx-font-family: "Menlo";
+    -fx-text-fill: #d9e7fa;
+}
+.review-files, .review-scroll, .review-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+.review-files .list-cell {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 9 6;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+.review-files .list-cell:filled:hover { -fx-background-color: #24253b; }
+.review-files .list-cell:filled:selected {
+    -fx-background-color: #1d3249;
+    -fx-border-color: #4f86ab;
+}
+.review-files .list-cell .review-title { -fx-font-size: 13px; }
+.review-files .list-cell:filled:selected .review-title { -fx-text-fill: #bcefff; }
+.review-page .review-primary {
+    -fx-text-fill: #f5fcff;
+    -fx-background-color: linear-gradient(to right, #274e79, #344079), -closure-stripes;
+    -fx-border-color: #7ed6fa;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-padding: 8 19;
+}
+.review-page .review-primary:hover, .review-page .review-primary:focused {
+    -fx-background-color: #266591;
+    -fx-border-color: white;
+}
+.review-page .review-minor {
+    -fx-background-color: transparent;
+    -fx-text-fill: #c2b8da;
+    -fx-border-color: transparent;
+    -fx-padding: 5 6;
+    -fx-font-size: 12px;
+}
+.review-page .review-minor:hover, .review-page .review-minor:focused {
+    -fx-border-color: #9685b8;
+    -fx-background-color: #3a2e53;
+    -fx-text-fill: white;
+}
+.review-results { -fx-padding: 0 13 0 0; }
+.review-results .review-title {
+    -fx-text-fill: #cbbafa;
+    -fx-font-size: 15px;
+}
+.review-page .review-ref {
+    -fx-alignment: center-left;
+    -fx-background-color: #1c3045;
+    -fx-text-fill: #9eddff;
+    -fx-border-color: #3c6981;
+}
+.review-page .review-ref:hover, .review-page .review-ref:focused {
+    -fx-border-color: #a2edff;
+    -fx-background-color: #244261;
+}
+.review-paragraph {
+    -fx-text-fill: #dee0f1;
+    -fx-font-size: 14px;
+    -fx-padding: 0 3 7 2;
+    -fx-line-spacing: 3;
+}

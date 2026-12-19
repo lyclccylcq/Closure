@@ -125,6 +125,7 @@ public final class WorkbenchWindow extends JFrame {
             if (!disposed) {
                 try {
                     view = new WorkbenchView(sessions, this::chooseProject, speech, activity,conversations);
+                    view.setSourceChooser(this::chooseSources);
                     view.setSettingsAction(() -> SwingUtilities.invokeLater(() -> {
                         if (!disposed && windowVisible) settingsAction.run();
                     }));
@@ -215,6 +216,29 @@ public final class WorkbenchWindow extends JFrame {
     public void setAccountBusy(boolean busy) {
         if (!disposed) Platform.runLater(() -> { if (view != null) view.setAccountBusy(busy); });
     }
+    private void chooseSources(Path directory, Consumer<java.util.List<Path>> accept) {
+        SwingUtilities.invokeLater(() -> {
+            if (disposed || choosingProject || !isShowing()) {
+                Platform.runLater(() -> accept.accept(java.util.List.of()));
+                return;
+            }
+            choosingProject = true;
+            java.util.List<Path> selection = java.util.List.of();
+            try {
+                var chooser = new JFileChooser(directory.toFile());
+                chooser.setDialogTitle("为本轮分析选择项目文件");
+                chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+                chooser.setMultiSelectionEnabled(true);
+                if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
+                    selection = java.util.Arrays.stream(chooser.getSelectedFiles()).map(java.io.File::toPath).toList();
+            } finally {
+                choosingProject = false;
+                var result = selection;
+                Platform.runLater(() -> accept.accept(result));
+            }
+        });
+    }
+
     private void chooseProject(Consumer<Path> onSelected) {
         SwingUtilities.invokeLater(() -> {
             if (disposed || choosingProject || !isShowing()) return;

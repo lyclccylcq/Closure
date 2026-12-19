@@ -35,6 +35,10 @@ final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
     private HandoffPane handoff;
+    private ProjectReviewPane projectReview;
+    private javafx.scene.Node reviewNavigation;
+    private java.util.function.BiConsumer<Path, Consumer<java.util.List<Path>>> sourceChooser =
+            (directory, accept) -> accept.accept(java.util.List.of());
     private final WorkbenchComponents components;
     private ComponentPane destination;
     private final WorkbenchSettingsMenu settingsMenu;
@@ -74,7 +78,7 @@ final class WorkbenchView extends BorderPane {
         this.services = services;
         this.speech = speech;
         this.activity = Objects.requireNonNull(activity);
-        project = new WorkbenchProjectPane(chooseProject);
+        project = new WorkbenchProjectPane(chooseProject, this::analyzeProject);
         getStyleClass().add("workbench");
         setStyle(UiFonts.fxStyle(""));
         getStylesheets().add(Objects.requireNonNull(getClass().getResource("/ui/workbench.css")).toExternalForm());
@@ -137,6 +141,7 @@ final class WorkbenchView extends BorderPane {
             }
         });
         sessions.getSelectionModel().selectedItemProperty().addListener((property, oldValue, selected) -> {
+            if (projectReview != null && oldValue != selected) leaveProjectReview();
             if (oldValue != null) oldValue.chat.setSpeechActive(false);
             conversationTitle.textProperty().unbind();
             if (selected == null) {
@@ -153,7 +158,8 @@ final class WorkbenchView extends BorderPane {
         });
         visibleProperty().addListener((property, oldValue, visible) -> {
             Session selected = sessions.getSelectionModel().getSelectedItem();
-            if (selected != null) selected.chat.setSpeechActive(visible && handoff == null && destination == null);
+            if (!visible) leaveProjectReview();
+            if (selected != null) selected.chat.setSpeechActive(visible && handoff == null && destination == null && projectReview == null);
             if (destination != null && !closed) {
                 if (visible) destination.enter();
                 else destination.leave();
@@ -269,7 +275,7 @@ final class WorkbenchView extends BorderPane {
     }
 
     private boolean openComponent(ComponentPane next) {
-        if (closed || handoff != null) return false;
+        if (closed || handoff != null || projectReview != null) return false;
         settingsMenu.hide();
         if (memoryWindow != null) memoryWindow.close();
         if (destination != null) destination.leave();
@@ -283,6 +289,7 @@ final class WorkbenchView extends BorderPane {
     }
 
     private void returnToChat() {
+        leaveProjectReview();
         if (destination == null) return;
         destination.leave();
         destination = null;
@@ -364,6 +371,35 @@ final class WorkbenchView extends BorderPane {
         }));
     }
 
+    void setSourceChooser(java.util.function.BiConsumer<Path, Consumer<java.util.List<Path>>> chooser) {
+        sourceChooser = Objects.requireNonNull(chooser);
+    }
+
+    private void analyzeProject(Path directory) {
+        if (closed || !isVisible() || handoff != null || destination != null || projectReview != null || directory == null) return;
+        settingsMenu.hide();
+        if (memoryWindow != null) memoryWindow.close();
+        Session selected = sessions.getSelectionModel().getSelectedItem();
+        if (selected != null) selected.chat.setSpeechActive(false);
+        var analysis = conversations == null ? new app.service.ChatProjectAnalysis(() -> null) : conversations.projectAnalysis();
+        projectReview = new ProjectReviewPane(directory, sourceChooser, analysis, this::leaveProjectReview);
+        reviewNavigation = getLeft();
+        setLeft(null);
+        setCenter(projectReview);
+        projectReview.start();
+    }
+
+    private void leaveProjectReview() {
+        if (projectReview == null) return;
+        projectReview.close();
+        projectReview = null;
+        setCenter(content);
+        setLeft(reviewNavigation);
+        reviewNavigation = null;
+        Session selected = sessions.getSelectionModel().getSelectedItem();
+        if (!closed && selected != null) selected.chat.setSpeechActive(isVisible());
+    }
+
     void openProject(Path directory) {
         returnToChat();
         showSummary.setSelected(true);
@@ -423,6 +459,7 @@ final class WorkbenchView extends BorderPane {
 
     void close() {
         closed=true;
+        leaveProjectReview();
         if (handoff != null) handoff.dispose();
         components.dispose();
         settingsMenu.hide();
