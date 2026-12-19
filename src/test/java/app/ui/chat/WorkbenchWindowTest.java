@@ -204,7 +204,10 @@ class WorkbenchWindowTest {
             });
             openStructure();
             fx(() -> {
-                assertNull(button("review-structure-link-1-from"));
+                assertTrue(button("review-structure-link-1-from").getText().contains("3 · Orders.java"));
+                assertNull(button("review-structure-link-2-from"));
+                assertFalse(material("structure-text").getText().contains("材料 1 第 2 行"));
+                assertTrue(material("structure-text").getText().contains("材料 3 第 2 行"));
                 button("review-structure-back").fire();
                 range("1", "6");
                 return null;
