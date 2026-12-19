@@ -641,6 +641,10 @@
     -fx-background-color: #266591;
     -fx-border-color: white;
 }
+.review-page .review-addition {
+    -fx-font-size: 13px;
+    -fx-padding: 6 10;
+}
 .review-page .review-minor {
     -fx-background-color: transparent;
     -fx-text-fill: #c2b8da;

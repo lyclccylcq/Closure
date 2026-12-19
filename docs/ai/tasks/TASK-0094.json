@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0094",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Lambda 主动选择 Git 差异与新旧行回看",
+  "objective": "接续第 03 阶段的只读项目理解。在当前项目分析中按文件和版本选取一段 Git 差异，区分已暂存和工作区改动。用户确认前看清将发送的行，分析后按实际版本和行号回看证据。",
+  "architecture": [
+    "Codex direct implementation。保留项目摘要原有本机预览，分析页另设“添加差异”。沿用已取得的改动清单，只有用户明确选择后才加入，标明工作区或已暂存及可用范围。可与普通文件和报错混合，按行缩小范围和移除。",
+    "沿用本地 Git 只读接口，以显式项目目录约束可选条目。禁用交互、外部差异工具、内容转换、钩子、过滤器及网络。限制固定参数、时间、输出和解析范围。校验单文件路径、状态和补丁结构，保留实际新增、删除和上下文行号。特殊状态无把握时拒绝加入并说明下一步。",
+    "只传主动选择的文件内容或差异行，不传其他变更、完整目录、提交元数据和未选范围。沿用前一轮的敏感内容检查、单次核对、模型隔离、取消及严格引用校验。确认时复核所选文件和差异，快照不匹配就停止。结果显示选定差异实际对应的旧版或新版行，原文在本地回看。"
+  ],
+  "non_goals": [
+    "不执行模型建议、构建或写文件，不自动暂存、提交、推送和拉取，不将整个工作区或未经选择的改动放进请求。不开启真实模型和语音，使用临时 Git 仓库和模型替身。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/service/ChatProjectMaterials.java",
+    "src/main/java/app/service/ChatProjectAnalysis.java",
+    "src/main/java/app/service/ChatProjectPolicy.java",
+    "src/main/java/app/service/ChatProjectPatch.java",
+    "src/main/java/app/ui/chat/ProjectChanges.java",
+    "src/main/java/app/ui/chat/ProjectReviewFiles.java",
+    "src/main/java/app/ui/chat/ProjectReviewPane.java",
+    "src/main/java/app/ui/chat/ProjectReviewChanges.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchProjectPane.java",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/ui/chat/ProjectChangesTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java",
+    "src/test/java/app/service/ChatProjectMaterialsTest.java",
+    "src/test/java/app/service/ChatProjectAnalysisTest.java",
+    "src/test/java/app/service/ChatProjectPatchTest.java",
+    "docs/roadmap.md",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "主动选取一个版本的差异，区分同一文件的已暂存和工作区改动。支持与源码、报错组合、裁剪差异范围、移除和核对。打开项目或摘要不提交。",
+      "verification": "临时 Git 项目构造同一路径两个版本以及其他改动。真实 Lambda 截图与模型替身核查完整清单、范围和确认前零请求。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "路径限制、敏感信息、二进制、不完整补丁及不支持的类型不能绕过检查。不得写入项目、加载 Git 外部工具、触发懒加载联网或上传未选路径。",
+      "verification": "测试子目录、同名文件、选项字符、隐藏路径、链接、嵌套、二进制、凭据、过大补丁、异常结构、过滤器、外部命令和索引不变。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "差异预览后文件或暂存内容改变则拦截原请求。有效引用标注实际旧行或新行，只能跳到已选快照，换项目、取消和迟到响应仍然隔离。",
+      "verification": "通过可控时机更新暂存区和工作区，核对模型未收到过期材料，覆盖多处修改、增删、上下文、引用和原生跳转。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "指南解释已暂存与工作区、行号和限制。说明书区分真实使用与模拟验证。",
+      "verification": "核对精确改动、构建、对应单元和原生窗口检查，确认原有文本分析仍可使用。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "Git 特殊文件和合并状态不能都映射为普通文本差异，无法证实来源的改动只保留原有本地预览。过滤规则不能识别所有秘密，确认前仍要人工核对。"
+  ],
+  "rollback": "取消选择差异即可保留文件分析。退回上版不会改动仓库内容、索引或会话数据库。",
+  "review_budget": {
+    "max_diff_bytes": 110000
+  }
+}

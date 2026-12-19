@@ -102,6 +102,170 @@ class WorkbenchWindowTest {
         await(() -> button("review-add") != null && !button("review-add").isDisabled());
     }
 
+    private ListView<?> patchChoices() { return (ListView<?>)view().lookup("#review-changes"); }
+
+    private void openChanges() throws Exception {
+        fx(() -> { button("review-diff").fire(); return null; });
+        await(() -> patchChoices() != null && !patchChoices().isDisabled());
+    }
+
+    private void takeChange(int index, int total) throws Exception {
+        fx(() -> {
+            patchChoices().getSelectionModel().select(index);
+            button("review-take").fire();
+            return null;
+        });
+        await(() -> materials() != null && materials().getItems().size() == total);
+    }
+
+    @Test void choosesVersionAndExcerptThenNavigatesToOldAndNewLinesInFrozenDiff() throws Exception {
+        previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
+        prepareSpeech();
+        var repo = Files.createDirectories(temporary.resolve("工程部"));
+        var folder = Files.createDirectories(repo.resolve("demo"));
+        git(repo, "init", "-q");
+        git(repo, "config", "user.name", "Fixture");
+        git(repo, "config", "user.email", "fixture@example.invalid");
+        git(repo, "config", "commit.gpgSign", "false");
+        Path queue = folder.resolve("Queue.java");
+        String preamble = "package sample;\n\nimport java.util.List;\n\nclass Queue {\n    int head(List<Integer> xs) {\n";
+        String end = "    }\n}\n";
+        Files.writeString(queue, preamble + "        if (xs.isEmpty()) return 0;\n        return xs.get(0);\n" + end);
+        Path caller = Files.writeString(folder.resolve("Caller.java"), "new Queue().head(List.of());\n");
+        Path sibling = Files.writeString(repo.resolve("Queue.java"), "sibling\n");
+        Path other = Files.writeString(folder.resolve("Unrelated.java"), "other\n");
+        git(repo, "add", "."); git(repo, "commit", "-qm", "initial");
+        Files.writeString(queue, preamble + "        return xs.getFirst();\n" + end);
+        git(repo, "add", "demo/Queue.java");
+        Files.writeString(queue, preamble + "        return xs.getLast();\n" + end);
+        Files.writeString(sibling, "sibling change\n");
+        Files.writeString(other, "unrelated change\n");
+        byte[] index = Files.readAllBytes(repo.resolve(".git/index"));
+        var created = new LinkedBlockingQueue<ChatWindowLifecycleTest.Client>();
+        var registry = new app.memory.Conversations(temporary.resolve("dialogs"), () -> {
+            var client = new ChatWindowLifecycleTest.Client();
+            created.add(client);
+            return client;
+        });
+        try {
+            swing(() -> {
+                window = new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE);
+                window.setSize(904, 590);
+                window.setVisible(true);
+                return null;
+            });
+            window.whenReady().get(10, TimeUnit.SECONDS);
+            await(() -> editor() != null);
+            var chat = created.poll(5, TimeUnit.SECONDS);
+            assertNotNull(chat);
+            fx(() -> {
+                view().setSourceChooser((directory, accept) -> accept.accept(List.of(caller)));
+                view().openProject(folder);
+                return null;
+            });
+            await(() -> !button("workbench-refresh-summary").isDisabled());
+            readyReview();
+            fx(() -> {
+                view().applyCss(); view().layout();
+                assertFullyVisible("review-add"); assertFullyVisible("review-diff");
+                button("review-add").fire();
+                return null;
+            });
+            await(() -> materials().getItems().size() == 1);
+            openChanges();
+            fx(() -> {
+                assertEquals(3, patchChoices().getItems().size());
+                assertTrue(button("review-take").isDisabled());
+                var search = (javafx.scene.control.TextField)view().lookup("#review-filter");
+                patchChoices().getSelectionModel().select(2);
+                search.setText("QUE");
+                assertEquals(2, patchChoices().getItems().size());
+                assertTrue(button("review-take").isDisabled());
+                search.clear();
+                button("review-refresh").fire();
+                return null;
+            });
+            await(() -> patchChoices() != null && !patchChoices().isDisabled());
+            fx(() -> {
+                patchChoices().getSelectionModel().select(0);
+                capture("project-diff-choose");
+                assertFullyVisible("review-phase");
+                assertFullyVisible("review-take");
+                return null;
+            });
+            takeChange(0, 2);
+            fx(() -> {
+                range("4", "6");
+                assertTrue(material("source").getText().contains("− 旧7"));
+                assertTrue(material("source").getText().contains("+ 新7"));
+                material("question").setText("只看已暂存的改动，为什么空列表现在会报错？");
+                material("error").setText("NoSuchElementException\n    at Queue.head(Queue.java:7)");
+                return null;
+            });
+            openChanges();
+            takeChange(1, 3);
+            String payload = fx(() -> {
+                assertTrue(material("source").getText().contains("getLast"));
+                view().applyCss(); view().layout();
+                button("review-remove-2").fire();
+                materials().getSelectionModel().select(1);
+                capture("project-diff-excerpt");
+                button("review-check").fire();
+                capture("project-diff-preview");
+                return material("payload").getText();
+            });
+            assertTrue(created.isEmpty());
+            assertTrue(chat.calls.isEmpty());
+            for (String hidden : List.of("getLast", "demo/", "class Queue", "Unrelated", "sibling", "diff --git"))
+                assertFalse(payload.contains(hidden), hidden);
+            assertTrue(payload.contains("Caller.java"));
+            assertTrue(payload.contains("已暂存差异 · Queue.java"));
+            assertTrue(payload.contains("NoSuchElementException"));
+            fx(() -> { button("review-send").fire(); return null; });
+            var model = created.poll(10, TimeUnit.SECONDS);
+            assertNotNull(model);
+            var call = model.take();
+            assertEquals(payload, call.request().getMessages().getLast().getContent());
+            Files.writeString(queue, "later change\n");
+            String answer = """
+                    {"observations":[{"source":2,"line":4,"text":"原有的空列表判断在这次改动中被删除。"},
+                    {"source":2,"line":6,"text":"新版直接取第一个元素。"},
+                    {"source":1,"line":1,"text":"调用方传入了空列表。"}],
+                    "hypotheses":["空列表没有首元素，可能触发了这次异常。"],"checks":["用空列表核对接口的返回约定。"]}
+                    """;
+            call.listener().onToken(answer);
+            call.listener().onComplete();
+            await(() -> button("review-ref-3") != null);
+            fx(() -> {
+                assertTrue(button("review-ref-1").getText().endsWith("− 旧7"));
+                assertTrue(material("evidence").getSelectedText().contains("isEmpty"));
+                button("review-ref-2").fire();
+                assertTrue(button("review-ref-2").getText().endsWith("+ 新7"));
+                assertTrue(material("evidence").getSelectedText().contains("getFirst"));
+                assertFalse(material("evidence").getText().contains("later change"));
+                capture("project-diff-result");
+                button("review-ref-3").fire();
+                assertTrue(material("evidence").getSelectedText().contains("List.of()"));
+                button("review-edit").fire();
+                button("review-check").fire();
+                button("review-send").fire();
+                return null;
+            });
+            await(() -> reviewStatus().getText().contains("未发送"));
+            assertTrue(created.isEmpty());
+            assertTrue(chat.calls.isEmpty());
+            assertTrue(spoken.isEmpty());
+            assertArrayEquals(index, Files.readAllBytes(repo.resolve(".git/index")));
+            assertEquals("later change\n", Files.readString(queue));
+        } finally {
+            if (window != null) {
+                swing(() -> { window.dispose(); return null; });
+                fx(() -> null);
+            }
+            registry.close();
+        }
+    }
+
     @Test void projectAnalysisUsesOnlyReviewedLinesAndDiscardsLateRepliesOnSwitch() throws Exception {
         previousMascotDirectory = System.getProperty("closure.workbenchMascotDirectory");
         prepareSpeech();

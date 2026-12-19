@@ -28,6 +28,20 @@ public final class ChatProjectMaterials {
     private static final int MAX_FILE = 256 * 1024;
     private static final int MAX_LINES = 12_000;
 
+    public enum Version {
+        STAGED("已暂存"), WORKING("工作区");
+
+        public final String label;
+        Version(String label) { this.label = label; }
+    }
+
+    public record Change(Path repository, String path, Version version, char kind) { }
+
+    @FunctionalInterface
+    public interface DiffReader {
+        String read(Change change) throws IOException;
+    }
+
     private final Path selected;
     private final Path root;
     private final Object directoryId;
@@ -54,13 +68,17 @@ public final class ChatProjectMaterials {
 
     private record Stamp(List<Object> parents, Object key, FileTime modified, long length) { }
 
-    private Stamp inspect(Path relative) throws IOException {
+    private Stamp inspect(Path relative, boolean deletion) throws IOException {
         verifyDirectory();
         Path file = root;
         var parents = new ArrayList<>();
         for (int i = 0; i < relative.getNameCount() - 1; i++) {
             file = file.resolve(relative.getName(i));
-            parents.add(directoryIdentity(file));
+            try { parents.add(directoryIdentity(file)); }
+            catch (NoSuchFileException missing) {
+                if (!deletion) throw missing;
+                return new Stamp(List.copyOf(parents), relative, null, -1);
+            }
             try {
                 Files.readAttributes(file.resolve(".git"), BasicFileAttributes.class, NOFOLLOW_LINKS);
                 throw new IOException("这个文件属于另一个 Git 项目，请单独打开该项目。");
@@ -69,7 +87,12 @@ public final class ChatProjectMaterials {
             }
         }
         file = file.resolve(relative.getFileName());
-        var attr = Files.readAttributes(file, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        BasicFileAttributes attr;
+        try { attr = Files.readAttributes(file, BasicFileAttributes.class, NOFOLLOW_LINKS); }
+        catch (NoSuchFileException missing) {
+            if (!deletion) throw missing;
+            return new Stamp(List.copyOf(parents), relative, null, -1);
+        }
         if (!attr.isRegularFile() || attr.fileKey() == null || !file.toRealPath().equals(file)) throw unsafePath();
         try {
             if (!Integer.valueOf(1).equals(Files.getAttribute(file, "unix:nlink", NOFOLLOW_LINKS))) throw unsafePath();
@@ -88,18 +111,30 @@ public final class ChatProjectMaterials {
         return new IOException("文件或项目已变化，未发送。请移除旧材料并重新选择。");
     }
 
-    private record FileData(Path relative, Stamp stamp, String digest, List<String> lines) { }
+    private record Patch(Change change, DiffReader reader, List<ChatProjectPatch.Line> rows) { }
+    private record FileData(Path relative, Stamp stamp, String digest, List<String> lines, Patch patch) { }
 
-    private FileData read(Path relative) throws IOException {
+    private static String digest(byte[] data) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data)); }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    private byte[] content(Path relative, Stamp before) throws IOException {
         if (Thread.currentThread().isInterrupted()) throw new IOException("已停止读取。");
-        path(relative);
-        Stamp before = inspect(relative);
+        if (before.length() < 0) return new byte[0];
         byte[] data;
         try (var input = Files.newInputStream(root.resolve(relative), READ, NOFOLLOW_LINKS)) {
             data = input.readNBytes(MAX_FILE + 1);
         }
         if (data.length > MAX_FILE) throw tooLarge();
-        if (before.length() != data.length || !before.equals(inspect(relative))) throw changed();
+        if (before.length() != data.length || !before.equals(inspect(relative, false))) throw changed();
+        return data;
+    }
+
+    private FileData read(Path relative) throws IOException {
+        path(relative);
+        Stamp before = inspect(relative, false);
+        byte[] data = content(relative, before);
         String decoded;
         try {
             decoded = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString();
@@ -111,10 +146,7 @@ public final class ChatProjectMaterials {
         if (decoded.isBlank()) throw new IOException("这个文件没有可以分析的内容。");
         var lines = decoded.lines().limit(MAX_LINES + 1).toList();
         if (lines.size() > MAX_LINES) throw tooLarge();
-        try {
-            var digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-            return new FileData(relative, before, digest, lines);
-        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        return new FileData(relative, before, digest(data), lines, null);
     }
 
     public Source select(Path chosen) throws IOException {
@@ -130,6 +162,43 @@ public final class ChatProjectMaterials {
         }
     }
 
+    /** The repository may contain other projects outside the directory explicitly selected. */
+    public Path patchPath(Path repository, String name) throws IOException {
+        Path item = Path.of(name);
+        path(item);
+        if (!item.toString().equals(name) || !item.normalize().equals(item) || !repository.isAbsolute()
+                || !repository.normalize().equals(repository) || !root.startsWith(repository)) throw unsafePath();
+        Path absolute = repository.resolve(item);
+        if (!absolute.startsWith(root)) throw unsafePath();
+        Path relative = root.relativize(absolute);
+        path(relative);
+        return relative;
+    }
+
+    private FileData readPatch(Change change, DiffReader reader) throws IOException {
+        Path relative = patchPath(change.repository(), change.path());
+        if (change.version() == null || "AMD".indexOf(change.kind()) < 0) throw unsafePath();
+        boolean deletion = change.kind() == 'D';
+        Stamp before = inspect(relative, deletion);
+        // Keep only a fingerprint of the working copy, never its text, when selecting a diff.
+        String work = digest(content(relative, before));
+        String patch = reader.read(change);
+        if (!before.equals(inspect(relative, deletion))) throw changed();
+        var lines = ChatProjectPatch.parse(change.path(), change.kind(), patch);
+        String fingerprint = work + digest(patch.getBytes(StandardCharsets.UTF_8));
+        return new FileData(relative, before, fingerprint, lines.stream().map(ChatProjectPatch.Line::display).toList(),
+                new Patch(change, reader, lines));
+    }
+
+    public Source selectPatch(Change change, DiffReader reader) throws IOException {
+        try {
+            var file = readPatch(change, reader);
+            return new Source(file, 1, file.lines().size());
+        } catch (java.nio.file.FileSystemException | SecurityException inaccessible) {
+            throw new IOException("无法核对改动路径。请刷新并确认文件、权限和链接。");
+        }
+    }
+
     /** The selection retains original line numbers even when the visible slice changes. */
     public final class Source {
         private final FileData file;
@@ -142,6 +211,14 @@ public final class ChatProjectMaterials {
         }
 
         public String name() { return file.relative().toString(); }
+        public boolean isPatch() { return file.patch() != null; }
+        private Version version() { return isPatch() ? file.patch().change().version() : null; }
+        public String label() { return isPatch() ? version().label + "差异 · " + name() : name(); }
+        public boolean sameMaterial(Source other) { return version() == other.version() && name().equals(other.name()); }
+        public String reference(int line) {
+            if (!contains(line)) throw new IllegalArgumentException("引用行不在已选范围内。");
+            return label() + "  ·  " + (isPatch() ? file.patch().rows().get(line - 1).position() : "第 " + line + " 行");
+        }
         public int first() { return first; }
         public int last() { return last; }
         public int totalLines() { return file.lines().size(); }
@@ -167,7 +244,7 @@ public final class ChatProjectMaterials {
         public int size() { return bytes(numbered()); }
         private ChatProjectMaterials owner() { return ChatProjectMaterials.this; }
         private void verify() throws IOException {
-            var now = read(file.relative());
+            var now = isPatch() ? readPatch(file.patch().change(), file.patch().reader()) : read(file.relative());
             if (!file.stamp().equals(now.stamp()) || !file.digest().equals(now.digest())) throw changed();
         }
     }
@@ -198,22 +275,23 @@ public final class ChatProjectMaterials {
     public Review preview(List<Source> sources, String error, String question) throws IOException {
         sources = List.copyOf(sources);
         if (sources.isEmpty() || sources.size() > MAX_FILES)
-            throw new IOException("请加入 1 到 " + MAX_FILES + " 个项目文件。");
+            throw new IOException("请加入 1 到 " + MAX_FILES + " 份项目材料。");
         var problem = pasted(question, selected, root);
         if (problem.isBlank()) throw new IOException("请先写下希望可露检查的问题。");
         var trace = pasted(error, selected, root);
         StringBuilder payload = new StringBuilder("我的问题\n").append(problem);
         if (!trace.isBlank()) payload.append("\n\n附上的报错\n").append(trace);
-        Set<String> names = new HashSet<>();
-        Set<Object> identities = new HashSet<>();
+        record Identity(Version version, Object key) { }
+        Set<Identity> names = new HashSet<>(), identities = new HashSet<>();
         int index = 0;
         for (Source source : sources) {
             if (source.owner() != this) throw unsafePath();
-            if (!names.add(source.name()) || !identities.add(source.file.stamp().key()))
-                throw new IOException("同一个文件只需加入一次，可以调整已选行范围。");
+            if (!names.add(new Identity(source.version(), source.name()))
+                    || !identities.add(new Identity(source.version(), source.file.stamp().key())))
+                throw new IOException("同一份材料只需加入一次，可以调整已选行范围。");
             if (source.size() > MAX_BYTES) throw overBudget();
-            payload.append("\n\n材料 ").append(++index).append(" · ").append(source.name())
-                    .append(" · 第 ").append(source.first()).append("–").append(source.last()).append(" 行\n")
+            payload.append("\n\n材料 ").append(++index).append(" · ").append(source.label())
+                    .append(source.isPatch() ? " · 差异第 " : " · 第 ").append(source.first()).append("–").append(source.last()).append(" 行\n")
                     .append(source.numbered());
         }
         String exact = payload.toString();
