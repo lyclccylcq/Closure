@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0087",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "力扣陪练贴边开窗、单击求助和持续提醒",
+  "objective": "用户能点右键菜单却看不到面板。让陪练在可露所在的屏幕内可靠打开，练习时单击模型即可手动求助，改进自动邀请的外观。按用户选择，邀请等到回应、继续写题或离开才收起。",
+  "architecture": [
+    "Codex direct implementation, independent origin/main workspace, scoped native checks, evidence review and authorized delivery.",
+    "让陪练面板归属桌宠，主动打开时校正位置并前置。按桌宠所在显示器的可用区域放置面板和提示，处理负屏幕坐标、菜单栏与 Dock。",
+    "复用桌宠鼠标分流和现有求助预览。有效单击绑定当时的本题，保留双击、拖动和其他交互。自动邀请保留焦点交接和题目生命周期。"
+  ],
+  "non_goals": [
+    "不改变读题两分钟、停笔约二十秒、每题上限、冷却或用户逐次确认的限制。不主动调用模型或自动传送代码。",
+    "不修改扩展、转发程序、题面读取、个人配置与运行数据。不接入真实模型、TTS 或个人题目做验证。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/leetcode-coach.md",
+    "docs/user-guide.md",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/coach/CoachWindow.java",
+    "src/main/java/app/ui/coach/CoachPlacement.java",
+    "src/main/java/app/ui/coach/CoachInvitation.java",
+    "src/test/java/app/ui/coach/CoachWindowTest.java",
+    "src/test/java/app/ui/coach/CoachPlacementTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "桌宠在屏幕边缘时，从右键入口打开和再次唤回面板均在当前桌宠所在显示器的可用区域显示，避免遮挡，纠正旧位置。提醒同样避开屏幕外、菜单栏和 Dock。",
+      "verification": "使用原生窗口验证真实右键入口和偏出屏幕后重开，用可控矩形检查四角、负坐标、多显示器及狭小工作区。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "本题陪练中单击可露就能随时进入手动求助，不必等自动触发。有同步代码可找疏漏，无代码可找思路。保留可编辑的本地预览，只有显式确认才发起请求。维持双击、拖动、右键、非练习单击行为，旧的单击不得在换题后触发。",
+      "verification": "桌宠及面板原生交互，模拟会话验证空白、已同步、免打扰、失焦交接和失效。检查确认前零调用及确认材料。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "将读题与停笔邀请改成层次清晰、按钮易辨的圆角提示，保留三种操作和不抢焦点。移除固定消失时间，前台持续等待回应，继续编辑、运行、切走或断开时收起，不重复追问。",
+      "verification": "受控时钟推进超过原时限及两分钟，检查邀请可见、交接、停止和清理行为。复核两种邀请的原生截图。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "更新入口说明和使用文档。交付可运行的桌面版本，原有浏览器连接与隐私边界保持不变。",
+      "verification": "核验变更文件和受影响的检查，复核后执行主线 CI、构建、离线启动及安装版浏览器联动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "多屏坐标和边界可通过模拟几何验证，具体全屏空间切换仍受 macOS 窗口管理影响。离线验证不代替真实语音体验。"
+  ],
+  "rollback": "使用桌面安装程序回退上一份已验证版本。无需变更浏览器扩展。",
+  "review_budget": {
+    "max_diff_bytes": 85000
+  }
+}

@@ -4,6 +4,7 @@ import app.ai.*;
 import app.coach.*;
 import app.ui.PetWindow;
 import java.awt.*;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.*;
@@ -320,6 +321,217 @@ class CoachWindowTest {
         });
     }
 
+    @Test void realMenuOpensBesideThePetAndRetrievesAnOffScreenPanel() throws Exception {
+        edt(() -> {
+            owner = PetWindow.startupSmokeWindow(() -> { throw new AssertionError(); });
+            owner.setVisible(true);
+            Rectangle area = CoachPlacement.workArea(owner);
+            for (int x : new int[]{area.x, area.x + area.width - owner.getWidth()}) {
+                for (int y : new int[]{area.y, area.y + area.height - owner.getHeight()}) {
+                    owner.setLocation(x, y);
+                    if (panel != null) panel.setLocation(area.x + area.width + 100, area.y - 200);
+                    mouse(MouseEvent.MOUSE_PRESSED, 1, MouseEvent.BUTTON3, 0, true);
+                    mouse(MouseEvent.MOUSE_RELEASED, 1, MouseEvent.BUTTON3, 0, false);
+                    var menu = (JPopupMenu) petField("popupMenu").get(owner);
+                    assertTrue(menu.isShowing());
+                    menu.setVisible(false);
+                    component(menu, "pet-coach", JMenuItem.class).doClick(0);
+                    panel = (CoachWindow) petField("coach").get(owner);
+                    assertSame(owner, panel.getOwner());
+                    assertTrue(panel.isShowing() && panel.isAlwaysOnTop());
+                    assertTrue(area.contains(panel.getBounds()), () -> "Panel " + panel.getBounds() + " outside " + area);
+                    assertFalse(panel.getBounds().intersects(owner.getBounds()));
+                    button("hide").doClick(0);
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test void petClickOpensTheCurrentPreviewWithoutSendingAndRejectsOtherGestures() throws Exception {
+        var requests = new LinkedBlockingQueue<AiChatRequest>();
+        edt(() -> {
+            owner = PetWindow.startupSmokeWindow(() -> { throw new AssertionError(); });
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> (request, listener) -> {
+                        requests.add(request);
+                        listener.onToken("{\"topic\":\"GOAL\",\"line\":0}");
+                        listener.onComplete();
+                    }), temp);
+            petField("coach").set(owner, panel);
+            panel.open();
+            button("hide").doClick(0);
+            long t = now();
+            panel.onSignal(new Practice.Signal("demo", START_SYNC), t);
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "keep\nremove"), t);
+            mouse(MouseEvent.MOUSE_PRESSED, 1, MouseEvent.BUTTON1, 0, false);
+            mouse(MouseEvent.MOUSE_DRAGGED, 1, MouseEvent.NOBUTTON, -20, false);
+            mouse(MouseEvent.MOUSE_RELEASED, 1, MouseEvent.BUTTON1, 0, false);
+            mouse(MouseEvent.MOUSE_CLICKED, 1, MouseEvent.BUTTON1, 0, false);
+            assertNull(petField("interactionClickTimer").get(owner));
+            petField("waitingForSpeech").setBoolean(owner, true);
+            clickPet(1);
+            assertNotNull(petField("interactionClickTimer").get(owner));
+            clickPet(2);
+            assertTrue(petField("pendingWorkbenchOpen").getBoolean(owner));
+            assertNull(petField("interactionClickTimer").get(owner));
+            assertFalse(panel.isShowing());
+            petField("pendingWorkbenchOpen").setBoolean(owner, false);
+            petField("waitingForSpeech").setBoolean(owner, false);
+            // Chrome can blur before Swing sees even the first mouse press.
+            panel.onSignal(new Practice.Signal("demo", BLUR), now());
+            clickPet(1);
+            return null;
+        });
+        await(panel::isShowing);
+        edt(() -> {
+            assertTrue(button("debug").isSelected());
+            assertEquals("keep\nremove", area("snippet").getText());
+            area("snippet").setText("keep");
+            button("hide").doClick(0);
+            clickPet(1);
+            return null;
+        });
+        await(panel::isShowing);
+        edt(() -> {
+            assertEquals("keep", area("snippet").getText());
+            assertTrue(requests.isEmpty());
+            button("confirm").doClick();
+            return null;
+        });
+        var request = requests.poll(3, TimeUnit.SECONDS);
+        assertNotNull(request);
+        String sent = request.getMessages().get(1).getContent();
+        assertTrue(sent.contains("keep"));
+        assertFalse(sent.contains("remove"));
+        await(() -> button("next").isEnabled());
+        assertTrue(requests.isEmpty());
+    }
+
+    @Test void manualReviewWorksWhenMutedAndCannotFollowTheUserToAnotherProblem() throws Exception {
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(80, 150, 180, 180);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+            long t = now();
+            panel.onSignal(new Practice.Signal("demo", START_SYNC), t);
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+            panel.onSignal(new Practice.Signal("demo", SOURCE, ""), t);
+            panel.onSignal(new Practice.Signal("demo", TICK), t + 120_000);
+            panel.poll(t + 120_000);
+            component(invite(), "mute", JButton.class).doClick();
+            assertFalse(invite().isVisible());
+            assertTrue(component(panel, "status", JLabel.class).getText().contains("不再主动询问"));
+            panel.manualReviewAction().run();
+            assertTrue(panel.isShowing() && button("idea").isSelected() && button("confirm").isEnabled());
+            button("hide").doClick(0);
+            var click = panel.manualReviewAction();
+            panel.onSignal(new Practice.Signal("demo", HIDDEN), now());
+            click.run();
+            assertFalse(panel.isShowing());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+            click.run();
+            assertFalse(panel.isShowing(), "A quick tab round trip still revokes the old click");
+            var nextClick = panel.manualReviewAction();
+            panel.onSignal(new Practice.Signal("demo", START), now());
+            nextClick.run();
+            assertFalse(panel.isShowing(), "Even a new session on the same problem requires a new click");
+            panel.manualReviewAction().run();
+            assertTrue(panel.isShowing() && button("idea").isSelected());
+            return null;
+        });
+    }
+
+    @Test void aStillOpenPanelCanOfferIdeasAndPreserveTheUsersChosenMode() throws Exception {
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(100, 300, 180, 180);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+            panel.open();
+            panel.onSignal(new Practice.Signal("demo", START_SYNC), now());
+            panel.onSignal(new Practice.Signal("demo", ACTIVE), now());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, ""), now());
+            assertTrue(button("debug").isSelected());
+            assertFalse(button("confirm").isEnabled());
+            panel.manualReviewAction().run();
+            assertTrue(button("idea").isSelected() && button("confirm").isEnabled());
+            panel.onSignal(new Practice.Signal("demo", SOURCE, "private"), now());
+            panel.manualReviewAction().run();
+            assertTrue(button("debug").isSelected() && area("snippet").isShowing());
+            button("idea").doClick(0);
+            button("hide").doClick(0);
+            panel.manualReviewAction().run();
+            assertTrue(button("idea").isSelected());
+            assertFalse(area("snippet").isShowing());
+            assertEquals("private", area("snippet").getText());
+            return null;
+        });
+    }
+
+    @Test void unattendedOfferSurvivesHeartbeatsUntilActionOrDeparture() throws Exception {
+        edt(() -> {
+            owner = new JFrame();
+            owner.setSize(180, 180);
+            owner.setVisible(true);
+            Rectangle screen = CoachPlacement.workArea(owner);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> { throw new AssertionError(); }), temp);
+            for (var event : new Practice.Event[]{EDIT, RUN, SUBMIT, HIDDEN, END, null}) {
+                owner.setLocation(screen.x + screen.width - 80, screen.y + screen.height - 90);
+                long t = now();
+                panel.onSignal(new Practice.Signal("demo", START), t);
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+                boolean reading = event == EDIT || event == HIDDEN || event == null;
+                if (!reading) panel.onSignal(new Practice.Signal("demo", EDIT), t);
+                long due = t + (reading ? 120_000 : 20_000);
+                for (long elapsed = 0; elapsed <= 125_000; elapsed += 2_000) {
+                    if (elapsed == 16_000) owner.setLocation(screen.x, screen.y);
+                    panel.onSignal(new Practice.Signal("demo", TICK), due + elapsed);
+                    panel.poll(due + elapsed);
+                    assertTrue(invite().isShowing(), "Invite vanished at " + elapsed);
+                    assertTrue(screen.contains(invite().getBounds()));
+                    assertFalse(invite().getFocusableWindowState());
+                    assertFalse(invite().isAutoRequestFocus());
+                }
+                if (event == null) component(invite(), "later", JButton.class).doClick();
+                else panel.onSignal(new Practice.Signal("demo", event), due + 126_000);
+                assertFalse(invite().isShowing());
+            }
+            return null;
+        });
+    }
+
+    private static long now() { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()); }
+
+    private Window invite() {
+        return Arrays.stream(owner.getOwnedWindows()).filter(w -> "coach-offer".equals(w.getName()))
+                .findFirst().orElseThrow();
+    }
+
+    private static java.lang.reflect.Field petField(String name) throws Exception {
+        var field = PetWindow.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private void clickPet(int count) {
+        for (int type : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
+            mouse(type, count, MouseEvent.BUTTON1, 0, false);
+        }
+    }
+
+    private void mouse(int type, int count, int button, int dx, boolean popup) {
+        Component pet = owner.getContentPane().getComponent(0);
+        pet.dispatchEvent(new MouseEvent(pet, type, System.currentTimeMillis(), 0, 100, 100,
+                owner.getX() + 100 + dx, owner.getY() + 100, count, popup, button));
+    }
+
     private AbstractButton button(String name) { return component(panel, name, AbstractButton.class); }
     private JTextArea area(String name) { return component(panel, name, JTextArea.class); }
 
@@ -354,7 +566,8 @@ class CoachWindowTest {
 
     private static void capture(Window view, String name) throws Exception {
         view.validate();
-        var image = new BufferedImage(view.getWidth(), view.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var image = new BufferedImage(view.getWidth(), view.getHeight(),
+                view instanceof JWindow ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         var g = image.createGraphics();
         try { view.printAll(g); } finally { g.dispose(); }
         ImageIO.write(image, "png", Path.of("target", name + ".png").toFile());
