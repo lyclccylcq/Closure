@@ -82,19 +82,149 @@ class StartupGreetingWindowTest {
         System.out.println("CLOSURE_STARTUP_GREETING_NATIVE_PASS oneGreeting=true time=true localWeather=true noPlace=true warmupFailure=true mute=true disposed=true petOnly=true");
     }
     @org.junit.jupiter.api.io.TempDir Path temp;
-    @Test void quietSkipsLateGreetingsAndBreaksButUsesTheSelectedSchedulePriorities() throws Exception {
-        var spoken = new CopyOnWriteArrayList<String>();
+    private static ChatSpeechController recordingSpeech(List<String> spoken) {
         var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
                 new VoiceProfile("synthetic",Path.of("unused.wav"),"样例","zh")),message -> {},true);
-        var speech = new ChatSpeechController(new AssistantSpeechService() {
+        return new ChatSpeechController(new AssistantSpeechService() {
             public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
                 spoken.add(text);
                 return CompletableFuture.completedFuture(null);
             }
             public void stop() { }
         },profiles,true,message -> {});
+    }
+
+    @Test void actualRegistrationAndSimulatedSleepPreserveFocusAndHoldSchedulesForExplicitReading() throws Exception {
+        var spoken = new CopyOnWriteArrayList<String>();
+        var speech = recordingSpeech(spoken);
+        var course = PetWindow.class.getDeclaredMethod("showCourseScheduleReminder",
+                CourseReminderType.class, String.class, Instant.class);
+        var event = PetWindow.class.getDeclaredMethod("showEventReminder", EventReminderEntry.class);
+        var rest = PetWindow.class.getDeclaredMethod("showWorkBreakReminder", String.class);
+        course.setAccessible(true);
+        event.setAccessible(true);
+        rest.setAccessible(true);
+        var repo = new EventReminderRepository(temp.resolve("wake-events.csv"));
+        var due = java.time.LocalDateTime.now().minusMinutes(3).withSecond(0).withNano(0);
+        var missed = new EventReminderEntry("暂离中", due, "记得查收。");
+        var later = new EventReminderEntry("之后", due.plusHours(2), "还有时间。");
+        repo.save(List.of(missed, later));
+        var pet = swing(() -> {
+            var owner = PetWindow.startupSmokeWindow(() -> { throw new AssertionError("No workbench"); });
+            set(owner, "speechController", speech);
+            set(owner, "eventReminderRepository", repo);
+            set(owner, "eventReminder", new EventReminder(List.of(missed, later), entry -> {
+                try { event.invoke(owner, entry); }
+                catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            }));
+            owner.setVisible(true);
+            return owner;
+        });
+        var monitor = (app.ui.reminder.AwayMonitor)field(pet, "awayMonitor");
+        var held = (app.reminder.AwayReminders)field(pet, "awayReminders");
+        try {
+            var menu = (JMenu)field(pet, "quietMenu");
+            var mute = (JMenuItem)field(pet, "muteItem");
+            var quiet = (app.reminder.QuietHours)field(pet, "quiet");
+            var character = (app.character.CharacterController)field(pet, "characterController");
+            var events = (EventReminder)field(pet, "eventReminder");
+            boolean enabled = swing(() -> {
+                assertFalse(monitor.enabled());
+                assertFalse(named(menu, "pet-quiet-sense").isSelected());
+                pick(menu, "pet-quiet-sense");
+                assertEquals(monitor.enabled(), named(menu, "pet-quiet-sense").isSelected());
+                if (!monitor.enabled()) {
+                    assertFalse(named(menu, "pet-quiet-sense").isEnabled());
+                    assertFalse(quiet.active());
+                }
+                return monitor.enabled();
+            });
+            if (!enabled) {
+                assertFalse(System.getProperty("os.name").startsWith("Mac"), "macOS should support AWT presence");
+                return;
+            }
+            var screen = (java.awt.desktop.ScreenSleepListener)field(monitor, "listener");
+            var session = (java.awt.desktop.UserSessionListener)screen;
+            swing(() -> {
+                pick(menu, "pet-quiet-25");
+                pick(menu, "pet-quiet-deadline-normal");
+                pick(menu, "pet-quiet-course-skip");
+                var settings = quiet.settings();
+                screen.screenAboutToSleep(null);
+                session.userSessionDeactivated(null);
+                set(pet, "leftAt", Instant.now().minusSeconds(400));
+                assertTrue(quiet.away());
+                assertEquals(app.character.CharacterState.SLEEPING, character.state());
+                course.invoke(pet, CourseReminderType.CLASS, "跳过的课。", Instant.now());
+                course.invoke(pet, CourseReminderType.DEADLINE, "更新报告。", Instant.now());
+                rest.invoke(pet, "不应补发。");
+                assertEquals(1, held.size());
+                assertFalse(named(menu, "pet-quiet-read").isEnabled());
+                screen.screenAwoke(null);
+                assertTrue(quiet.away());
+                session.userSessionActivated(null);
+                session.userSessionActivated(null);
+                assertEquals(app.character.CharacterState.IDLE, character.state());
+                assertFalse(quiet.away());
+                assertTrue(quiet.active());
+                assertEquals(settings, quiet.settings());
+                assertFalse(mute.isSelected());
+                assertEquals(2, held.size());
+                assertTrue(named(menu, "pet-quiet-read").isEnabled());
+                assertNull(field(pet, "speechBubbleWindow"));
+                return null;
+            });
+            await(() -> events.entries().equals(List.of(later)));
+            assertEquals(List.of(later), repo.load());
+            assertTrue(spoken.isEmpty());
+            swing(() -> { pick(menu, "pet-quiet-read"); return null; });
+            awaitBubble(pet, "暂离期间收到  ·  记得查收。");
+            swing(() -> {
+                assertEquals(1, held.size());
+                pick(menu, "pet-quiet-read");
+                assertTrue(named(menu, "pet-quiet-clear").isVisible());
+                return null;
+            });
+            awaitBubble(pet, "暂离期间收到  ·  更新报告。");
+            swing(() -> {
+                pick(menu, "pet-quiet-clear");
+                assertFalse(named(menu, "pet-quiet-read").isEnabled());
+                mute.doClick(0);
+                screen.screenAboutToSleep(null);
+                course.invoke(pet, CourseReminderType.DEADLINE, "清空测试。", Instant.now());
+                assertEquals(1, held.size());
+                pick(menu, "pet-quiet-sense");
+                assertFalse(quiet.away());
+                assertFalse(monitor.enabled());
+                assertTrue(quiet.active());
+                screen.screenAboutToSleep(null);
+                assertFalse(quiet.away());
+                assertTrue(mute.isSelected());
+                pick(menu, "pet-quiet-clear");
+                assertEquals(0, held.size());
+                pick(menu, "pet-quiet-resume");
+                assertFalse(quiet.everydayAllowed());
+                pick(menu, "pet-quiet-sense");
+                ((java.awt.desktop.SystemSleepListener)field(monitor, "listener")).systemAboutToSleep(null);
+                course.invoke(pet, CourseReminderType.DEADLINE, "退出测试。", Instant.now());
+                assertEquals(1, held.size());
+                return null;
+            });
+            awaitHidden(pet, 2000);
+            assertTrue(spoken.isEmpty());
+        } finally {
+            swing(() -> { pet.dispose(); return null; });
+            speech.close();
+        }
+        assertFalse(monitor.enabled());
+        assertEquals(0, held.size());
+    }
+
+    @Test void quietSkipsLateGreetingsAndBreaksButUsesTheSelectedSchedulePriorities() throws Exception {
+        var spoken = new CopyOnWriteArrayList<String>();
+        var speech = recordingSpeech(spoken);
         var late = new CompletableFuture<String>();
-        var course = PetWindow.class.getDeclaredMethod("showCourseScheduleReminder",CourseReminderType.class,String.class);
+        var course = PetWindow.class.getDeclaredMethod("showCourseScheduleReminder",CourseReminderType.class,String.class,Instant.class);
         var rest = PetWindow.class.getDeclaredMethod("showWorkBreakReminder",String.class);
         var event = PetWindow.class.getDeclaredMethod("showEventReminder",EventReminderEntry.class);
         course.setAccessible(true);
@@ -138,15 +268,15 @@ class StartupGreetingWindowTest {
             assertEquals(List.of(later),repo.load());
             assertNull(field(pet,"speechBubbleWindow"));
             assertTrue(spoken.isEmpty());
-            swing(() -> { course.invoke(pet,CourseReminderType.CLASS,"课堂提醒。"); return null; });
+            swing(() -> { course.invoke(pet,CourseReminderType.CLASS,"课堂提醒。",Instant.now()); return null; });
             awaitBubble(pet,"课堂提醒。");
             assertTrue(spoken.isEmpty());
-            swing(() -> { course.invoke(pet,CourseReminderType.DEADLINE,"截止提醒。"); return null; });
+            swing(() -> { course.invoke(pet,CourseReminderType.DEADLINE,"截止提醒。",Instant.now()); return null; });
             awaitBubble(pet,"截止提醒。");
             assertEquals(List.of("截止提醒。"),spoken);
             swing(() -> {
                 ((JMenuItem)field(pet,"muteItem")).doClick(0);
-                course.invoke(pet,CourseReminderType.DEADLINE,"静音时限。");
+                course.invoke(pet,CourseReminderType.DEADLINE,"静音时限。",Instant.now());
                 return null;
             });
             awaitBubble(pet,"静音时限。");
@@ -161,7 +291,7 @@ class StartupGreetingWindowTest {
             swing(() -> null);
             assertEquals("静音时限。",bubbleText(pet));
             assertEquals(1,spoken.size());
-            swing(() -> { course.invoke(pet,CourseReminderType.CLASS,"正常的日程。"); return null; });
+            swing(() -> { course.invoke(pet,CourseReminderType.CLASS,"正常的日程。",Instant.now()); return null; });
             awaitBubble(pet,"正常的日程。");
             assertEquals(List.of("截止提醒。","正常的日程。"),spoken);
             swing(() -> { pick(menu,"pet-quiet-25"); return null; });

@@ -17,6 +17,8 @@ import app.reminder.TodayReminderTime;
 import app.reminder.WorkBreakReminder;
 import app.reminder.CourseReminderType;
 import app.reminder.QuietHours;
+import app.reminder.AwayReminders;
+import app.ui.reminder.AwayMonitor;
 import app.service.ChatSpeechController.DesktopSpeech;
 import app.ui.reminder.QuietMenu;
 import app.service.ChatSpeechController;
@@ -47,6 +49,7 @@ import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -178,7 +181,14 @@ public class PetWindow extends JFrame {
     private final PetStartup.QuietSetting quietSetting = new PetStartup.QuietSetting(
             Path.of(System.getProperty("user.home"), ".closure", "desktop-quiet"));
     private QuietMenu quietMenu;
-    private boolean quietApplied, automaticBubble;
+    private boolean quietApplied, automaticBubble, awayApplied, showingAwayReminder;
+    private final PetStartup.AwaySetting awaySetting = new PetStartup.AwaySetting(
+            Path.of(System.getProperty("user.home"), ".closure", "desktop-away"));
+    private final AwayMonitor awayMonitor = new AwayMonitor(this::presenceChanged);
+    private final AwayReminders awayReminders = new AwayReminders(java.time.Clock.systemDefaultZone());
+    private boolean awaySupported = true;
+    private Instant leftAt;
+    private int unreadAway;
     private ChatSpeechController.SpeechSession desktopSpeech;
     private CompletableFuture<Void> automaticAnnouncement;
     private java.util.function.BooleanSupplier greetingTicket = quiet.ticket();
@@ -323,14 +333,22 @@ public class PetWindow extends JFrame {
 
     private void startDesktopServices() {
         // Read the quiet choice before a greeting, a due reminder or autonomous walking can start.
-        startup.prepare(quietSetting::read, this::startWithQuietSettings, ignored -> {}, () -> {
-            startWithQuietSettings(QuietHours.Settings.defaults().withUntil(QuietHours.UNTIL_RESUMED));
+        startup.prepare(awaySetting::read, this::readQuietSettings, ignored -> {}, () -> {
+            readQuietSettings(false);
+            showSpeechBubble("未能读取暂离设置，本次不监听休眠。");
+        });
+    }
+
+    private void readQuietSettings(boolean monitor) {
+        startup.prepare(quietSetting::read, saved -> startWithQuietSettings(saved,monitor), ignored -> {}, () -> {
+            startWithQuietSettings(QuietHours.Settings.defaults().withUntil(QuietHours.UNTIL_RESUMED),monitor);
             showSpeechBubble("免打扰设置读取失败，已暂停日常提醒。可在右键菜单恢复。");
         });
     }
 
-    private void startWithQuietSettings(QuietHours.Settings saved) {
+    private void startWithQuietSettings(QuietHours.Settings saved, boolean monitor) {
         quiet.restore(saved);
+        if (monitor) awaySupported = awayMonitor.start();
         applyQuiet();
         quietMenu.setEnabled(true);
         initWorkBreakReminder();
@@ -354,7 +372,7 @@ public class PetWindow extends JFrame {
 
     private void startReminders(PetStartup.Reminders saved) {
         courseScheduleRepository = saved.courses();
-        courseScheduleReminder = CourseScheduleReminder.typed(saved.schedule(), this::showCourseScheduleReminder);
+        courseScheduleReminder = CourseScheduleReminder.timed(saved.schedule(), this::showCourseScheduleReminder);
         eventReminderRepository = saved.events();
         eventReminder = new EventReminder(saved.today(), this::showEventReminder);
         courseScheduleReminder.start();
@@ -609,6 +627,10 @@ public class PetWindow extends JFrame {
         if (disposing) return;
         cancelCaptionTimer();
         automaticBubble = false;
+        if (showingAwayReminder) {
+            showingAwayReminder = false;
+            refreshAwayMenu();
+        }
         registerDesktopActivity();
 
         if (workbenchDocked && workbenchWindow != null) {
@@ -757,6 +779,7 @@ public class PetWindow extends JFrame {
     private void startIdleSleepTimer() {
         idleSleepTimer = new Timer(1000, event -> {
             if (quietApplied != quiet.active()) applyQuiet();
+            if (unreadAway > 0 && unreadAway != awayReminders.size()) refreshAwayMenu();
             if (characterController != null) characterController.checkIdle();
         });
         idleSleepTimer.start();
@@ -814,11 +837,71 @@ public class PetWindow extends JFrame {
         if (roamingController != null) roamingController.close();
     }
 
+    private void toggleAway(boolean enabled) {
+        if (disposing) return;
+        if (enabled) {
+            awaySupported = awayMonitor.start();
+            if (!awaySupported) showSpeechBubble("当前系统不支持暂离感知，手动免打扰仍可使用。");
+        } else awayMonitor.stop();
+        refreshAwayMenu();
+        if (startupSmoke) return;
+        awaySetting.save(awayMonitor.enabled()).whenComplete((done, error) -> {
+            if (error != null) SwingUtilities.invokeLater(() -> {
+                if (!disposing) showSpeechBubble("暂离开关已切换，但没能保存。");
+            });
+        });
+    }
+
+    private void presenceChanged(boolean away) {
+        if (disposing || quiet.away() == away) return;
+        if (away) leftAt = Instant.now();
+        else if (leftAt != null) {
+            // Timers might not have run at all. Route these callbacks while still away.
+            if (courseScheduleReminder != null) courseScheduleReminder.checkAfterWake(leftAt);
+            if (eventReminder != null) eventReminder.checkAfterWake(leftAt);
+            leftAt = null;
+        }
+        quiet.setAway(away);
+        applyQuiet();
+        if (characterController != null) {
+            if (away) characterController.play(AnimationType.SLEEP);
+            else characterController.userActivity();
+        }
+    }
+
+    private void refreshAwayMenu() {
+        unreadAway = awayReminders.size();
+        if (quietMenu != null) quietMenu.showAway(awayMonitor.enabled(), awaySupported, unreadAway, showingAwayReminder);
+    }
+
+    private void readAwayReminder() {
+        if (disposing || quiet.away()) return;
+        String message = awayReminders.take();
+        if (!message.isEmpty()) {
+            showSpeechBubble("暂离期间收到  ·  " + message, javafx.util.Duration.INDEFINITE);
+            showingAwayReminder = true;
+            captionTimer = new Timer(18_000, event -> {
+                if (event.getSource() == captionTimer) hideSpeechBubble();
+            });
+            captionTimer.setRepeats(false);
+            captionTimer.start();
+        }
+        refreshAwayMenu();
+    }
+
+    private void clearAwayReminders() {
+        awayReminders.clear();
+        refreshAwayMenu();
+        if (showingAwayReminder) hideSpeechBubble();
+    }
+
     private void applyQuiet() {
         boolean active = quiet.active();
         if (quietMenu != null) quietMenu.refresh();
-        if (quietApplied == active) return;
+        refreshAwayMenu();
+        if (quietApplied == active && awayApplied == quiet.away()) return;
         quietApplied = active;
+        awayApplied = quiet.away();
         if (coach != null) coach.pauseAutomaticQuestions(active);
         pauseRoaming();
         if (roamingController != null && autonomousWalkAction != null)
@@ -828,7 +911,7 @@ public class PetWindow extends JFrame {
             if (startupWeatherGreetingFuture != null) startupWeatherGreetingFuture.cancel(false);
             if (desktopSpeech != null) desktopSpeech.stop();
             if (automaticAnnouncement != null) automaticAnnouncement.cancel(true);
-            if (automaticBubble) hideSpeechBubble();
+            if (automaticBubble || (awayApplied && showingAwayReminder)) hideSpeechBubble();
         } else {
             registerDesktopActivity();
             scheduleNextIdleChatter();
@@ -1050,18 +1133,29 @@ public class PetWindow extends JFrame {
         if (quiet.everydayAllowed()) showReminder(reminderText, QuietHours.Delivery.NORMAL);
     }
 
-    private void showCourseScheduleReminder(CourseReminderType type, String reminderText) {
-        scheduleReminder(type == CourseReminderType.DEADLINE ? QuietHours.Kind.DEADLINE : QuietHours.Kind.COURSE, reminderText);
+    private void showCourseScheduleReminder(CourseReminderType type, String reminderText, Instant due) {
+        var kind = type == CourseReminderType.DEADLINE ? QuietHours.Kind.DEADLINE : QuietHours.Kind.COURSE;
+        scheduleReminder(kind, reminderText, due);
     }
 
-    private void scheduleReminder(QuietHours.Kind kind, String text) {
-        var delivery = quiet.delivery(kind);
-        if (SwingUtilities.isEventDispatchThread()) showReminder(text, delivery);
-        else SwingUtilities.invokeLater(() -> showReminder(text, delivery.limitedBy(quiet.delivery(kind))));
+    private void scheduleReminder(QuietHours.Kind kind, String text, Instant due) {
+        var initial = quiet.route(kind);
+        Runnable deliver = () -> {
+            if (disposing) return;
+            var route = initial.limitedBy(quiet.route(kind));
+            if (route.delivery() == QuietHours.Delivery.SKIP) return;
+            if (route.away()) {
+                awayReminders.add(due, text);
+                refreshAwayMenu();
+            } else showReminder(text, route.delivery());
+        };
+        if (SwingUtilities.isEventDispatchThread()) deliver.run();
+        else SwingUtilities.invokeLater(deliver);
     }
 
     private void showEventReminder(EventReminderEntry entry) {
-        scheduleReminder(QuietHours.Kind.EVENT, entry.reminderText());
+        scheduleReminder(QuietHours.Kind.EVENT, entry.reminderText(),
+                entry.remindAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
         // A skipped one-shot is consumed exactly once, not queued for the end of a meeting.
         CompletableFuture.runAsync(() -> removeSavedEventReminder(entry));
     }
@@ -1132,8 +1226,11 @@ public class PetWindow extends JFrame {
         try {
             // Several events can fire at the same minute. Keep disk updates and UI snapshots in order.
             synchronized (eventReminderRepository) {
-                List<EventReminderEntry> remainingEntries = eventReminderRepository.remove(entry);
-                SwingUtilities.invokeLater(() -> { if (!disposing) eventReminder.setEntries(remainingEntries); });
+                eventReminderRepository.remove(entry);
+                SwingUtilities.invokeLater(() -> {
+                    if (!disposing) eventReminder.setEntries(eventReminder.entries().stream()
+                            .filter(item -> !item.equals(entry)).toList());
+                });
             }
         } catch (IOException | IllegalArgumentException exception) {
             System.out.println("事件提醒移除失败：" + exception.getMessage());
@@ -1323,7 +1420,8 @@ public class PetWindow extends JFrame {
         muteItem.setEnabled(startupSmoke);
         muteItem.addActionListener(event -> toggleMute());
         popupMenu.add(muteItem);
-        quietMenu = new QuietMenu(quiet, this::quietChanged);
+        quietMenu = new QuietMenu(quiet, this::quietChanged, this::toggleAway,
+                this::readAwayReminder, this::clearAwayReminders);
         quietMenu.setEnabled(startupSmoke);
         popupMenu.add(quietMenu);
         returnToDesktopItem = new JMenuItem("回到桌面");
@@ -1532,6 +1630,10 @@ public class PetWindow extends JFrame {
 
     private void hideSpeechBubble() {
         automaticBubble = false;
+        if (showingAwayReminder) {
+            showingAwayReminder = false;
+            refreshAwayMenu();
+        }
         cancelCaptionTimer();
         if (workbenchWindow != null) workbenchWindow.hidePetBubble();
         if (speechBubbleWindow != null) {
@@ -1541,7 +1643,7 @@ public class PetWindow extends JFrame {
 
     private void exitApplication() {
         dispose();
-        CompletableFuture.allOf(muteSetting.pending(), quietSetting.pending()).orTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+        CompletableFuture.allOf(muteSetting.pending(), quietSetting.pending(), awaySetting.pending()).orTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
                 .whenComplete((done, error) -> System.exit(0));
     }
 
@@ -1551,6 +1653,9 @@ public class PetWindow extends JFrame {
         disposing = true;
         cancelCaptionTimer();
         startup.close();
+        awayMonitor.close();
+        awayReminders.clear();
+        leftAt = null;
         if (coach != null) coach.dispose();
         pendingWorkbenchOpen = false;
         if (resetWatchWindow != null) resetWatchWindow.dispose();

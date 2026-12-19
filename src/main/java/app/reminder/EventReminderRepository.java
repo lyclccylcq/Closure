@@ -66,11 +66,10 @@ public final class EventReminderRepository {
     }
 
     public List<EventReminderEntry> remove(EventReminderEntry entry) throws IOException {
-        String removedKey = entry.stableKey();
-        List<EventReminderEntry> remainingEntries = loadForDate(entry.remindAt().toLocalDate()).stream()
-                .filter(savedEntry -> !savedEntry.stableKey().equals(removedKey))
-                .toList();
-        save(remainingEntries);
+        // A delayed callback for yesterday must never overwrite reminders added today.
+        List<EventReminderEntry> saved = load();
+        List<EventReminderEntry> remainingEntries = saved.stream().filter(item -> !item.equals(entry)).toList();
+        if (saved.size() != remainingEntries.size()) save(remainingEntries);
         return remainingEntries;
     }
 

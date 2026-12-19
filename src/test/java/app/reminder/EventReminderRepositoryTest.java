@@ -54,6 +54,21 @@ class EventReminderRepositoryTest {
     }
 
     @Test
+    void delayedRemovalAfterMidnightRetainsOtherDatesAndNewEvents() throws Exception {
+        var repository = new EventReminderRepository(tempDir.resolve("events.csv"));
+        var midnight = LocalDateTime.of(2026, 12, 22, 0, 0);
+        var previous = new EventReminderEntry("昨天", midnight.minusMinutes(1), "旧提醒");
+        var today = new EventReminderEntry("今天", midnight.plusMinutes(15), "新提醒");
+        repository.save(List.of(previous, today));
+        assertEquals(List.of(today), repository.remove(previous));
+        assertEquals(List.of(today), repository.load());
+        var later = new EventReminderEntry("下一条", midnight.plusHours(5), "下一条提醒");
+        repository.add(later);
+        assertEquals(List.of(today, later), repository.remove(previous));
+        assertEquals(List.of(today, later), repository.load());
+    }
+
+    @Test
     void addKeepsOnlyTheSameDayManualReminders() throws Exception {
         EventReminderRepository repository = new EventReminderRepository(tempDir.resolve("event-reminders.csv"));
         EventReminderEntry yesterdayEntry = new EventReminderEntry(

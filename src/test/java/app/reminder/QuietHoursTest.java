@@ -16,6 +16,58 @@ class QuietHoursTest {
     };
     private final QuietHours quiet = new QuietHours(clock);
 
+    @Test void presenceChangesNeverPersistTimesOrRevalidateOldChatter() {
+        var issued = quiet.ticket();
+        var before = quiet.route(Kind.EVENT);
+        quiet.setAway(true);
+        assertTrue(quiet.active());
+        assertEquals(Settings.defaults(), quiet.forStorage());
+        var during = quiet.route(Kind.EVENT);
+        assertEquals(new Route(Delivery.TEXT, true), before.limitedBy(during));
+        quiet.choose(Kind.EVENT, Delivery.SKIP);
+        var skipped = quiet.route(Kind.EVENT);
+        quiet.setAway(false);
+        assertFalse(quiet.active());
+        assertEquals(0, quiet.forStorage().until());
+        assertEquals(during, during.limitedBy(quiet.route(Kind.EVENT)));
+        assertEquals(skipped, skipped.limitedBy(quiet.route(Kind.EVENT)));
+        time.addAndGet(COOLDOWN.toMillis() - 1);
+        quiet.setAway(false);
+        assertFalse(quiet.everydayAllowed());
+        time.incrementAndGet();
+        assertTrue(quiet.everydayAllowed());
+        assertFalse(issued.getAsBoolean());
+    }
+
+    @Test void presenceAndManualFocusEndIndependentlyAndCoolDownFromTheLastEnd() {
+        quiet.focus(Duration.ofMinutes(25));
+        var saved = quiet.settings();
+        quiet.setAway(true);
+        quiet.setAway(false);
+        assertEquals(saved, quiet.forStorage());
+        assertTrue(quiet.active());
+        quiet.setAway(true);
+        time.addAndGet(Duration.ofHours(3).toMillis());
+        assertTrue(quiet.active());
+        assertEquals(0, quiet.forStorage().until());
+        quiet.setAway(false);
+        assertFalse(quiet.active());
+        assertFalse(quiet.everydayAllowed());
+        time.addAndGet(COOLDOWN.toMillis());
+        assertTrue(quiet.everydayAllowed());
+        quiet.untilResumed();
+        quiet.setAway(true);
+        quiet.setAway(false);
+        assertEquals(UNTIL_RESUMED, quiet.settings().until());
+        quiet.setAway(true);
+        quiet.resume();
+        assertTrue(quiet.active());
+        assertTrue(quiet.away());
+        quiet.setAway(false);
+        assertFalse(quiet.active());
+        assertFalse(quiet.everydayAllowed());
+    }
+
     @Test void datedFocusSurvivesRestartAndExpiresAcrossMidnightWithoutALateGreeting() {
         var original = quiet.ticket();
         assertTrue(original.getAsBoolean());
