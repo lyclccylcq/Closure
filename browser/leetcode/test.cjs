@@ -95,7 +95,9 @@ function observer() {
   handlers.focusin();
   ctx.document.activeElement = {closest: () => false, matches: () => true}; // unrelated textbox
   handlers.focusin();
-  ctx.document.activeElement = {...Object.create(editorInput), matches: s => s.includes(".native-edit-context")};
+  ctx.document.activeElement = Object.assign(Object.create(editorInput), {
+    matches: s => s.includes(".native-edit-context")
+  });
   timer();
   focused = false; handlers.blur();
   focused = true; handlers.focus();
