@@ -14,8 +14,9 @@ final class ChatCadence {
     private static final int COST = HINT.getBytes(StandardCharsets.UTF_8).length;
     private static final Pattern START = Pattern.compile(
             "\\A([\\p{IsHan}]{1,9}|[A-Za-z]{2,12})[，,。！？!?～~]");
+    // A newline is itself a delimiter. Do not rescan later blank lines from every earlier one.
     private static final Pattern END = Pattern.compile(
-            "[，,。！？!?\\n]\\s*([\\p{IsHan}]{3,10})[。！？!?～~]?\\z");
+            "[，,。！？!?\\n]\\h{0,6}([\\p{IsHan}]{3,10})[。！？!?～~]?\\z");
 
     private ChatCadence() { }
 
