@@ -220,7 +220,7 @@ public class PetWindow extends JFrame {
 
     /**
      * 单击互动延迟计时器。
-     * 用于区分单击气泡和双击进入 Lambda。
+     * 区分单击互动或求助和双击进入 Lambda。
      */
     private Timer interactionClickTimer;
 
@@ -481,7 +481,7 @@ public class PetWindow extends JFrame {
             @Override
             public void mouseClicked(MouseEvent event) {
                 if (!SwingUtilities.isLeftMouseButton(event) || event.isPopupTrigger()
-                        || popupMenu != null && popupMenu.isShowing() || !isClickWithoutDrag(event)) {
+                        || (popupMenu != null && popupMenu.isShowing()) || !isClickWithoutDrag(event)) {
                     return;
                 }
 
@@ -492,7 +492,7 @@ public class PetWindow extends JFrame {
                         scheduleSingleClick(interval instanceof Integer ms && ms > 0 ? ms : 500,
                                 coach.manualReviewAction());
                     } else {
-                        scheduleSingleClick(220, this::showInteractionSpeechBubble);
+                        scheduleSingleClick(220, PetWindow.this::showInteractionSpeechBubble);
                     }
                     return;
                 }
