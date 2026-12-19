@@ -23,8 +23,8 @@ public final class AutomaticMemory {
     private static final Pattern CLAUSE = Pattern.compile("([^。！？!?，,；;\\r\\n]+)([。！？!?，,；;\\r\\n]|$)");
     private static final Pattern PREFERENCE = Pattern.compile(
             "^我(?:现在|已经|一直|平时|其实|最近)?(?:不再|不太|更|不)?(?:喜欢|习惯|偏好)(.{1,30}?)(?:了)?$");
-    private static final Pattern PENDING = Pattern.compile("还没|尚未|还得|还需|还要|有待|待办|接下来|下一步|明天(?:先|再|要)|回头(?:再|要)|计划(?:先|再|把|做)|没处理完");
-    private static final Pattern DONE = Pattern.compile("已(?:经)?(?:完成|解决|修复|处理|搞定|合并|上线|优化好|通过|做完|改完)|修好了|做完了|搞定了|解决了|不用再|取消了|不再需要");
+    private static final Pattern PENDING = Pattern.compile("还没有|还没|尚未|还得|还需|还要|有待|待办|接下来|下一步|明天(?:先|再|要)|回头(?:再|要)|计划(?:先|再|把|做)|没处理完");
+    private static final Pattern DONE = Pattern.compile("已(?:经)?(?:完成|解决|修复|处理好|处理|搞定|合并|上线|优化好|通过|做完|改完)|修好了|完成了|做完了|搞定了|解决了|修复了|处理好了|不用再|取消了|不再需要");
     private static final Pattern DECISION = Pattern.compile("决定|确定了|定下来了|定稿|约定|统一用|统一使用|改用|改为|沿用|默认用|以后都用|就用|选用|采用");
     private static final Pattern PROGRESS = Pattern.compile("我(?:们)?最近在|正在(?:做|改|写|重构|调试|测试|开发|处理|排查)|进展|目前在|做到第|卡在|已完成");
     private static final Pattern EXPERIENCE = Pattern.compile("我们(?:上次|之前|一起|曾经)|上次我们|我(?:以前|曾经|上次|之前).*(?:过|了)");
@@ -83,10 +83,12 @@ public final class AutomaticMemory {
         var preference = PREFERENCE.matcher(clause);
         if (!fleeting && preference.matches())
             return new Fact("个人","个人 · " + preference.group(1),clause);
-        if (PENDING.matcher(clause).find()) kind = "待办";
+        boolean pending = PENDING.matcher(clause).find(), done = DONE.matcher(clause).find();
+        if (WorkTopic.refersToIssue(clause) && !pending && !done) return null;
+        if (pending) kind = "待办";
         else if (clause.matches(".*(?:没有|没能|未曾|并未|并不|还不|不想|不要|不确定).*")) return null;
-        else if (EXPERIENCE.matcher(clause).find()) kind = "经历";
-        else if (DONE.matcher(clause).find()) kind = "完成";
+        else if (EXPERIENCE.matcher(clause).find() && !WorkTopic.referenceToTask(clause)) kind = "经历";
+        else if (done) kind = "完成";
         else if (DECISION.matcher(clause).find()) kind = "项目";
         else if (PROGRESS.matcher(clause).find()) kind = "进展";
         else if (clause.matches("^我(?:平时|一般|一直|通常|习惯|喜欢|偏好|每天|每周|正在读|就读|的专业).*")) kind = "个人";
@@ -95,6 +97,18 @@ public final class AutomaticMemory {
             if (kind.equals("完成") || (kind.equals("个人") && !clause.startsWith("我"))) return null;
         } else return null;
         if (fleeting && !isWork(kind)) return null;
+        if (isWork(kind)) {
+            if (WorkTopic.uncertain(clause)) return null;
+            Pattern status = switch (kind) {
+                case "待办" -> PENDING;
+                case "完成" -> DONE;
+                default -> PROGRESS;
+            };
+            if (status.matcher(clause).find()) {
+                String name = WorkTopic.name(clause,status,pending);
+                return name.isEmpty() ? null : new Fact(kind,"工作 · " + name,clause);
+            }
+        }
         String topic = subject(clause);
         if (hint != null && (topic.equals(clause) || kind.equals("个人") || kind.equals("经历"))) topic = hint[1].strip();
         if (topic.isEmpty()) topic = ConversationStore.shortText(clause,20);
