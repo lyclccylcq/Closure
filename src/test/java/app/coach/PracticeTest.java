@@ -23,10 +23,12 @@ class PracticeTest {
         practice.dismiss(65_099, false);
         practice.accept(EDIT, 65_100);
         assertEquals(0, practice.secondsLeft(65_100));
+        assertTrue(practice.pauseStatus(65_100).contains("暂不打扰"));
         assertFalse(practice.offer(85_100, true));
         assertFalse(practice.offer(700_000, true));
         practice.accept(EDIT, 700_001);
         assertTrue(practice.offer(720_001, true));
+        assertTrue(practice.pauseStatus(720_001).contains("两次"));
         practice.dismiss(720_002, true);
         practice.accept(EDIT, 1_500_000);
         assertFalse(practice.offer(1_520_000, true));

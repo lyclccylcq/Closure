@@ -30,21 +30,20 @@ function readPracticeEditor(expectedUrl, limit) {
         return visible(root) && root.matches(".monaco-editor") &&
           !(readOnly != null && editor.getOption(readOnly));
       });
-      if (editors.length > 1) return unavailable;
-      if (editors.length === 1) {
-        const editor = editors[0];
-        const model = editor.getModel();
-        if (!model || model.isDisposed?.() || model.isAttachedToEditor?.() === false) return unavailable;
-        if (model.getValueLength?.() > limit) return {event: "TOO_LONG"};
-        const code = model.getValue();
-        if (editor.getModel() !== model) return unavailable;
-        return complete(code, editor.hasTextFocus());
-      }
+      if (editors.length !== 1) return unavailable;
+      const editor = editors[0];
+      const model = editor.getModel();
+      if (!model || model.isDisposed?.() || model.isAttachedToEditor?.() === false) return unavailable;
+      if (model.getValueLength?.() > limit) return {event: "TOO_LONG"};
+      const code = model.getValue();
+      if (editor.getModel() !== model) return unavailable;
+      return complete(code, editor.hasTextFocus());
     }
     // Public CodeMirror 5 instance or a dedicated, stand-alone plain text editor.
     // Monaco's textarea and rendered lines are partial, even on short examples.
+    if (document.querySelector(".monaco-editor")) return unavailable;
     const roots = Array.from(document.querySelectorAll(
-      ".CodeMirror,textarea[data-e2e-locator='code-editor'],[data-e2e-locator='code-editor'] textarea"
+      "[data-e2e-locator='code-editor'] .CodeMirror,textarea[data-e2e-locator='code-editor']"
     )).filter(node => visible(node) && !node.closest(".monaco-editor,.cm-editor") &&
       (node.matches(".CodeMirror") || !node.closest(".CodeMirror") && !node.readOnly && !node.disabled));
     if (roots.length !== 1) return unavailable;

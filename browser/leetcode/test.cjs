@@ -52,9 +52,13 @@ function observer() {
   assert.equal(load(ctx, "observe.js"), "two-sum");
   onConnect.fire(port);
   port.onMessage.fire("two-sum");
-  const input = {isTrusted: true, target: {closest: () => true},
+  const input = {isTrusted: true, target: {closest: sel => sel.includes("code-editor")},
     get data() { throw new Error("editor content accessed"); }};
   handlers.input({isTrusted: false});
+  handlers.input({isTrusted: true, target: {closest: sel => sel.includes(".cm-editor")}});
+  handlers.input({isTrusted: true, target: {closest: () => true}});
+  timer();
+  assert.deepEqual(port.messages, ["ACTIVE"]);
   handlers.input(input); handlers.input(input);
   timer();
   const click = text => handlers.click({isTrusted: true, target: {closest: () => ({
@@ -120,7 +124,7 @@ async function worker() {
 }
 
 function editor() {
-  const doc = {hidden: false, hasFocus: () => true, querySelectorAll: () => []};
+  const doc = {hidden: false, hasFocus: () => true, querySelector: () => null, querySelectorAll: () => []};
   let reads = 0, text = "first\r\n练习🧩\r\nnot rendered";
   const node = {isConnected: true, ownerDocument: doc, closest: () => null, matches: s => s === ".monaco-editor",
     getClientRects: () => [1]};
@@ -144,12 +148,19 @@ function editor() {
   ctx.location.href = href;
   api.getEditors = () => [main, main];
   assert.equal(read().event, "UNAVAILABLE");
+  const other = {...main, getOption: () => true, getModel: () => { throw Error("read-only editor"); }};
+  api.getEditors = () => [other, main];
+  text = "only editable document";
+  assert.equal(read().code, text);
   api.getEditors = () => [main];
   main.getOption = () => true;
   assert.equal(read().event, "UNAVAILABLE");
-  assert.equal(reads, 1);
+  assert.equal(reads, 2);
   delete window.monaco;
+  doc.querySelector = () => node;
   doc.querySelectorAll = () => [{...node, matches: () => false, value: "editor text"}];
+  assert.equal(read().event, "UNAVAILABLE");
+  doc.querySelector = () => null;
   assert.equal(read().code, "editor text");
   doc.querySelectorAll = () => [{...node, matches: () => false, closest: () => node,
     get value() { throw Error("Monaco textarea must never be used"); }}];

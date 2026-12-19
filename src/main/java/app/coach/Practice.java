@@ -113,7 +113,15 @@ public final class Practice {
         return active() && !muted && offers < 2 && !offered && pending == null && (edited || failures >= 3);
     }
 
-    /** Time since the last actual edit or qualifying result, never since page load or a heartbeat. */
+    public String pauseStatus(long now) {
+        if (muted) return "本题不再主动询问";
+        if (offers >= 2) return "本题已提醒两次，可主动求助";
+        if (offers > 0 && now - lastOffer < COOLDOWN) return "暂不打扰，可主动求助";
+        int left = secondsLeft(now);
+        return left > 0 ? "继续停笔 " + left + " 秒后询问" : "";
+    }
+
+    /** Countdown after the last edit or qualifying result, never after loading or a heartbeat. */
     public int secondsLeft(long now) {
         if (!armed() || offers > 0 && now - lastOffer < COOLDOWN) return 0;
         return (int) Math.max(0, (QUIET - (now - quietSince) + 999) / 1_000);
@@ -123,6 +131,7 @@ public final class Practice {
     public boolean offer(long now, boolean available) {
         if (!armed() || now - quietSince < QUIET) return false;
         reset();
+        status = "陪练中";
         if (!available || now - quietSince > QUIET + 5_000 ||
                 offers > 0 && now - lastOffer < COOLDOWN) return false;
         offered = true;

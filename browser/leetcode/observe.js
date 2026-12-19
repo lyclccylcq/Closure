@@ -11,6 +11,7 @@
   const abort = new AbortController();
   const options = {capture: true, signal: abort.signal};
   const editor = ".monaco-editor,.cm-editor,.CodeMirror,[data-e2e-locator='code-editor']";
+  const writing = ".monaco-editor,[data-e2e-locator='code-editor']";
   const panel = "[data-e2e-locator*='result'],[data-cy*='result'],[role='tabpanel'],[aria-live],[data-e2e-locator*='submission']";
   const unrelated = editor + ",pre,code,textarea,[contenteditable],[hidden],[aria-hidden=true]";
 
@@ -54,7 +55,9 @@
 
   function edit(event) {
     // Inspect only the editable container. Do not access event.data, keys, clipboard or the model.
-    if (!event.isTrusted || !event.target.closest?.(editor) || !visibility()) return;
+    if (!event.isTrusted || !event.target.closest?.(writing) ||
+        event.target.closest(".find-widget,.suggest-widget,[role=search],.monaco-diff-editor,[role=dialog]") ||
+        !visibility()) return;
     if (sync && !edited) send("EDIT");
     edited = true;
     request = null;

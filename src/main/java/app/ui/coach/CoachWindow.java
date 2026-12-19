@@ -125,7 +125,7 @@ public final class CoachWindow extends JDialog {
         snippet.add(scroll(code));
         snippet.setVisible(false);
         body.add(snippet);
-        body.add(row(label("确认后仅发送题目标识和上方材料。可删改预览，找思路不发送代码框。", DIM, 12)));
+        body.add(row(label("确认后发送本题标识和上方材料。预览可删改，选「找思路」会省略代码。", DIM, 12)));
         body.add(row(submit, button("local", "本地提示", false, () -> {
             resetHint();
             present(new Hint.Material("", "", "", debug.isSelected()).general(), -1);
@@ -313,10 +313,8 @@ public final class CoachWindow extends JDialog {
     }
 
     private void updateStatus(long time) {
-        int left = practice.secondsLeft(time);
-        String suffix = practice.muted() ? "  ·  本题不再主动询问" :
-                left > 0 ? "  ·  继续停笔 " + left + " 秒后询问" : "";
-        status.setText(practice.status() + suffix);
+        String note = practice.pauseStatus(time);
+        status.setText(practice.status() + (note.isEmpty() ? "" : "  ·  " + note));
     }
 
     void poll(long time) {
