@@ -169,6 +169,73 @@ class CoachWindowTest {
         }
     }
 
+    @Test void emptyAndStarterDocumentsLeadToIdeaReviewWithoutSendingCode() throws Exception {
+        var requests = new LinkedBlockingQueue<AiChatRequest>();
+        var clients = new AtomicInteger();
+        edt(() -> {
+            owner = new JFrame();
+            owner.setBounds(150, 280, 160, 100);
+            owner.setVisible(true);
+            panel = new CoachWindow(owner, () -> null, () -> true,
+                    new HintSession(SwingUtilities::invokeLater, () -> {
+                        clients.incrementAndGet();
+                        return (request, listener) -> {
+                            requests.add(request);
+                            listener.onToken("{\"topic\":\"GOAL\",\"line\":0}");
+                            listener.onComplete();
+                        };
+                    }), temp);
+            return null;
+        });
+        for (String source : new String[]{"", "private-template", null}) {
+            int before = clients.get();
+            edt(() -> {
+                long t = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+                panel.onSignal(new Practice.Signal("demo", source == null ? START : START_SYNC), t);
+                panel.onSignal(new Practice.Signal("demo", ACTIVE), t);
+                if (source != null) panel.onSignal(new Practice.Signal("demo", SOURCE, source), t + 1);
+                panel.onSignal(new Practice.Signal("demo", TICK), t + 119_500);
+                panel.poll(t + 119_500);
+                String status = component(panel, "status", JLabel.class).getText();
+                assertTrue(status.contains("读题") && status.contains("1 秒"));
+                assertFalse(Arrays.stream(owner.getOwnedWindows()).anyMatch(Window::isShowing));
+                panel.poll(t + 120_000);
+                Window invite = Arrays.stream(owner.getOwnedWindows()).filter(Window::isShowing).findFirst().orElseThrow();
+                assertFalse(invite.getFocusableWindowState());
+                assertTrue(component(invite, "question", JLabel.class).getText().contains("理一下题意"));
+                if (source != null && source.isEmpty()) capture(invite, "coach-reading");
+                panel.onSignal(new Practice.Signal("demo", BLUR), t + 120_050);
+                component(invite, "review", JButton.class).doClick();
+                assertTrue(panel.isShowing());
+                assertTrue(button("idea").isSelected());
+                assertTrue(button("confirm").isEnabled());
+                assertFalse(area("snippet").isShowing());
+                if (source != null) {
+                    button("debug").doClick();
+                    assertEquals(source, area("snippet").getText());
+                    button("idea").doClick();
+                }
+                assertEquals(before, clients.get());
+                assertTrue(requests.isEmpty());
+                button("confirm").doClick();
+                return null;
+            });
+            var request = requests.poll(3, TimeUnit.SECONDS);
+            assertNotNull(request);
+            String material = request.getMessages().get(1).getContent();
+            assertTrue(material.contains("找思路") && material.contains("demo"));
+            assertFalse(material.contains("private-template"));
+            await(() -> button("next").isEnabled());
+            assertEquals(before + 1, clients.get());
+            edt(() -> {
+                button("hide").doClick();
+                panel.onSignal(new Practice.Signal("demo", END), TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
+                assertTrue(area("snippet").getText().isEmpty());
+                return null;
+            });
+        }
+    }
+
     @Test void livePreviewAndPauseNeverAuthorizeSendingOrRestoreRedactions() throws Exception {
         var requests = new LinkedBlockingQueue<AiChatRequest>();
         var replies = new LinkedBlockingQueue<AiStreamListener>();

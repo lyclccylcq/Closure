@@ -7,6 +7,97 @@ import static org.junit.jupiter.api.Assertions.*;
 class PracticeTest {
     private final Practice practice = new Practice();
 
+    @Test void readingNeedsAnExplicitForegroundAndTwoUninterruptedMinutesInBothModes() {
+        for (var start : new Practice.Event[]{START, START_SYNC}) {
+            var session = new Practice();
+            session.accept(start, 0);
+            assertFalse(session.reading());
+            assertFalse(session.offer(120_000, true), "The extension popup may still have focus");
+            session.accept(ACTIVE, 150_000);
+            assertTrue(session.reading());
+            assertEquals(120, session.secondsLeft(150_000));
+            assertTrue(session.pauseStatus(150_000).contains("120 秒"));
+            session.accept(TICK, 190_000);
+            session.accept(ACTIVE, 201_000);
+            if (start == START_SYNC) session.accept(SOURCE, 260_000);
+            assertEquals(1, session.secondsLeft(269_999));
+            assertFalse(session.offer(269_999, true));
+            assertTrue(session.offer(270_000, true));
+            assertFalse(session.reading());
+            session.dismiss(271_000, false);
+            session.accept(BLUR, 300_000);
+            session.accept(ACTIVE, 900_000);
+            assertFalse(session.offer(1_020_000, true), "Read-only time cannot generate repeated prompts");
+        }
+    }
+
+    @Test void departingBreaksReadingAndEndingOrAskingCancelsIt() {
+        for (var interruption : new Practice.Event[]{BLUR, HIDDEN, END}) {
+            var session = new Practice();
+            session.accept(START_SYNC, 0);
+            session.accept(ACTIVE, 10);
+            session.accept(interruption, 120_009);
+            assertFalse(session.reading());
+            assertFalse(session.offer(120_010, true));
+            session.accept(ACTIVE, 150_000);
+            assertFalse(session.offer(150_000, true));
+            assertFalse(session.offer(269_999, true));
+            assertEquals(interruption != END, session.offer(270_000, true));
+        }
+        practice.accept(START, 0);
+        practice.accept(ACTIVE, 1);
+        practice.dismiss(2_000, false);
+        practice.accept(BLUR, 2_001);
+        practice.accept(ACTIVE, 2_500);
+        assertFalse(practice.offer(122_500, true));
+    }
+
+    @Test void firstEditOrAttemptReplacesReadingAndCannotReactivateIt() {
+        for (var action : new Practice.Event[]{EDIT, RUN, SUBMIT}) {
+            var session = new Practice();
+            session.accept(START_SYNC, 0);
+            session.accept(ACTIVE, 0);
+            session.accept(action, 119_999);
+            assertFalse(session.reading());
+            assertFalse(session.offer(120_000, true));
+            assertFalse(session.offer(139_998, true));
+            assertEquals(action == EDIT, session.offer(139_999, true));
+            session.accept(BLUR, 140_000);
+            session.accept(ACTIVE, 900_000);
+            assertFalse(session.offer(1_020_000, true));
+        }
+    }
+
+    @Test void readingToleratesBriefBusyPeriodsAndSharesCooldownMuteAndCap() {
+        practice.accept(START, 0);
+        practice.accept(ACTIVE, 0);
+        assertFalse(practice.offer(120_000, false));
+        assertTrue(practice.offer(120_500, true));
+        practice.dismiss(121_000, false);
+        practice.accept(EDIT, 122_000);
+        assertFalse(practice.offer(142_000, true));
+        practice.accept(EDIT, 701_000);
+        assertTrue(practice.offer(721_000, true));
+        practice.dismiss(721_100, false);
+        practice.accept(EDIT, 1_500_000);
+        assertFalse(practice.offer(1_520_000, true));
+        for (boolean muted : new boolean[]{true, false}) {
+            var session = new Practice();
+            session.accept(START, 0);
+            session.accept(ACTIVE, 0);
+            if (muted) {
+                assertTrue(session.offer(120_000, true));
+                session.dismiss(120_001, true);
+                session.accept(EDIT, 900_000);
+                assertFalse(session.offer(920_000, true));
+            } else {
+                assertFalse(session.offer(120_000, false));
+                assertFalse(session.offer(125_001, true));
+                assertFalse(session.reading());
+            }
+        }
+    }
+
     @Test void editsAloneStartAQuietPeriodWithoutFailureOrAutomaticRepeat() {
         practice.accept(START_SYNC, 0);
         practice.accept(SOURCE, 1);
@@ -34,7 +125,7 @@ class PracticeTest {
         assertFalse(practice.offer(1_520_000, true));
     }
 
-    @Test void readingWaitingAndSwitchingAwayNeverTriggerAPausePrompt() {
+    @Test void connectionAloneWaitingAndSwitchingAwayNeverTriggerAPausePrompt() {
         for (var event : new Practice.Event[]{RUN, SUBMIT, HIDDEN, BLUR, END}) {
             var session = new Practice();
             session.accept(START, 0);

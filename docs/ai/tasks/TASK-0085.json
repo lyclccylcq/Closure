@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0085",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "力扣陪练在未动笔时读题两分钟后轻声询问",
+  "objective": "用户反馈空题没有提醒，并明确选择两分钟独立读题时间。主动开启本题、网页连续在前台且尚未动笔时，约两分钟后可露询问一次是否需要理清题意。保留原停笔和提示确认流程。",
+  "architecture": [
+    "Codex direct implementation with an isolated origin/main checkout, scoped verification, review and authorized delivery.",
+    "沿用现有浏览器 ACTIVE、BLUR、HIDDEN、EDIT 和判题信号。仅在当前显式开启的会话里使用桌宠单调时钟。对空白、站点模板和仅状态模式使用相同的读题规则，不解析代码来猜测是否写过。",
+    "桌宠提供读题倒计时与专用邀请。先预览找思路，用户逐次确认后才使用现有提示服务。复用原有免打扰、总次数和冷却。"
+  ],
+  "non_goals": [
+    "不修改扩展、转发协议、用户浏览器配置或现有运行数据。不抓取题面，不统计键鼠，不对其他标签页计时。",
+    "不改写或提交代码，不调用真实聊天或语音服务做测试，不将代码或练习内容写入日志。",
+    "不自动分析，不提供完整解法，不修改其他项目的提醒。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/leetcode-coach.md",
+    "docs/user-guide.md",
+    "src/main/java/app/coach/Practice.java",
+    "src/main/java/app/ui/coach/CoachWindow.java",
+    "src/test/java/app/coach/PracticeTest.java",
+    "src/test/java/app/ui/coach/CoachWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "只有主动连接后收到明确前台信号才开启读题倒计时。连续前台且未在本会话内编辑或运行时，空白、模板和状态模式均可在两分钟后被询问一次。离开打断，回来重新计满，心跳和快照不重置。",
+      "verification": "精确边界的可控时间测试，包含无前台信号、重复前台、失焦、切页和结束。用真实 Chrome 和离线合成空题进行全时长回放。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "动笔后读题计时让位给原停笔约 20 秒，运行和提交不触发读题提醒。保持三轮失败、等待、冷却、免打扰、主动求助和每题两次上限。短暂忙碌时读题询问不会立即丢失，无过期补播。",
+      "verification": "可控时钟验证两路切换和边界，回归原陪练用例。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "面板显示剩余读题时间，专用轻声询问不抢焦点。开启邀请后可直接找思路，自动绕开空代码，允许主动切换回找疏漏。绝不在确认前请求模型或在找思路时发送代码。",
+      "verification": "原生窗口、模拟模型与离线回放检查提示内容、焦点交接、按钮、零自动调用、材料隔离和失效。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "更新设计与使用指南，包含开启、计时、冷却、前后台和发送边界。兼容现有扩展和安装路径。",
+      "verification": "核对变更范围、文档和当前版本兼容性。技术复核后按授权完成远端检查、合并、构建、离线启动和安装版联动验证。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "依据浏览器前台及本人在本次陪练中的编辑事件判断时机，无法自动判断用户是否真的困惑。桌宠需要在桌面可见，真实听感需本人体验。"
+  ],
+  "rollback": "停止本题、关闭连接或回退至上一个安装版。扩展和本机转发程序无需迁移。",
+  "review_budget": {
+    "max_diff_bytes": 60000
+  }
+}
