@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0103",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "修复力扣陪练回到编辑器时断开和扩展误报已连接",
+  "objective": "在保留单题授权和发送前确认的前提下，扩展等桌宠与原题页都响应再显示已连接。短暂卡顿时停止读取、清空旧材料，允许原页恢复。断开后让用户看得懂原因。",
+  "architecture": [
+    "沿用现有端口、题号、顶层文档和前台限制。扩展处理交接与超时，保持原桌宠和本机转发协议、权限和身份。",
+    "页内消息中断先发隐藏状态，暂停期间仅维持有时限的本地连接，不以旧进度推断。绑定原文档的重新确认后才允许恢复，拒绝迟到样本及非本题事件。换题、关页、停止和失去本机连接不能自行重新授权。",
+    "扩展标出等待、暂停、同步和断开原因。只保留临时状态，不记录代码或个人活动。使用离线扩展测试和隔离桌宠、Chrome 及 Monaco 验证。"
+  ],
+  "non_goals": [
+    "不扩大站点或授权边界，不读真实题目与个人配置，不改桌宠的提醒时长、模型确认、语音或部署流程。"
+  ],
+  "allowed_paths": [
+    "browser/leetcode/worker.js",
+    "browser/leetcode/observe.js",
+    "browser/leetcode/manifest.json",
+    "browser/leetcode/test.cjs",
+    "browser/leetcode/popup.js",
+    "docs/user-guide.md",
+    "docs/leetcode-coach.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "先等本机和实际题页两端确认。用户在保持桌宠面板打开时关闭扩展弹窗、返回编辑器及短暂失焦后仍可正常陪练。",
+      "verification": "测试转发就绪但题页无回应、关闭弹窗、页面前后台切换、状态模式、同步和一次性读取失败。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "网页短时间不响应时不继续提醒和使用之前代码，原文档重新响应后可以继续，持续无响应必须结束。",
+      "verification": "通过可控时钟、挂起读取和真实隔离 Chrome 冻结超过旧超时，验证暂停、过期响应被丢弃、恢复后可同步新编辑及超时停止。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "断开有提示，切题、刷新、停止、非法页面和其他文档都不能复活旧会话。既有权限、状态模式不读代码、模型确认边界保留。",
+      "verification": "离线测试检查停止和禁止页、端口失效、状态回执不含代码、徽标和等待提示。验证新旧权限及本机转发一致、用户说明与行为一致。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "真实题页的页面脚本、浏览器休眠和其他扩展可能使整条连接失效。已销毁的文档不能自动重连，需要重新选题。"
+  ],
+  "rollback": "可恢复原稳定目录中的上一版扩展，在 Chrome 重新加载。桌宠与转发程序保持兼容。",
+  "review_budget": {
+    "max_diff_bytes": 41000
+  }
+}
