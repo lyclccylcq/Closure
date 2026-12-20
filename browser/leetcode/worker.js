@@ -181,7 +181,7 @@ async function begin(tab, sync, done) {
     host.onMessage.addListener(message => {
       if (current !== session || message?.ready !== true || session.ready) return;
       session.ready = true;
-      try { channel.postMessage(sync ? {slug, sync: true} : slug); }
+      try { channel.postMessage({slug, sync, editorFocus: true}); }
       catch { finish(session, pageLost); }
     });
     channel.onMessage.addListener(event => receive(session, event));
@@ -190,8 +190,9 @@ async function begin(tab, sync, done) {
 }
 
 // The popup is the only authority that can open a native connection.
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("popup.html") || sender.tab) return;
+  const reply = result => respond({...result, editorFocus: true});
   if (message === "stop") {
     if (current) finish(current);
     reply({running: false});

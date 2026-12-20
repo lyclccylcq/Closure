@@ -23,7 +23,7 @@ function channel() {
   };
 }
 
-function observer() {
+function observer(legacy = false, sync = false) {
   const handlers = {}, onConnect = signal(), port = channel();
   let callback, timer, focused = true;
   const addEventListener = (name, fn) => { handlers[name] = fn; };
@@ -51,9 +51,25 @@ function observer() {
   }
   assert.equal(load(ctx, "observe.js"), "two-sum");
   onConnect.fire(port);
-  port.onMessage.fire("two-sum");
+  port.onMessage.fire(legacy ? (sync ? {slug: "two-sum", sync: true} : "two-sum") :
+    {slug: "two-sum", sync, editorFocus: true});
   const input = {isTrusted: true, target: {closest: sel => sel.includes("code-editor")},
     get data() { throw new Error("editor content accessed"); }};
+  if (legacy) {
+    ctx.document.activeElement = {closest: s => s.includes(".monaco-editor"), matches: () => true};
+    handlers.focusin();
+    timer();
+    handlers.input(input);
+    timer();
+    ctx.document.activeElement = null;
+    handlers.focusin();
+    assert.deepEqual(port.messages.filter(x => typeof x === "string"), ["ACTIVE", "EDIT"]);
+    assert.equal(port.messages.some(x => x.read === href), sync);
+    assert.ok(!port.closed);
+    handlers.pagehide();
+    assert.ok(port.closed);
+    return;
+  }
   handlers.input({isTrusted: false});
   handlers.input({isTrusted: true, target: {closest: sel => sel.includes(".cm-editor")}});
   handlers.input({isTrusted: true, target: {closest: () => true}});
@@ -144,6 +160,8 @@ async function worker() {
   assert.equal(answer, undefined);
   content.onMessage.fire("ACTIVE");
   assert.equal(answer.running, true);
+  assert.ok(answer.editorFocus && content.messages[0].editorFocus);
+  assert.equal(content.messages[0].sync, false);
   for (const event of ["EDITOR_FOCUS", "EDITOR_BLUR", "EDIT", "BLUR", "EDITOR_FOCUS"]) {
     content.onMessage.fire(event);
   }
@@ -243,6 +261,8 @@ async function syncWorker() {
   send({read: href});
   send("ACTIVE");
   assert.equal(answer.sync, true);
+  assert.ok(answer.editorFocus && content.messages[0].editorFocus);
+  assert.equal(content.messages[0].sync, true);
   send({read: href.replace("two-sum", "other")});
   send({read: href + "?envType=contest"});
   assert.equal(reads, 0);
@@ -403,19 +423,31 @@ async function stalled() {
 }
 
 async function popup() {
-  const fields = {state: {}, sync: {}, action: {}, notice: {textContent: "notice"}};
+  const fields = {state: {}, sync: {}, action: {}, compat: {}, reload: {}, notice: {textContent: "notice"}};
+  let reloads = 0;
   let refresh, answer, command;
   const ctx = vm.createContext({
     document: {querySelector: key => fields[key.slice(1)]},
     setTimeout(fn) { refresh = fn; return 1; }, clearTimeout() { refresh = null; },
-    chrome: {runtime: {sendMessage: cmd => {
+    chrome: {runtime: {reload: () => reloads++, sendMessage: cmd => {
       command = cmd;
       return new Promise(resolve => { answer = resolve; });
     }}}
   });
   load(ctx, "popup.js");
   const show = async info => { answer(info); await new Promise(setImmediate); };
-  await show({pending: true});
+  await show({running: false, allowed: true});
+  assert.ok(!fields.reload.hidden && !fields.compat.hidden);
+  fields.reload.onclick();
+  assert.equal(command, "status");
+  await show({running: true}); // another tab started a session in the meantime
+  await show({running: true, sync: false});
+  assert.ok(fields.reload.hidden && !fields.compat.hidden);
+  assert.doesNotMatch(fields.notice.textContent, /光标进入/);
+  assert.equal(reloads, 0);
+  refresh();
+  await show({pending: true, editorFocus: true});
+  assert.ok(fields.reload.hidden && fields.compat.hidden);
   assert.match(fields.state.textContent, /等待/);
   refresh();
   await show({running: true, paused: true});
@@ -439,9 +471,15 @@ async function popup() {
   await new Promise(setImmediate);
   assert.equal(refresh, null);
   assert.match(fields.state.textContent, /已停止/);
+  assert.ok(!fields.reload.hidden);
+  fields.reload.onclick();
+  await show({running: false, allowed: true});
+  assert.equal(reloads, 1);
 }
 
 observer();
+observer(true, false);
+observer(true, true);
 editor();
 const timeout = setTimeout(() => assert.fail("pending extension contract"), 5000);
 worker().then(syncWorker).then(stalled).then(popup)
