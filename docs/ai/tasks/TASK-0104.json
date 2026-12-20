@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0104",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "兼容未重新加载的力扣扩展后台，避免点击编辑器结束本题",
+  "objective": "复现旧版后台与更新后的题页脚本混用引发的即时断开。仅向明确支持光标事件的后台上报编辑器焦点，保留两种模式的原有编辑、状态与授权行为。",
+  "architecture": [
+    "在原有单文档连接上由扩展后台声明光标事件能力。题页脚本仍理解旧版的字符串和同步对象，只在明确协商成功时发光标事件，不通过猜测版本扩大能力。",
+    "弹窗检测旧后台，明示兼容模式下的一分钟光标计时限制，提供主动刷新扩展的入口。保持本题的停止路径，绝不自动刷新力扣、自动开启下一题或扩大授权。",
+    "使用隔离的 Chrome 测试版，先加载 1.1.0 后台，再替换临时目录中的题页和弹窗脚本。覆盖点击回编辑器、真实桌宠的 END 时机、旧版同步和仅状态模式、重新加载后台后光标倒计时恢复。"
+  ],
+  "non_goals": [
+    "不改题页白名单、桌宠或本机转发协议。不接触个人代码、用户会话、模型或真实语音。"
+  ],
+  "allowed_paths": [
+    "browser/leetcode/worker.js",
+    "browser/leetcode/observe.js",
+    "browser/leetcode/popup.js",
+    "browser/leetcode/popup.html",
+    "browser/leetcode/manifest.json",
+    "browser/leetcode/test.cjs",
+    "docs/user-guide.md",
+    "docs/leetcode-coach.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "1.1.0 后台配新题页脚本不再因光标进入、离开而立即结束本题，两种模式的读取边界保持原样。",
+      "verification": "离线脚本及 Chrome 隔离混装复现，验证旧版消息形态、真实编辑与返回题页，状态模式不能读取代码。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "新版后台协商后仍有光标计时，旧后台能看到升级提示并主动重新加载，不影响正在进行的题目。",
+      "verification": "核对弹窗提示、刷新按钮、连接与停止状态、重新加载过程和新版焦点事件。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "原有的暂停恢复、单题边界、隐私与权限不变。",
+      "verification": "运行扩展与转发测试，复核原题恢复、关闭及过期结果。真实桌宠隔离测试不触发模型，文档说明兼容边界。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "更新本地文件不能强制替换浏览器中已运行的脚本。浏览器若仍缓存所有旧文件，可以在扩展管理页重新加载，再自行开启本题。"
+  ],
+  "rollback": "还原上一版扩展后需在 Chrome 重新加载。保留现有桌宠和本机转发。",
+  "review_budget": {
+    "max_diff_bytes": 28000
+  }
+}
