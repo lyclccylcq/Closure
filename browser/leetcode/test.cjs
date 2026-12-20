@@ -106,8 +106,12 @@ function observer() {
   assert.deepEqual(port.messages.slice(start).filter(x => x !== "TICK"), [
     "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR", "EDITOR_FOCUS", "BLUR", "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR"
   ]);
+  ctx.document.activeElement = editorInput;
+  port.onMessage.fire({probe: 42});
+  assert.deepEqual(JSON.parse(JSON.stringify(port.messages.slice(-2))), [{probe: 42, state: "ACTIVE"}, "EDITOR_FOCUS"]);
   ctx.location.href = href.replace("two-sum", "another");
-  timer();
+  port.onMessage.fire({probe: 43});
+  assert.equal(port.messages.at(-1), "EDITOR_FOCUS");
   assert.equal(port.closed, true);
   assert.equal(timer, null);
 }
@@ -135,8 +139,12 @@ async function worker() {
   await new Promise(setImmediate);
   assert.equal(answer, undefined);
   host.onMessage.fire({ready: true});
+  assert.equal(answer, undefined);
+  content.onMessage.fire("EDITOR_FOCUS");
+  assert.equal(answer, undefined);
+  content.onMessage.fire("ACTIVE");
   assert.equal(answer.running, true);
-  for (const event of ["EDITOR_FOCUS", "ACTIVE", "EDITOR_FOCUS", "EDITOR_BLUR", "EDIT", "BLUR", "EDITOR_FOCUS"]) {
+  for (const event of ["EDITOR_FOCUS", "EDITOR_BLUR", "EDIT", "BLUR", "EDITOR_FOCUS"]) {
     content.onMessage.fire(event);
   }
   assert.deepEqual(JSON.parse(JSON.stringify(host.messages)),
@@ -229,11 +237,12 @@ async function syncWorker() {
   incoming.fire("start-sync", origin, value => { answer = value; });
   await new Promise(setImmediate);
   host.onMessage.fire({ready: true});
-  assert.equal(answer.sync, true);
+  assert.equal(answer, undefined);
   assert.equal(host.messages[0].event, "START_SYNC");
   const send = msg => content.onMessage.fire(msg);
   send({read: href});
   send("ACTIVE");
+  assert.equal(answer.sync, true);
   send({read: href.replace("two-sum", "other")});
   send({read: href + "?envType=contest"});
   assert.equal(reads, 0);
@@ -265,6 +274,175 @@ async function syncWorker() {
   assert.ok(!JSON.stringify(host.messages).includes("private"));
 }
 
+// Deterministic clock for a stalled page. No renderer or native host timers run here.
+async function stalled() {
+  const incoming = signal(), updates = signal(), badges = [], messages = [];
+  let host = channel(), content = channel();
+  let time = 0, next = 0, reads = 0, resolve;
+  const timers = new Map();
+  function advance(ms) {
+    const end = time + ms;
+    while (timers.size) {
+      const [id, entry] = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (entry.at > end) break;
+      time = entry.at;
+      timers.delete(id);
+      entry.fn();
+    }
+    time = end;
+  }
+  const ctx = vm.createContext({
+    importScripts: file => load(ctx, file), URL, Date: {now: () => time},
+    setTimeout(fn, delay) { timers.set(++next, {fn, at: time + delay}); return next; },
+    clearTimeout(id) { timers.delete(id); },
+    chrome: {
+      runtime: {id: origin.id, onMessage: incoming, getURL: () => endpoint, connectNative: () => host},
+      tabs: {query: async () => [{id: 7, active: true, url: href}],
+        connect: () => content, onRemoved: signal(), onUpdated: updates},
+      action: {setBadgeText: async ({text}) => badges.push(text), setBadgeBackgroundColor: async () => {}},
+      scripting: {executeScript: async options => {
+        if (options.files) return [{frameId: 0, result: "two-sum", documentId: "doc"}];
+        reads++;
+        return new Promise(r => { resolve = (code, documentId = "doc") =>
+          r(code ? [{frameId: 0, result: {event: "SOURCE", code}, documentId}] : []); });
+      }}
+    }
+  });
+  load(ctx, "worker.js");
+  const ask = message => new Promise(reply => incoming.fire(message, origin, reply));
+  const send = event => content.onMessage.fire(event);
+  const start = async (command = "start-sync") => {
+    messages.push(...host.messages);
+    host = channel();
+    content = channel();
+    const reply = ask(command);
+    await new Promise(setImmediate);
+    host.onMessage.fire({ready: true});
+    assert.equal((await ask("status")).pending, true);
+    assert.equal((await ask("status")).running, false);
+    send("BLUR");
+    assert.ok((await reply).running);
+    send("ACTIVE");
+  };
+  const failed = ask("start-sync");
+  await new Promise(setImmediate);
+  host.onMessage.fire({ready: true});
+  advance(5000);
+  assert.match((await failed).error, /未响应/);
+  assert.ok(!badges.includes("码"));
+  await start();
+  // Failure to sample a frame once must not stop an otherwise responsive session.
+  let reading = send({read: href});
+  resolve();
+  await reading;
+  assert.equal((await ask("status")).source, "UNAVAILABLE");
+  reading = send({read: href});
+  resolve("before");
+  await reading;
+  assert.equal((await ask("status")).source, "SOURCE");
+  const late = send({read: href});
+  advance(4500);
+  const probe = content.messages.at(-1).probe;
+  assert.equal(badges.at(-1), "停");
+  assert.equal(host.messages.at(-1).event, "HIDDEN");
+  const startPause = host.messages.length;
+  resolve("stale");
+  await late;
+  send("ACTIVE");
+  send("EDIT");
+  send({probe: probe + 1, state: "ACTIVE"});
+  send({read: href});
+  advance(9000);
+  assert.equal(reads, 3);
+  assert.ok((await ask("status")).paused);
+  assert.equal((await ask("status")).source, undefined);
+  assert.deepEqual(host.messages.slice(startPause).map(m => m.event), Array(4).fill("TICK"));
+  send({probe, state: "ACTIVE"});
+  assert.equal(badges.at(-1), "码");
+  reading = send({read: href});
+  resolve("fresh");
+  await reading;
+  assert.equal(host.messages.at(-1).code, "fresh");
+  assert.ok(!JSON.stringify(await ask("status")).includes("fresh"));
+  advance(30000);
+  assert.match((await ask("status")).error, /未响应/);
+  assert.equal(badges.at(-1), "");
+  assert.ok(!timers.size);
+  send({probe: content.messages.at(-1).probe, state: "ACTIVE"});
+  assert.equal((await ask("status")).running, false);
+  await start("start");
+  advance(5000);
+  send({probe: content.messages.at(-1).probe, state: "ACTIVE"});
+  assert.equal(badges.at(-1), "练");
+  send({read: href});
+  assert.equal(reads, 4);
+  assert.ok((await ask("status")).running);
+  await ask("stop");
+  assert.ok(!timers.size);
+  await start();
+  advance(5000);
+  await ask("stop");
+  send({probe: content.messages.at(-1).probe, state: "ACTIVE"});
+  assert.ok(!timers.size);
+  assert.equal((await ask("status")).running, false);
+  await start();
+  reading = send({read: href});
+  resolve("wrong document", "other");
+  await reading;
+  assert.match((await ask("status")).error, /题页/);
+  assert.deepEqual(messages.concat(host.messages).filter(m => m.code).map(m => m.code), ["before", "fresh"]);
+  await start();
+  advance(5000);
+  updates.fire(7, {url: href.replace("two-sum", "other")});
+  assert.equal((await ask("status")).running, false);
+  assert.ok(!timers.size);
+  await start();
+  host.onDisconnect.fire();
+  assert.match((await ask("status")).error, /桌宠/);
+  assert.ok(!timers.size);
+}
+
+async function popup() {
+  const fields = {state: {}, sync: {}, action: {}, notice: {textContent: "notice"}};
+  let refresh, answer, command;
+  const ctx = vm.createContext({
+    document: {querySelector: key => fields[key.slice(1)]},
+    setTimeout(fn) { refresh = fn; return 1; }, clearTimeout() { refresh = null; },
+    chrome: {runtime: {sendMessage: cmd => {
+      command = cmd;
+      return new Promise(resolve => { answer = resolve; });
+    }}}
+  });
+  load(ctx, "popup.js");
+  const show = async info => { answer(info); await new Promise(setImmediate); };
+  await show({pending: true});
+  assert.match(fields.state.textContent, /等待/);
+  refresh();
+  await show({running: true, paused: true});
+  assert.match(fields.state.textContent, /暂停/);
+  refresh();
+  await show({running: true, slug: "two-sum", sync: true});
+  assert.match(fields.state.textContent, /已连接/);
+  refresh();
+  await show({running: false, error: "桌宠连接已断开"});
+  assert.equal(fields.state.textContent, "桌宠连接已断开");
+  assert.equal(refresh, null);
+  fields.sync.onclick();
+  assert.equal(command, "start-sync");
+  await show({running: true, slug: "two-sum", sync: true});
+  refresh();
+  const late = answer;
+  fields.action.onclick();
+  assert.equal(command, "stop");
+  await show({running: false});
+  late({running: true});
+  await new Promise(setImmediate);
+  assert.equal(refresh, null);
+  assert.match(fields.state.textContent, /已停止/);
+}
+
 observer();
 editor();
-worker().then(syncWorker).catch(error => { console.error(error); process.exitCode = 1; });
+const timeout = setTimeout(() => assert.fail("pending extension contract"), 5000);
+worker().then(syncWorker).then(stalled).then(popup)
+  .catch(error => { console.error(error); process.exitCode = 1; }).finally(() => clearTimeout(timeout));
