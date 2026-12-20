@@ -55,6 +55,12 @@ public final class ChatProjectMaterials {
         directoryId = directoryIdentity(root);
     }
 
+    public Path project() { return root; }
+
+    public boolean sameProject(ChatProjectMaterials other) {
+        return other != null && root.equals(other.root) && directoryId.equals(other.directoryId);
+    }
+
     private static Object directoryIdentity(Path directory) throws IOException {
         var attr = Files.readAttributes(directory, BasicFileAttributes.class, NOFOLLOW_LINKS);
         if (!attr.isDirectory() || attr.fileKey() == null) throw unsafePath();
@@ -298,7 +304,7 @@ public final class ChatProjectMaterials {
             text(result);
         }
 
-        private ChatProjectMaterials owner() { return ChatProjectMaterials.this; }
+        ChatProjectMaterials owner() { return ChatProjectMaterials.this; }
         private void verify() throws IOException {
             var now = isPatch() ? readPatch(file.patch().change(), file.patch().reader()) : read(file.relative());
             if (!file.stamp().equals(now.stamp()) || !file.digest().equals(now.digest())) throw changed();

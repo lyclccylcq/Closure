@@ -194,6 +194,13 @@ final class ProjectReviewFiles {
         return List.copyOf(list);
     }
 
+    void invalidate(java.util.Set<String> names) {
+        if (!files.getItems().removeIf(row -> names.contains(row.original.name()))) return;
+        changed.run();
+        if (size() > 0 && files.getSelectionModel().isEmpty()) files.getSelectionModel().selectFirst();
+        select(files.getSelectionModel().getSelectedItem());
+    }
+
     void clear() {
         files.getItems().clear();
         changed.run();

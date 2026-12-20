@@ -26,7 +26,7 @@ public final class ChatProjectEdits {
             var edits = new ArrayList<Edit>();
             int offset = 0;
             for (Edit e : item.edits()) {
-                edits.add(new Edit(e.first() + offset, e.after(), e.before(), e.why()));
+                edits.add(new Edit(e.first() + offset, e.after(), e.before(), "恢复写入前的内容"));
                 offset += e.after().size() - e.before().size();
             }
             var reversed = new Item(item.source(), item.name(), item.toBytes(), item.fromBytes(), edits);
@@ -54,7 +54,7 @@ public final class ChatProjectEdits {
                 throw new IOException("第 " + file.source() + " 份材料已变化或无法安全写入，请重新选择普通文件并核对换行和权限。");
             }
         }
-        return new Plan(steps, null, proposal::consume);
+        return new Plan(proposal.review().sources().getFirst().owner(), steps, null, proposal::consume);
     }
 
     private static IllegalStateException expired() {
@@ -66,21 +66,25 @@ public final class ChatProjectEdits {
     }
 
     public static final class Plan implements AutoCloseable {
+        private final ChatProjectMaterials owner;
         private final List<Step> steps;
         private final boolean undo;
         private final Receipt history;
         private final BooleanSupplier claim;
         private final AtomicBoolean pending = new AtomicBoolean(true);
 
-        private Plan(List<Step> steps, Receipt history, BooleanSupplier claim) {
+        private Plan(ChatProjectMaterials owner, List<Step> steps, Receipt history, BooleanSupplier claim) {
+            this.owner = owner;
             this.steps = List.copyOf(steps);
             this.history = history;
             this.undo = history != null;
             this.claim = claim;
         }
 
-        public Path project() { return steps.getFirst().current().project(); }
+        public Path project() { return owner.project(); }
+        public boolean belongsTo(ChatProjectMaterials other) { return owner.sameProject(other); }
         public boolean undo() { return undo; }
+        public boolean undoes(Receipt receipt) { return undo && history == receipt; }
         public List<Item> items() { return steps.stream().map(Step::item).toList(); }
 
         /** Read-only indication for the comparison screen. Confirmation always performs its own checks. */
@@ -126,30 +130,30 @@ public final class ChatProjectEdits {
                     } catch (IOException | RuntimeException failed) {
                         outcomes.set(i, step.outcome(State.FAILED));
                     }
-                    return new Receipt(project(), undo, outcomes, reverse);
+                    return new Receipt(owner, undo, outcomes, reverse);
                 }
             }
-            return new Receipt(project(), undo, outcomes, reverse);
+            return new Receipt(owner, undo, outcomes, reverse);
         }
     }
 
     /** In-memory rollback only for writes that were checked again after replacement. */
     public static final class Receipt implements AutoCloseable {
-        private final Path project;
+        private final ChatProjectMaterials owner;
         private final boolean undo;
         private final List<Outcome> outcomes;
         private final List<Step> reverse;
         private long revision;
         private boolean inProgress;
 
-        private Receipt(Path project, boolean undo, List<Outcome> outcomes, List<Step> reverse) {
-            this.project = project;
+        private Receipt(ChatProjectMaterials owner, boolean undo, List<Outcome> outcomes, List<Step> reverse) {
+            this.owner = owner;
             this.undo = undo;
             this.outcomes = List.copyOf(outcomes);
             this.reverse = new ArrayList<>(reverse);
         }
 
-        public Path project() { return project; }
+        public Path project() { return owner.project(); }
         public boolean undo() { return undo; }
         public List<Outcome> outcomes() { return outcomes; }
         public synchronized List<Integer> undoable() {
@@ -162,7 +166,7 @@ public final class ChatProjectEdits {
             requireSelection(ids, chosen.size());
             if (inProgress) throw expired();
             long preview = revision;
-            return new Plan(chosen, this, () -> claim(preview));
+            return new Plan(owner, chosen, this, () -> claim(preview));
         }
 
         private synchronized boolean claim(long preview) {

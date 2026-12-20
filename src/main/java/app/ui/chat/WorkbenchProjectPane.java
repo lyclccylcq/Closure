@@ -140,6 +140,10 @@ final class WorkbenchProjectPane extends VBox {
         root.set(explicitSelection); location.setText(fileName(root.get())); location.setTooltip(new Tooltip(root.get().toString()));
         files.getItems().clear(); snapshot = null; clearPreview(); refresh();
     }
+    void refreshIfSelected(Path directory) {
+        if (directory.equals(explicitSelection)) refresh();
+    }
+
     void refresh() {
         Path selected = root.get(); if (closed || selected == null) return;
         long revision = ++projectRevision; ++previewRevision;

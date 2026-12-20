@@ -139,6 +139,8 @@ class ChatProjectEditsTest {
         var obsolete = done.prepareUndo(Set.of(1));
         assertTrue(undoFirst.undo());
         assertEquals(4, undoFirst.items().getFirst().edits().getLast().first());
+        assertTrue(undoFirst.items().getFirst().edits().stream().allMatch(edit ->
+                edit.why().equals("恢复写入前的内容")));
         assertEquals(UPDATED_A, Files.readString(a));
         var restored = execute(undoFirst);
         assertEquals(List.of(UNDONE), states(restored));
