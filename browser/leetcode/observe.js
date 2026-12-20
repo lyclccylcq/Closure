@@ -154,6 +154,18 @@
     port = channel;
     port.onDisconnect.addListener(stop);
     port.onMessage.addListener(expected => {
+      if (timer && Number.isSafeInteger(expected?.probe)) {
+        // Only this document's original port can answer. Recheck the URL in
+        // send(), discard pending observations and report current focus first.
+        clearTimeout(settle);
+        edited = caret = false;
+        request = null;
+        focus = document.hidden ? "HIDDEN" : document.hasFocus() ? "ACTIVE" : "BLUR";
+        send({probe: expected.probe, state: focus});
+        visibility();
+        sample();
+        return;
+      }
       sync = expected?.sync === true;
       if (timer || (sync ? expected.slug : expected) !== slug || problem(location.href) !== slug) return stop();
       observer = new MutationObserver(changes);
