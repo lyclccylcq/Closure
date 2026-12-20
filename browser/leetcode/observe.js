@@ -7,7 +7,7 @@
   // Reinjection after disconnect must not accumulate listeners on a long-lived SPA.
   globalThis.stopPractice?.();
   let port, observer, timer, request, focus = "", edited = false, submitted = false;
-  let sync = false, caret = false, settle;
+  let sync = false, editorFocus = false, caret = false, settle;
   const abort = new AbortController();
   const options = {capture: true, signal: abort.signal};
   const editor = ".monaco-editor,.cm-editor,.CodeMirror,[data-e2e-locator='code-editor']";
@@ -59,6 +59,7 @@
       send(state);
     }
     if (state !== "ACTIVE") return false;
+    if (!editorFocus) return true;
     const next = atEditor();
     if (next !== caret) {
       caret = next;
@@ -166,8 +167,12 @@
         sample();
         return;
       }
+      // Unpacked updates can pair this file with an older, still-running worker.
+      // Legacy workers send a slug or {slug, sync: true} and reject unknown events.
+      const target = typeof expected === "string" ? expected : expected?.slug;
+      if (timer || target !== slug || problem(location.href) !== slug) return stop();
       sync = expected?.sync === true;
-      if (timer || (sync ? expected.slug : expected) !== slug || problem(location.href) !== slug) return stop();
+      editorFocus = expected?.editorFocus === true;
       observer = new MutationObserver(changes);
       observer.observe(document.documentElement, {childList: true, subtree: true, characterData: true,
         attributeFilter: ["disabled", "aria-busy"]});
