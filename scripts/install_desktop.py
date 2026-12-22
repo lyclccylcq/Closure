@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -16,11 +17,12 @@ import uuid
 import zipfile
 
 from launch_desktop import DEPENDENCY_GOAL
-from launch_installed import (ReleaseError, command, digest, read_state, require,
+from launch_installed import (ReleaseError, command, digest, read_state, release_lock, require,
                               verify_release, write_atomic)
 from verify_startup import StartupError, execute, java_home
 
 SOURCE = Path(__file__).resolve().parents[1]
+RECEIPT = ".closure-release.json"
 
 
 def installation_root():
@@ -116,11 +118,58 @@ def select(root, current, previous, runtime):
     write_atomic(root / "current.json", json.dumps(state, indent=2).encode())
 
 
+def prune_releases(root, old, current, previous):
+    """Called only after commit, under .install.lock. Never infer ownership from age."""
+    state = read_state(root)
+    require(state["current"] == current and state["previous"] == previous, "选版记录已变化")
+    keep = {current["id"], previous["id"]}
+    runtimes = [Path(s["runtime"]).resolve() for s in (old, state)]
+    legacy = old.get("previous")
+    for directory in (root / "releases").iterdir():
+        name = directory.name
+        if name in keep or not re.fullmatch(r"[0-9a-f]{32}", name):
+            continue
+        try:
+            if directory.is_symlink() or not directory.is_dir() or directory.resolve() != directory:
+                continue
+            if any(path.is_relative_to(directory) for path in runtimes):
+                continue
+            receipt = directory / RECEIPT
+            if receipt.is_symlink():
+                continue
+            if receipt.is_file():
+                candidate = json.loads(receipt.read_bytes())
+            elif isinstance(legacy, dict) and name == legacy.get("id"):
+                # Existing installations have two slots but no per-release receipts.
+                candidate = legacy
+            else:
+                continue
+            require(isinstance(candidate, dict) and candidate["id"] == name, "版本标记不匹配")
+            verify_release(root, candidate)
+            expected = set(candidate["modules"])
+            if receipt.exists():
+                expected.add(RECEIPT)
+            require(set(os.listdir(directory)) == expected, "版本内有额外文件")
+            if RECEIPT not in expected:
+                write_atomic(receipt, json.dumps(candidate).encode())
+                expected.add(RECEIPT)
+            with release_lock(directory, retiring=True) as fd:
+                require(set(os.listdir(fd)) == expected, "版本内容已变化")
+                for module in candidate["modules"]:
+                    os.unlink(module, dir_fd=fd)
+                os.unlink(RECEIPT, dir_fd=fd)
+                directory.rmdir()
+            print("CLOSURE_RELEASE_REMOVED " + name)
+        except (OSError, ValueError, KeyError, TypeError, ReleaseError) as error:
+            print(f"暂缓清理旧版本 {name}，{error}", file=sys.stderr)
+
+
 def install(root, modules, java, runtime):
     releases = root / "releases"
     releases.mkdir(mode=0o700, exist_ok=True)
     require(not releases.is_symlink(), "版本目录不能是符号链接")
     previous = None
+    old = {}
     if (root / "current.json").is_file():
         try:
             old = read_state(root)
@@ -147,6 +196,7 @@ def install(root, modules, java, runtime):
             require(name == Path(name).name and name.endswith(".jar"), "无效的程序包名")
             shutil.copyfile(source, directory / name)
         verify_window(release, verify_release(root, release))
+        write_atomic(directory / RECEIPT, json.dumps(release).encode())
         launcher = root / "launch_installed.py"
         require(not launcher.is_symlink(), "启动器不能是符号链接")
         saved = launcher.read_bytes() if launcher.exists() else None
@@ -162,6 +212,12 @@ def install(root, modules, java, runtime):
     except Exception:
         shutil.rmtree(directory)
         raise
+    # A housekeeping failure must never unwind a successful selection.
+    if previous:
+        try:
+            prune_releases(root, old, release, previous)
+        except (OSError, ValueError, KeyError, TypeError, ReleaseError) as error:
+            print(f"安装已完成，暂缓清理旧版本，{error}", file=sys.stderr)
     return release["id"]
 
 

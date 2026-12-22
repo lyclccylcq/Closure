@@ -636,6 +636,104 @@ def verify_delivery_checkout(state, delivery, merge_sha):
         return False
     return True
 
+
+def compiler_outputs(checkout, expected_head):
+    """Preflight only disposable Maven outputs. target/ also contains acceptance evidence."""
+    need(checkout.resolve(strict=True) == checkout
+         and Path(git(checkout, "rev-parse", "--show-toplevel").decode().strip()) == checkout
+         and snapshot("HEAD", checkout) == expected_head, "unexpected cleanup checkout")
+    need(not git(checkout, "status", "--porcelain", "-z", "--untracked-files=all"),
+         "checkout changed since verification")
+    target = checkout / "target"
+    need(not target.is_symlink(), "refusing linked target")
+    if not target.exists():
+        return []
+    need(target.is_dir() and not git(checkout, "ls-files", "-z", "--", "target")
+         and git(checkout, "check-ignore", "--", "target/"), "target must be ignored and untracked")
+    need(not (target / "desktop-launch.json").exists(), "preserving desktop launcher cache")
+    resources = {"classes": "src/main/resources", "test-classes": "src/test/resources"}
+    paths = []
+    for name in (*resources, "generated-sources", "generated-test-sources", "maven-status", "maven-archiver"):
+        directory = target / name
+        need(not directory.is_symlink(), "linked build output: " + name)
+        if not directory.exists():
+            continue
+        need(directory.is_dir(), "unexpected build output: " + name)
+        for entry in directory.rglob("*"):
+            need(not entry.is_symlink(), "linked file in " + name)
+            if entry.is_dir():
+                continue
+            rel = entry.relative_to(directory)
+            if name in resources:
+                source = checkout / resources[name] / rel
+                known = entry.suffix == ".class" or (source.is_file() and not source.is_symlink()
+                         and source.stat().st_size == entry.stat().st_size)
+            elif name == "maven-status":
+                known = entry.name in ("createdFiles.lst", "inputFiles.lst")
+            elif name == "maven-archiver":
+                known = rel == Path("pom.properties")
+            else:
+                known = entry.suffix == ".java" and rel.parts[0] in ("annotations", "test-annotations")
+            need(known and entry.is_file(), "unrecognized file in " + name)
+        paths.append(directory)
+    # The installed modules live elsewhere. Never glob for arbitrary user JARs.
+    metadata = target / "maven-archiver/pom.properties"
+    if metadata.is_file():
+        props = dict(line.split("=", 1) for line in metadata.read_text().splitlines() if "=" in line)
+        version = props.get("version", "")
+        if (props.get("artifactId") == "Closure" and props.get("groupId") == "com.example"
+                and re.fullmatch(r"[0-9][0-9.]*-SNAPSHOT", version)):
+            jar = target / ("Closure-" + version + ".jar")
+            need(not jar.is_symlink(), "linked build package")
+            if jar.is_file():
+                paths.insert(0, jar)
+    return paths
+
+
+def cleanup_builds(state):
+    """Run under the task lock, after saving COMPLETE. Never turn a cleanup error into a failed delivery."""
+    need(state["status"] == "COMPLETE", "only verified, completed runs can be cleaned")
+    result = {"removed": [], "status": "PENDING"}
+    try:
+        run_dir = Path(state["run_dir"])
+        worker, delivery = run_dir / "worktree", run_dir / "delivery"
+        need(run_dir.parent == root() / ".ai-workflow/runs" and run_dir.resolve() == run_dir
+             and re.fullmatch(r"TASK-[0-9]{4,}-[0-9a-f]{10}", run_dir.name)
+             and str(worker) == state["workspace"] and str(delivery) == state["delivery_workspace"],
+             "unexpected run layout")
+        merge = state["merge_commit_sha"]
+        ci = state["main_ci"]
+        need(state["post_merge_checks_pending"] is False and ci["headSha"] == merge
+             and ci["status"] == "completed" and ci["conclusion"] == "success",
+             "missing successful main CI")
+        need(valid_review(state, state["review_path"], check_base=False)["verdict"] == "PASS",
+             "current PASS required")
+        policy, _ = completion_policy(state)
+        need([row["command"] for row in state["delivery_checks"]] == policy["delivery_checks"],
+             "delivery checks do not match policy")
+        for index, row in enumerate(state["delivery_checks"], 1):
+            log = run_dir / "delivery-checks" / f"{index}.log"
+            need(row["status"] == "PASS" and row["exit_code"] == 0 and str(log) == row["log_path"]
+                 and log.resolve() == log and workflow.digest(log.read_bytes()) == row["sha256"],
+                 "delivery evidence changed")
+        need(git(delivery, "rev-parse", merge + "^{tree}") ==
+             git(worker, "rev-parse", state["head_sha"] + "^{tree}"), "delivery tree changed")
+        outputs = compiler_outputs(worker, state["head_sha"]) + compiler_outputs(delivery, merge)
+        for path in outputs:
+            need(path.resolve(strict=True) == path, "build path changed during cleanup")
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+            result["removed"].append(str(path.relative_to(run_dir)))
+        result["status"] = "DONE"
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, workflow.ContractError) as error:
+        result["reason"] = str(error)
+    state["build_cleanup"] = result
+    save(state)
+    return state
+
+
 def delivery_validation(state, repository, policy, config):
     metadata = completion_pr(state, repository, merged=True)
     merge_sha = (metadata.get("mergeCommit") or {}).get("oid")
@@ -681,7 +779,7 @@ def delivery_validation(state, repository, policy, config):
                 state.update(status="COMPLETE", post_merge_checks_pending=False)
                 state.pop("reason", None)
                 save(state)
-                return state
+                return cleanup_builds(state)
         if time.monotonic() >= deadline:
             state.update(status="AWAITING_MAIN_CI", post_merge_checks_pending=True, reason="main push CI pending; run finalize again")
             save(state)
@@ -753,6 +851,8 @@ def operate(args):
         return state
     with lock(state["run_dir"]):
         state = load_state(args.run)
+        if args.command == "cleanup":
+            return cleanup_builds(state)
         try:
             return {"review": apply_review, "repair": repair, "publish": publish, "finalize": finalize}[args.command](state, args)
         except (DispatchError, workflow.ContractError, OSError, UnicodeError, TypeError, KeyError) as exc:
@@ -772,7 +872,7 @@ def main(argv=None):
     start_parser.add_argument("--max-turns", type=int, default=30)
     start_parser.add_argument("--timeout", type=float, default=900)
     start_parser.set_defaults(handler=start)
-    for name in ("status", "review", "repair", "publish", "finalize"):
+    for name in ("status", "review", "repair", "publish", "finalize", "cleanup"):
         command = sub.add_parser(name)
         command.add_argument("--run", required=True)
         if name == "review": command.add_argument("--review", required=True)

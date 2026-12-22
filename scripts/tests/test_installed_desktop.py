@@ -59,6 +59,69 @@ class DesktopReleaseTest(unittest.TestCase):
     def install(self):
         return installer.install(self.root, self.modules, self.java, self.runtime)
 
+    def versions(self):
+        return {p.name for p in (self.root / "releases").iterdir()}
+
+    def test_prunes_after_success_and_follows_rollback_not_directory_age(self):
+        first, second = self.install(), self.install()
+        # A pre-upgrade installation has no receipts. Its slots still establish ownership.
+        for name in (first, second):
+            (self.root / "releases" / name / installer.RECEIPT).unlink()
+        with patch.object(installer, "select", side_effect=OSError("failed commit")):
+            with self.assertRaises(OSError):
+                self.install()
+        self.assertEqual(self.versions(), {first, second})
+        third = self.install()
+        self.assertEqual(self.versions(), {second, third})
+        self.assertEqual(installer.rollback(self.root), second)
+        fourth = self.install()
+        self.assertEqual(self.versions(), {second, fourth})
+        self.assertEqual(installer.rollback(self.root), second)
+        self.assertEqual(installer.rollback(self.root), fourth)
+
+    def test_running_release_is_retried_on_next_successful_install(self):
+        first = self.install()
+        def while_running(*args, **kwargs):
+            second, third = self.install(), self.install()
+            self.assertEqual(self.versions(), {first, second, third})
+            return third
+        with patch.object(launcher.subprocess, "call", side_effect=while_running):
+            third = self.launch(self.runtime)
+        fourth = self.install()
+        self.assertEqual(self.versions(), {third, fourth})
+
+    def test_preserves_unowned_files_symlinks_modified_bundles_and_runtime(self):
+        first = self.install()
+        releases = self.root / "releases"
+        unknown = releases / ("a" * 32)
+        unknown.mkdir()
+        (unknown / "Closure.jar").write_bytes(b"private")
+        (releases / ("b" * 32)).symlink_to(self.runtime, target_is_directory=True)
+        extra = releases / first / "notes"
+        extra.write_text("keep")
+        second = self.install()
+        third = self.install()
+        (releases / second / "deps.jar").write_bytes(b"tampered")
+        self.runtime = releases / third
+        fourth = self.install()
+        fifth = self.install()
+        self.assertEqual((unknown / "Closure.jar").read_bytes(), b"private")
+        self.assertEqual(self.fixture.read_bytes(), b"test")
+        self.assertEqual(extra.read_text(), "keep")
+        self.assertEqual((releases / second / "deps.jar").read_bytes(), b"tampered")
+        self.assertTrue((self.runtime / "Closure.jar").is_file())
+        self.assertEqual(launcher.read_state(self.root)["current"]["id"], fifth)
+        self.assertEqual(installer.rollback(self.root), fourth)
+
+    def test_cleanup_error_does_not_unwind_activation(self):
+        first, second = self.install(), self.install()
+        with patch.object(installer, "prune_releases", side_effect=PermissionError("busy")):
+            third = self.install()
+        self.assertEqual(launcher.read_state(self.root)["current"]["id"], third)
+        self.assertEqual(self.versions(), {first, second, third})
+        fourth = self.install()
+        self.assertEqual(self.versions(), {third, fourth})
+
     def launch(self, override=None):
         args = Namespace(runtime_directory=override, smoke=True)
         return launcher.launch(self.root, args, launcher.time.monotonic())

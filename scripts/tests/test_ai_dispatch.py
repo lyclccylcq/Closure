@@ -643,6 +643,87 @@ else:
         self.command("publish", "--run", state["run_dir"])
         return state, remote
 
+    def build_fixture(self, **scenario):
+        self.write(".gitignore", ".ai-workflow/\n__pycache__/\ntarget/\n")
+        self.write("src/main/resources/icon.png", "copy")
+        outputs = {
+            "classes/App.class": "app", "classes/icon.png": "copy", "test-classes/Case.class": "test",
+            "generated-sources/annotations/T.java": "class T {}",
+            "generated-test-sources/test-annotations/Test.java": "class Test {}",
+            "maven-archiver/pom.properties": "artifactId=Closure\ngroupId=com.example\nversion=1.0-SNAPSHOT\n",
+            "maven-status/compiler/inputFiles.lst": "input", "Closure-1.0-SNAPSHOT.jar": "temporary package",
+            "surefire-reports/TEST-one.xml": "report", "art/window.png": "screenshot",
+            "external.jar": "keep", "my-notes": "keep"
+        }
+        source = ("from pathlib import Path\n"
+                  f"for name, data in {outputs!r}.items():\n"
+                  "    path = Path('target') / name\n"
+                  "    path.parent.mkdir(exist_ok=True, parents=True)\n"
+                  "    path.write_text(data)\n")
+        self.write("fixture-check.py", source)
+        state, _ = self.authorized_run(delivery_source=source, **scenario)
+        return state, Path(state["workspace"]) / "target", Path(state["run_dir"]) / "delivery/target"
+
+    def test_completed_run_removes_only_known_outputs_from_its_two_checkouts(self):
+        state, worker, delivery = self.build_fixture(main_ci_pending=True)
+        run = state["run_dir"]
+        self.write("target/classes/App.class", "private")
+        pending = self.command("finalize", "--run", run)
+        self.assertEqual(pending["status"], "AWAITING_MAIN_CI")
+        self.command("cleanup", "--run", run, ok=False)
+        for target in worker, delivery:
+            self.assertTrue((target / "classes/App.class").is_file())
+        self.mode("good")
+        result = self.command("finalize", "--run", run)
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(result["build_cleanup"]["status"], "DONE", result["build_cleanup"])
+        for target in worker, delivery:
+            self.assertEqual({p.name for p in target.iterdir()},
+                             {"surefire-reports", "art", "external.jar", "my-notes"})
+        self.assertEqual((self.repo / "target/classes/App.class").read_text(), "private")
+        for log in result["delivery_checks"]:
+            self.assertEqual(hashlib.sha256(Path(log["log_path"]).read_bytes()).hexdigest(), log["sha256"])
+        again = self.command("cleanup", "--run", run)
+        self.assertEqual(again["build_cleanup"]["status"], "DONE")
+        self.assertEqual(again["build_cleanup"]["removed"], [])
+
+    def test_failed_main_keeps_diagnostic_outputs(self):
+        state, worker, delivery = self.build_fixture(main_ci_fail=True)
+        result = self.command("finalize", "--run", state["run_dir"], ok=False)
+        self.assertEqual(result["status"], "DELIVERY_FAILED")
+        for target in worker, delivery:
+            self.assertTrue((target / "classes/App.class").is_file())
+        self.assertNotIn("build_cleanup", result)
+
+    def test_unsafe_or_changed_checkout_defers_and_cleanup_revalidates_evidence(self):
+        state, worker, delivery = self.build_fixture()
+        run = state["run_dir"]
+        outside = self.root / "outside"
+        outside.write_text("protected")
+        link = worker / "classes/escape.class"
+        link.symlink_to(outside)
+        result = self.command("finalize", "--run", run)
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(result["build_cleanup"]["status"], "PENDING")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(outside.read_text(), "protected")
+        link.unlink()
+        for path in (delivery / "classes/notes.txt", worker.parent / "uncommitted.txt"):
+            path.write_text("mine")
+            retry = self.command("cleanup", "--run", run)
+            self.assertEqual(retry["build_cleanup"]["status"], "PENDING")
+            self.assertEqual(path.read_text(), "mine")
+            path.unlink()
+        logfile = Path(result["delivery_checks"][0]["log_path"])
+        original = logfile.read_bytes()
+        logfile.write_bytes(b"altered")
+        self.assertEqual(self.command("cleanup", "--run", run)["build_cleanup"]["status"], "PENDING")
+        self.assertTrue((worker / "classes/App.class").is_file())
+        self.assertTrue((delivery / "classes/App.class").is_file())
+        logfile.write_bytes(original)
+        retry = self.command("cleanup", "--run", run)
+        self.assertEqual(retry["build_cleanup"]["status"], "DONE")
+
     def test_finalize_without_frozen_merge_authorization_never_calls_merge(self):
         remote = self.local_github_remote()
         self.git("push", "-q", "origin", "HEAD:refs/heads/main")

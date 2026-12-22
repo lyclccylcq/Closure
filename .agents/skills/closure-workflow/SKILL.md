@@ -33,6 +33,7 @@ python3 scripts/ai_dispatch.py start --task docs/ai/tasks/TASK-NNNN.json --base 
 
 ## CI、合并与可运行交付
 
+- 每次发布桌面程序使用合并版本的 `scripts/install_desktop.py`，由安装器在成功切换后保留当前及上一版。调度器完成工程交付会自动清理本次两个副本的编译中间文件。检查 `build_cleanup`，若旧控制副本尚无该记录或结果为 `PENDING`，核实原因后在控制副本中用受审合并版的 `scripts/ai_dispatch.py cleanup --run <RUN_DIR>` 复核重试。保留测试证据、源码和私有运行目录，不能将工程完成写作用户验收。
 - 真实 PASS 后运行 `publish --run <run_dir>`，准备/更新草稿 PR，并对返回 URL 调用可用的 `attach_artifact`。
 - 接着主动运行 `finalize --run <run_dir>`，不以“请用户合并”结束。可信完成策略验证当前 PASS、head/base 与 PR，等待必要 CI；失败会自动修复并返回 AWAITING_REVIEW，必须重新审查。
 - 草稿转为 ready 后，等待新一轮必要检查实例，不能将旧绿灯当作新检查。合并绑定精确受审 SHA，不使用 admin、强推或绕过规则。
