@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0105",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "桌面发布后保留两版，任务交付验证通过后自动清理编译中间文件",
+  "objective": "防止连续发布和工作流重复构建持续占用磁盘，保留可启动、可回退的桌面程序与完整验收证据。",
+  "architecture": [
+    "沿用安装锁、模块校验与原子选版。仅在新版本验证并成功切换后，按已登记的版本身份回收不再被当前或上一版引用的安装包。运行中或归属不明的目录安全跳过。",
+    "调度器在冻结检查、受审提交合并、主线 CI 以及交付验证全部通过的收尾阶段，按本次运行及提交限定 Maven 产物。工程完成和用户产品验收分别记录。",
+    "用户授权调整未来的自动清理。保留源码、配置、运行数据、交付与测试证据。清理故障单独记录，不推翻已提交的发布或破坏回退。"
+  ],
+  "non_goals": [
+    "不批量删除历史工作区、Git 记录、用户文件、运行目录或共享依赖。不改业务逻辑、测试选择规则、CI 门禁或用户验收结论。"
+  ],
+  "allowed_paths": [
+    "scripts/install_desktop.py",
+    "scripts/launch_installed.py",
+    "scripts/ai_dispatch.py",
+    "scripts/tests/test_installed_desktop.py",
+    "scripts/tests/test_ai_dispatch.py",
+    "docs/ai/automation.md",
+    "docs/user-guide.md",
+    ".agents/skills/closure-workflow/SKILL.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "连续发布成功时保留当前版及上一个可回退版本，回退后再发布仍按实际选择顺序保留。验证或切换失败不得清理原版本。",
+      "verification": "临时安装目录中连续发布、回退再发布，模拟验证和切换失败，检查选版指针、可启动模块与目录。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "保护使用中的版本、运行目录、未知内容和链接，清理异常不删除已生效的新程序。",
+      "verification": "用临时目录验证占用、后续重试、无效记录、异常路径与清理故障。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "仅本次任务成功完成工程验收后自动回收两个隔离副本的可重建编译产物，保留证据及私人数据，跳过异常路径、改动中的副本和未通过的任务。",
+      "verification": "真实 Git 临时仓库及模拟 CI 覆盖成功、失败、等待与重试，核对移除范围、日志、幂等性和受保护文件。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "文档和工作流入口说明执行时点、保留与重试规则。实际合并后走受影响的构建、启动和临时安装验证。",
+      "verification": "复核文档与执行路径一致，运行精确影响范围计划及检查，交付复核主线 CI 和合并树。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "无法确认归属、正在被使用或内容异常的目录可能延迟清理。源码启动如需编译产物会按需重新构建。"
+  ],
+  "rollback": "回退调度器与安装脚本提交可停止今后的清理。用桌面安装器的回退入口切换至上一版。需要时从受审源码重新构建可再生文件。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

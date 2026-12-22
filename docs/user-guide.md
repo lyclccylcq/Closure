@@ -42,7 +42,8 @@ python3 -I "$HOME/Library/Application Support/Closure/Desktop/launch_installed.p
 
 - **启动耗时**　`CLOSURE_DESKTOP_READY` 记录启动器准备时间。`CLOSURE_MODEL_PREPARED` 和 `CLOSURE_FIRST_PAINT` 分别从 Java 主函数开始计时。首帧之后才启动可选服务。若需离线自检，在启动命令末尾加 `--smoke`。
 - **程序与数据**　安装目录下的 `current.json` 记录当前版本、上一版本和默认运行目录，`releases/` 存放程序。运行目录的 `config/` 和 `.runtime/` 分别保存配置及服务缓存。会话与日程仍使用 `~/.closure/`，内置美术缓存位于 `~/.closure/assets/bundled/`。旧版散装美术可能仍被自定义路径引用。
-- **故障恢复**　模块丢失或损坏时，重新运行安装命令。如果安装记录损坏，请显式指定原运行目录。已有上个完整版本时也可在源码目录执行 `python3 scripts/install_desktop.py --rollback`，自定义位置需传同一安装路径。回退也会先验证窗口。旧版本保留在本机，请勿清理当前、上一版本或仍被引用的私有运行目录。
+- **版本保留**　每次安装验证和切换成功后自动保留当前版和上一版。安装失败时保留原版本。仍在运行的旧版会在后续成功安装时重试清理。含额外文件、记录异常或无法确认归属的目录会保留。
+- **故障恢复**　模块丢失或损坏时，重新运行安装命令。如果安装记录损坏，请显式指定原运行目录。已有上个完整版本时也可在源码目录执行 `python3 scripts/install_desktop.py --rollback`，自定义位置需传同一安装路径。回退也会先验证窗口。请勿清理当前、上一版本或仍被引用的私有运行目录。
 
 ## 人物与桌面交互
 

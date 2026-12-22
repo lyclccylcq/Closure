@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Start an installed Closure module set. This file ships alone, without the source tree."""
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -47,12 +49,30 @@ def read_state(root):
     return state
 
 
-def verify_release(root, release):
+def release_directory(root, release):
     require(isinstance(release, dict), "缺少可用的桌面版本")
     name = release["id"]
-    require(re.fullmatch(r"[0-9a-f]{32}", name), "无效的版本目录")
+    require(isinstance(name, str) and re.fullmatch(r"[0-9a-f]{32}", name), "无效的版本目录")
     directory = root / "releases" / name
-    require(not directory.is_symlink() and directory.is_dir(), "版本目录缺失或无效")
+    require(not directory.parent.is_symlink() and not directory.is_symlink() and directory.is_dir(),
+            "版本目录缺失或无效")
+    return directory
+
+
+@contextmanager
+def release_lock(directory, *, retiring=False):
+    # Protect the JVM's lazy reads even when two newer releases are installed.
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, (fcntl.LOCK_EX | fcntl.LOCK_NB) if retiring else fcntl.LOCK_SH)
+        require(os.path.samestat(directory.lstat(), os.fstat(fd)), "版本目录已更换")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def verify_release(root, release):
+    directory = release_directory(root, release)
     modules = release["modules"]
     require(isinstance(modules, dict) and "Closure.jar" in modules and len(modules) > 1,
             "运行依赖清单不完整")
@@ -83,11 +103,12 @@ def launch(root, args, started):
     runtime = Path(selected).expanduser().resolve(strict=True)
     require(runtime.is_dir(), "原运行目录不可用，请检查 --runtime-directory")
     release = state["current"]
-    modules = verify_release(root, release)
-    argv = command(release, modules, runtime, args.smoke)
-    elapsed = round((time.monotonic() - started) * 1000)
-    print(f"CLOSURE_DESKTOP_READY mode=installed-jvm preparation_ms={elapsed}", flush=True)
-    return subprocess.call(argv, cwd=runtime)
+    with release_lock(release_directory(root, release)):
+        modules = verify_release(root, release)
+        argv = command(release, modules, runtime, args.smoke)
+        elapsed = round((time.monotonic() - started) * 1000)
+        print(f"CLOSURE_DESKTOP_READY mode=installed-jvm preparation_ms={elapsed}", flush=True)
+        return subprocess.call(argv, cwd=runtime)
 
 
 def main():
