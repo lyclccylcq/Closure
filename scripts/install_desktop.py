@@ -135,7 +135,7 @@ def prune_releases(root, old, current, previous):
             if any(path.is_relative_to(directory) for path in runtimes):
                 continue
             receipt = directory / RECEIPT
-            if receipt.is_symlink():
+            if receipt.is_symlink() or (receipt.exists() and not receipt.is_file()):
                 continue
             if receipt.is_file():
                 candidate = json.loads(receipt.read_bytes())
@@ -160,7 +160,7 @@ def prune_releases(root, old, current, previous):
                 os.unlink(RECEIPT, dir_fd=fd)
                 directory.rmdir()
             print("CLOSURE_RELEASE_REMOVED " + name)
-        except (OSError, ValueError, KeyError, TypeError, ReleaseError) as error:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             print(f"暂缓清理旧版本 {name}，{error}", file=sys.stderr)
 
 
@@ -216,7 +216,7 @@ def install(root, modules, java, runtime):
     if previous:
         try:
             prune_releases(root, old, release, previous)
-        except (OSError, ValueError, KeyError, TypeError, ReleaseError) as error:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             print(f"安装已完成，暂缓清理旧版本，{error}", file=sys.stderr)
     return release["id"]
 

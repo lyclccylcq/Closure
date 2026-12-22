@@ -65,7 +65,7 @@ def release_lock(directory, *, retiring=False):
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, (fcntl.LOCK_EX | fcntl.LOCK_NB) if retiring else fcntl.LOCK_SH)
-        require(directory.samefile(fd), "版本目录已更换")
+        require(os.path.samestat(directory.lstat(), os.fstat(fd)), "版本目录已更换")
         yield fd
     finally:
         os.close(fd)

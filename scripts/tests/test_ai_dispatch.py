@@ -683,13 +683,18 @@ else:
         self.assertEqual((self.repo / "target/classes/App.class").read_text(), "private")
         for log in result["delivery_checks"]:
             self.assertEqual(hashlib.sha256(Path(log["log_path"]).read_bytes()).hexdigest(), log["sha256"])
+        (worker / "classes").mkdir()
+        (worker / "classes/manual.class").write_text("later build")
         again = self.command("cleanup", "--run", run)
-        self.assertEqual(again["build_cleanup"]["status"], "DONE")
-        self.assertEqual(again["build_cleanup"]["removed"], [])
+        self.assertEqual(again["build_cleanup"], result["build_cleanup"])
+        self.assertEqual((worker / "classes/manual.class").read_text(), "later build")
 
     def test_failed_main_keeps_diagnostic_outputs(self):
         state, worker, delivery = self.build_fixture(main_ci_fail=True)
-        result = self.command("finalize", "--run", state["run_dir"], ok=False)
+        proc = subprocess.run([sys.executable, "scripts/ai_dispatch.py", "finalize", "--run", state["run_dir"]],
+                              cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        result = json.loads(proc.stdout)
         self.assertEqual(result["status"], "DELIVERY_FAILED")
         for target in worker, delivery:
             self.assertTrue((target / "classes/App.class").is_file())
@@ -708,6 +713,20 @@ else:
         self.assertTrue(link.is_symlink())
         self.assertEqual(outside.read_text(), "protected")
         link.unlink()
+        displaced = delivery.with_name("saved-build")
+        delivery.rename(displaced)
+        try:
+            delivery.symlink_to(displaced, target_is_directory=True)
+            self.assertEqual(self.command("cleanup", "--run", run)["build_cleanup"]["status"], "PENDING")
+            self.assertTrue((displaced / "classes/App.class").is_file())
+        finally:
+            delivery.unlink()
+            displaced.rename(delivery)
+        icon = delivery / "classes/icon.png"
+        icon.write_text("edit")  # Same size as the tracked resource.
+        self.assertEqual(self.command("cleanup", "--run", run)["build_cleanup"]["status"], "PENDING")
+        self.assertEqual(icon.read_text(), "edit")
+        icon.write_text("copy")
         for path in (delivery / "classes/notes.txt", worker.parent / "uncommitted.txt"):
             path.write_text("mine")
             retry = self.command("cleanup", "--run", run)

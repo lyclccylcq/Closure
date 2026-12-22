@@ -7,6 +7,7 @@ completion policy can authorize guarded CI checks, merging and delivery validati
 """
 import argparse
 import contextlib
+import filecmp
 import fnmatch
 import io
 import json
@@ -664,17 +665,18 @@ def compiler_outputs(checkout, expected_head):
             if entry.is_dir():
                 continue
             rel = entry.relative_to(directory)
+            need(entry.is_file(), "unexpected file type in " + name)
             if name in resources:
                 source = checkout / resources[name] / rel
-                known = entry.suffix == ".class" or (source.is_file() and not source.is_symlink()
-                         and source.stat().st_size == entry.stat().st_size)
+                known = entry.suffix == ".class" or (
+                    source.is_file() and source.resolve() == source and filecmp.cmp(source, entry, shallow=False))
             elif name == "maven-status":
                 known = entry.name in ("createdFiles.lst", "inputFiles.lst")
             elif name == "maven-archiver":
                 known = rel == Path("pom.properties")
             else:
                 known = entry.suffix == ".java" and rel.parts[0] in ("annotations", "test-annotations")
-            need(known and entry.is_file(), "unrecognized file in " + name)
+            need(known, "unrecognized file in " + name)
         paths.append(directory)
     # The installed modules live elsewhere. Never glob for arbitrary user JARs.
     metadata = target / "maven-archiver/pom.properties"
@@ -702,6 +704,14 @@ def cleanup_builds(state):
              and str(worker) == state["workspace"] and str(delivery) == state["delivery_workspace"],
              "unexpected run layout")
         merge = state["merge_commit_sha"]
+        need(re.fullmatch(r"[0-9a-f]{40}", merge) and worker.resolve() == worker and delivery.resolve() == delivery,
+             "invalid merge or redirected checkout")
+        common = git(root(), "rev-parse", "--path-format=absolute", "--git-common-dir")
+        for checkout in (worker, delivery):
+            need(git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") == common,
+                 "cleanup checkout does not belong to this controller")
+        need(git(delivery, "rev-parse", "--abbrev-ref", "HEAD").strip() == b"HEAD",
+             "cleanup requires the detached delivery")
         ci = state["main_ci"]
         need(state["post_merge_checks_pending"] is False and ci["headSha"] == merge
              and ci["status"] == "completed" and ci["conclusion"] == "success",
@@ -730,7 +740,10 @@ def cleanup_builds(state):
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, workflow.ContractError) as error:
         result["reason"] = str(error)
     state["build_cleanup"] = result
-    save(state)
+    try:
+        save(state)
+    except OSError as error:
+        print(f"Delivery complete, cannot persist cleanup record: {error}", file=sys.stderr)
     return state
 
 
@@ -852,6 +865,8 @@ def operate(args):
     with lock(state["run_dir"]):
         state = load_state(args.run)
         if args.command == "cleanup":
+            if state["status"] == "COMPLETE" and state.get("build_cleanup", {}).get("status") == "DONE":
+                return state  # A retry must not discard evidence or clean a later manual build.
             return cleanup_builds(state)
         try:
             return {"review": apply_review, "repair": repair, "publish": publish, "finalize": finalize}[args.command](state, args)
