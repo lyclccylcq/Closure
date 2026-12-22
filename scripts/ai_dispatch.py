@@ -666,7 +666,9 @@ def compiler_outputs(checkout, expected_head):
                 continue
             rel = entry.relative_to(directory)
             need(entry.is_file(), "unexpected file type in " + name)
-            if name in resources:
+            if name == "test-classes" and rel == Path("META-INF/jpms.args"):
+                known = True  # Maven compiler plugin's module-path arguments.
+            elif name in resources:
                 source = checkout / resources[name] / rel
                 known = entry.suffix == ".class" or (
                     source.is_file() and source.resolve() == source and filecmp.cmp(source, entry, shallow=False))

@@ -648,6 +648,7 @@ else:
         self.write("src/main/resources/icon.png", "copy")
         outputs = {
             "classes/App.class": "app", "classes/icon.png": "copy", "test-classes/Case.class": "test",
+            "test-classes/META-INF/jpms.args": "--patch-module",
             "generated-sources/annotations/T.java": "class T {}",
             "generated-test-sources/test-annotations/Test.java": "class Test {}",
             "maven-archiver/pom.properties": "artifactId=Closure\ngroupId=com.example\nversion=1.0-SNAPSHOT\n",
