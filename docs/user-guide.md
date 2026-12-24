@@ -352,7 +352,7 @@ CLOSURE_SPEECH_TIMING=true "$HOME/Library/Application Support/Closure/Desktop/�
 
 ### Fish 云端语音
 
-使用[可露希尔社区音源](https://fish.audio/m/4632f51d7f524e6da1952135e498a6a3)，无需下载模型权重或准备本地参考录音。需要自己的 Fish API key；账号权限、限额和计费以服务商为准，应用不会自动更换型号。
+使用[可露希尔社区音源](https://fish.audio/m/4632f51d7f524e6da1952135e498a6a3)，无需下载模型权重或准备本地参考录音。需要自己的 Fish API key；账号权限、限额和计费以服务商为准。免费请求失败后不会自动转到付费服务。
 
 在项目根目录复制配置模板。
 
@@ -364,12 +364,12 @@ chmod 600 config/local-fish-voice.properties
 只在本机编辑 `config/local-fish-voice.properties`，填写 `fish.apiKey`。默认配置为：
 
 ```properties
-fish.model=s2.1-pro-free
+fish.model=s3-pro-free
 fish.referenceId=4632f51d7f524e6da1952135e498a6a3
 voice.autoSpeak=true
 ```
 
-`s2.1-pro-free` 是完整型号名。配置完成后退出已有桌宠，再用下方脚本启动。这个入口为当前进程选择 Fish，默认使用 `s2.1-pro-free`，并关闭本地语音服务自动启动。
+旧配置和启动器里的 `s2.1-pro-free` 会自动映射到新的免费型号 `s3-pro-free`，无需重填密钥。配置完成后退出已有桌宠，再用下方脚本启动。此入口仅为当前进程选择 Fish，并关闭本地语音服务自动启动。
 
 ```bash
 bash deploy/tts/start-fish-preview.sh
@@ -377,7 +377,7 @@ bash deploy/tts/start-fish-preview.sh
 
 可通过 `CLOSURE_FISH_MODEL=drama-3` 显式选择 Drama3。型号、环境变量、错误处理和本地语音入口见 [Fish 接入说明](../deploy/tts/FISH.md)。
 
-Fish 路径会朗读一次时段天气启动问候，替换旧固定开场录音。主动聊天、余额汇报、重置提醒、GitHub 速报及未缓存的固定触碰台词使用当前语音服务；Tibo 自动提醒与手动检查都可朗读，后台闲聊和普通日程提醒仍只显示文字。项目已附带六条默认声线的固定触碰音频，精确匹配相同公共请求身份时直接播放，不请求云端。其他声线的固定台词首次成功生成后仍保存在被 Git 忽略的 `.runtime/fish-voice/fixed-lines/`，之后复用同一份音频。普通聊天、天气问候、余额汇报、重置提醒与 GitHub 速报实时合成，不写入固定台词缓存；相同文字重新合成时可能有不同读法。
+Fish 路径会朗读一次时段天气启动问候，替换旧固定开场录音。主动聊天、余额汇报、重置提醒、GitHub 速报及未缓存的固定触碰台词使用当前语音服务；Tibo 自动提醒与手动检查都可朗读，后台闲聊和普通日程提醒仍只显示文字。项目已附带六条默认声线的固定触碰音频，使用默认端点、免费档和默认音源时直接播放原有录音，不请求云端。其他声线的固定台词首次成功生成后仍保存在被 Git 忽略的 `.runtime/fish-voice/fixed-lines/`，之后复用同一份音频。普通聊天、天气问候、余额汇报、重置提醒与 GitHub 速报实时合成，不写入固定台词缓存；相同文字重新合成时可能有不同读法。
 
 ### GPT-SoVITS 与本地 Qwen
 

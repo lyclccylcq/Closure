@@ -304,7 +304,9 @@ public final class FishAudioClient implements VoiceSynthesisClient {
             throw invalidAudio("WAV 长度不完整");
         }
         // Mutate only after the entire structure and the PCM payload have passed validation.
-        if (fish || unknownLength(header.dataSize)) writeInt(wav, header.dataOffset + 4, wav.length - header.dataOffset - 8L);
+        if (fish || unknownLength(header.dataSize)) {
+            writeInt(wav, header.dataOffset + 4, wav.length - header.dataOffset - 8L);
+        }
         if (fish || unknownLength(header.riffSize)) writeInt(wav, 4, wav.length - 8L);
     }
 
