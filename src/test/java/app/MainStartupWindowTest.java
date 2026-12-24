@@ -94,6 +94,19 @@ class MainStartupWindowTest {
             assertTrue(Arrays.asList((String[]) field(pet, "INTERACTION_BUBBLE_LINES")).contains(ordinary));
             assertEquals(List.of(eve, christmas, ordinary), spoken);
             assertEquals(List.of(AnimationType.HAPPY, AnimationType.HAPPY, AnimationType.TAP), actions);
+            date.set(LocalDate.of(2027, 2, 6));
+            String spring = clickAndReadBubble(pet);
+            assertTrue(spring.contains("春节"));
+            speech.setMuted(true);
+            String quietSpring = clickAndReadBubble(pet);
+            assertTrue(quietSpring.contains("春节"));
+            assertNotEquals(spring, quietSpring);
+            speech.setMuted(false);
+            date.set(LocalDate.of(2027, 4, 5));
+            String qingming = clickAndReadBubble(pet);
+            assertTrue(qingming.contains("清明"));
+            assertEquals(List.of(eve, christmas, ordinary, spring, qingming), spoken);
+            assertEquals(List.of(AnimationType.HAPPY, AnimationType.TAP), actions.subList(3, actions.size()));
             assertNull(swing(() -> field(pet, "workbenchWindow")));
         } finally {
             swing(() -> { pet.dispose(); return null; });

@@ -212,6 +212,8 @@ def groups_for(path, dependency_delta=None):
         return {"workflow"}, []
     if path in {"pom.xml", "src/main/java/module-info.java"}:
         if path == "pom.xml" and dependency_delta:
+            if dependency_delta == {"lunar"}:
+                return {"holiday-touch", "build"}, []
             if dependency_delta <= {"sqlite-jdbc"}:
                 return {"conversation-memory", "build"}, []
             if dependency_delta <= {"spine-libgdx", "gdx"}:
@@ -321,7 +323,8 @@ def groups_for(path, dependency_delta=None):
             return {"funds-format"}, []
         if path == "src/main/java/app/ui/PetWindow.java":
             return {"pet-window", "startup"}, []
-        if path in {"src/main/java/app/ui/HolidayGreetings.java", "src/test/java/app/ui/HolidayGreetingsTest.java"}:
+        if path in {"src/main/java/app/ui/HolidayGreetings.java", "src/test/java/app/ui/HolidayGreetingsTest.java",
+                    "src/main/resources/META-INF/licenses/lunar-java.txt"}:
             return {"holiday-touch"}, []
         if path in {"src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
                     "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"}:
@@ -551,6 +554,11 @@ def java_scopes(root, paths, base, head):
         if comments_only(before, after):
             overrides[path] = set()
             reasons[path] = "Only comments or blank lines changed."
+        elif path == "src/main/java/module-info.java" and before != after and (
+                after.replace("    requires lunar;\n", "", 1) == before
+                or before.replace("    requires lunar;\n", "", 1) == after):
+            overrides[path] = {"holiday-touch", "build"}
+            reasons[path] = "Only the offline holiday calendar module changed. Verify startup and pet taps."
         elif monitor_entry_change(path, before, after):
             overrides[path] = {"reset-watch-window"} if path == PET else {"settings-menu"}
             reasons[path] = "Only the GitHub and reset entry and its notification bridge can differ."

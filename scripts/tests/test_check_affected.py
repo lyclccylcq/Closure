@@ -103,6 +103,18 @@ class DisplayScopeTests(unittest.TestCase):
              patch.object(checks, "git", side_effect=git):
             return checks.plan(checks.ROOT, {})
 
+    def test_calendar_module_only_targets_taps_and_startup_without_masking_other_module_changes(self):
+        module = "src/main/java/module-info.java"
+        before = "module example {\n    requires java.sql;\n}\n"
+        after = before.replace("    requires java.sql;", "    requires lunar;\n    requires java.sql;")
+        for changes in [(before, after), (after, before)]:
+            scope = self.scope({module: changes})
+            self.assertEqual(scope["groups"], ["build", "holiday-touch"])
+            self.assertTrue(scope["startup"])
+            self.assertEqual(scope["native"], ["MainStartupWindowTest"])
+        mixed = self.scope({module: (before, after.replace("java.sql", "org.xerial.sqlitejdbc"))})
+        self.assertIn("conversation-memory", mixed["groups"])
+
     def test_display_name_and_fixture_text_select_three_checks_without_startup(self):
         changes = {checks.WORKBENCH: (self.window, self.renamed),
                    checks.PET: ("/* Atlas */\nshow();", "/* Orbit */\nshow();"),
@@ -511,6 +523,11 @@ class SelectionTests(unittest.TestCase):
         self.assertCountEqual(scope["java"], ["app.ui.HolidayGreetingsTest", "app.service.ChatSpeechControllerTest",
                                              "app.voice.BundledFixedPhrasesTest"])
         self.assertIn("app.ui.HolidayGreetingsTest", checks.select(["src/main/java/app/ui/PetWindow.java"])["java"])
+        calendar = checks.select(["pom.xml", "src/main/resources/META-INF/licenses/lunar-java.txt"],
+                                 dependency_delta={"lunar"})
+        self.assertTrue(calendar["startup"])
+        self.assertEqual(calendar["java"], scope["java"])
+        self.assertEqual(calendar["native"], scope["native"])
 
     def test_desktop_bubble_changes_only_select_its_native_layout_check(self):
         scope = checks.select(["src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",

@@ -1,4 +1,5 @@
 module com.example.closure {
+    requires lunar;
     requires java.sql;
     requires org.xerial.sqlitejdbc;
     requires javafx.controls;
