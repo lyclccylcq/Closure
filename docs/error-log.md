@@ -8,10 +8,14 @@
 
 ## ERR-0001 · Fish 播报提示「WAV 长度不完整」
 
-**2026-12-24 · 已定位**　[任务 TASK-0106](ai/tasks/TASK-0106.json) · 发现于 `ed95351`
+**2026-12-24 · 已修复，离线回归通过**　[任务 TASK-0106](ai/tasks/TASK-0106.json) · 发现于 `ed95351`
 
 **影响**　使用 Fish 朗读动态文本时，三次请求均收到 HTTP 200，随后出现 `CLOSURE_FISH_WAV_REJECTED`。音频未交给播放器。内置触碰台词无需经过云端合成，单靠触碰无法验证动态播报。
 
 **证据**　三次响应分别为 778386、1704082、704658 字节，`riff_size` 均为 `4294967178`。当时的 `data_size=-1` 表示固定偏移 36 处没有 `data` 标记。旧版只识别 `4294967076` 与 `4294967040` 这一对 Fish 占位值，遇到不同头长就按普通文件长度拒绝。
 
 **复现**　在标准 PCM 头的 `data` 前加入含填充共 102 字节的附加区块，保留数据长度占位值，相应增加 RIFF 长度。旧版按上述三组长度均能复现。该区块用于模拟现场特征，现场没有保存音频或区块内容。
+
+**处理**　[Fish 客户端](../src/main/java/app/voice/FishAudioClient.java)完整接收响应后按区块边界定位 `data`，核对占位长度与实际偏移，校验 PCM 后再回填长度。诊断新增 `data_offset`。同次更新兼容了[免费型号迁移](../deploy/tts/FISH.md)，无需更换密钥。
+
+**验证**　[回归用例](../src/test/java/app/voice/FishAudioClientTest.java) `extendedFishHeadersAtReportedLengthsReachTheDecoderWithOriginalPcm` 核对三种长度的解码帧数和内容。错误占位值、传输截断、空数据、半个样本及错误格式仍会被拒绝。macOS 上的 JavaFX 播放器已识别三组模拟文件的时长。未调用真实云端合成，未进行听感验收。

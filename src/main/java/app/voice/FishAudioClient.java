@@ -249,7 +249,7 @@ public final class FishAudioClient implements VoiceSynthesisClient {
         long dataSize = -1;
 
         WavHeader(byte[] wav) {
-            riffSize = wav.length >= 8 ? unsignedInt(wav, 4) : -1;
+            riffSize = wav.length >= 12 && tag(wav, 0, "RIFF") && tag(wav, 8, "WAVE") ? unsignedInt(wav, 4) : -1;
         }
 
         String diagnostics() {
@@ -263,7 +263,7 @@ public final class FishAudioClient implements VoiceSynthesisClient {
 
     /** Accept complete PCM WAV, repairing only conventional unknown-length streaming headers at EOF. */
     private static void validateWav(byte[] wav, WavHeader header) {
-        if (wav.length < 44 || !tag(wav, 0, "RIFF") || !tag(wav, 8, "WAVE")) {
+        if (wav.length < 44 || header.riffSize < 0) {
             throw invalidAudio("不是有效的 WAV");
         }
         boolean format = false;

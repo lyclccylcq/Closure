@@ -178,17 +178,27 @@ class FishAudioClientTest {
 
     @Test
     void documentedFishPlaceholderWaitsForCleanHttpEndThenBecomesPlayableWav() throws Exception {
-        byte[] placeholder = fishPlaceholderWav();
+        checkChunkedResponse(fishPlaceholderWav(), 44, wav());
+    }
+
+    @Test
+    void extendedFishPlaceholderAlsoWaitsForCleanHttpEnd() throws Exception {
+        byte[] input = extendedWav(93, 154);
+        byte[] expected = littleEndian(input.clone()).putInt(4, 146).putInt(142, 8).array();
+        checkChunkedResponse(input, 146, expected);
+    }
+
+    private void checkChunkedResponse(byte[] placeholder, int headerBytes, byte[] expected) throws Exception {
         CountDownLatch headerSent = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         start(exchange -> {
             exchange.sendResponseHeaders(200, 0);
             try (var output = exchange.getResponseBody()) {
-                output.write(placeholder, 0, 44);
+                output.write(placeholder, 0, headerBytes);
                 output.flush();
                 headerSent.countDown();
                 await(release);
-                output.write(placeholder, 44, placeholder.length - 44);
+                output.write(placeholder, headerBytes, placeholder.length - headerBytes);
             }
         });
         var pending = client().synthesize(request("第一句。第二句？"));
@@ -197,7 +207,7 @@ class FishAudioClientTest {
             assertFalse(pending.isDone(), "Header alone must not become a playable result");
         } finally { release.countDown(); }
         Path file = ((FileTtsAudioResult) pending.get(3, TimeUnit.SECONDS)).getAudioFile();
-        assertArrayEquals(wav(), Files.readAllBytes(file));
+        assertArrayEquals(expected, Files.readAllBytes(file));
         assertEquals(1, calls.get());
         Files.delete(file);
         assertDirectoryEmpty();
