@@ -23,7 +23,6 @@ import java.util.function.Function;
 /** One complete hosted WAV per utterance; no synthesis on readiness and no automatic retries. */
 public final class FishAudioClient implements VoiceSynthesisClient {
     static final int MAX_WAV_BYTES = 32 * 1024 * 1024;
-    private static final long FISH_STREAM_RIFF_SIZE = 0xffff_ff24L;
     private static final long FISH_STREAM_DATA_SIZE = 0xffff_ff00L;
     private final FishAudioConfig config;
     private final HttpClient httpClient;
@@ -124,17 +123,16 @@ public final class FishAudioClient implements VoiceSynthesisClient {
                     long declaredLength = response.headers().firstValueAsLong("Content-Length").orElse(-1);
                     if (declaredLength > MAX_WAV_BYTES) throw invalidAudio("音频超过大小上限");
                     byte[] wav = readBounded(stream, completion);
-                    long originalRiffSize = wav.length >= 8 ? unsignedInt(wav, 4) : -1;
-                    long originalDataSize = wav.length >= 44 && tag(wav, 36, "data") ? unsignedInt(wav, 40) : -1;
+                    if (declaredLength >= 0 && declaredLength != wav.length) throw invalidAudio("HTTP 音频长度不完整");
+                    WavHeader header = new WavHeader(wav);
                     try {
-                        validateWav(wav);
+                        validateWav(wav, header);
                     } catch (VoiceSynthesisException invalid) {
-                        System.out.println("CLOSURE_FISH_WAV_REJECTED bytes=" + wav.length
-                                + " riff_size=" + originalRiffSize + " data_size=" + originalDataSize);
+                        System.out.println("CLOSURE_FISH_WAV_REJECTED bytes=" + wav.length + header.diagnostics());
                         throw invalid;
                     }
-                    if (originalRiffSize == FISH_STREAM_RIFF_SIZE) {
-                        System.out.println("CLOSURE_FISH_WAV_PLACEHOLDER_NORMALIZED bytes=" + wav.length);
+                    if (header.dataSize == FISH_STREAM_DATA_SIZE) {
+                        System.out.println("CLOSURE_FISH_WAV_PLACEHOLDER_NORMALIZED bytes=" + wav.length + header.diagnostics());
                     }
                     if (completion.isDone()) return;
                     temporary = temporaryDirectory == null ? Files.createTempFile("closure-fish-", ".wav")
@@ -178,10 +176,13 @@ public final class FishAudioClient implements VoiceSynthesisClient {
         if (request.getText().codePointCount(0, request.getText().length()) > 2000) {
             return CompletableFuture.failedFuture(new VoiceSynthesisException("Fish 单次朗读不能超过 2000 字。"));
         }
-        String identity = config.getBaseUri() + "\n" + config.getModel() + "\n" + requestJson(request.getText());
-        if (bundledPhrases != null && bundledPhrases.containsIdentity(identity)) {
-            return deliverAudio(bundledPhrases.render(identity, temporaryDirectory), consumer);
+        if (bundledPhrases != null && config.usesBundledVoice()) {
+            String bundledIdentity = BundledFixedPhrases.identity(request.getText());
+            if (bundledPhrases.containsIdentity(bundledIdentity)) {
+                return deliverAudio(bundledPhrases.render(bundledIdentity, temporaryDirectory), consumer);
+            }
         }
+        String identity = config.getBaseUri() + "\n" + config.getModel() + "\n" + requestJson(request.getText());
         return deliverAudio(fixedPhraseCache.synthesize(identity, () -> allowSynthesis ? synthesize(request)
                 : CompletableFuture.failedFuture(new VoiceSynthesisException("固定台词缓存未命中，未请求云端。"))), consumer);
     }
@@ -241,34 +242,46 @@ public final class FishAudioClient implements VoiceSynthesisClient {
         return output.toByteArray();
     }
 
-    /** Accept complete PCM WAV, repairing only conventional unknown-length streaming headers at EOF. */
+    /** Original length fields only. Never log chunk contents or assume a 44-byte header. */
+    private static final class WavHeader {
+        final long riffSize;
+        int dataOffset = -1;
+        long dataSize = -1;
+
+        WavHeader(byte[] wav) {
+            riffSize = wav.length >= 12 && tag(wav, 0, "RIFF") && tag(wav, 8, "WAVE") ? unsignedInt(wav, 4) : -1;
+        }
+
+        String diagnostics() {
+            return " riff_size=" + riffSize + " data_size=" + dataSize + " data_offset=" + dataOffset;
+        }
+    }
+
     static void validateWav(byte[] wav) {
-        if (wav.length < 44 || !tag(wav, 0, "RIFF") || !tag(wav, 8, "WAVE")) {
+        validateWav(wav, new WavHeader(wav));
+    }
+
+    /** Accept complete PCM WAV, repairing only conventional unknown-length streaming headers at EOF. */
+    private static void validateWav(byte[] wav, WavHeader header) {
+        if (wav.length < 44 || header.riffSize < 0) {
             throw invalidAudio("不是有效的 WAV");
         }
-        long riffSize = unsignedInt(wav, 4);
-        // Fish's documented streaming header uses this exact size pair even for
-        // buffered responses. Repair it only after readBounded reaches clean HTTP EOF.
-        if (riffSize == FISH_STREAM_RIFF_SIZE) {
-            if (wav.length <= 44 || !tag(wav, 12, "fmt ") || unsignedInt(wav, 16) != 16
-                    || !tag(wav, 36, "data") || unsignedInt(wav, 40) != FISH_STREAM_DATA_SIZE) {
-                throw invalidAudio("Fish 流式 WAV 占位头不完整");
-            }
-            writeInt(wav, 4, wav.length - 8L);
-            writeInt(wav, 40, wav.length - 44L);
-            riffSize = wav.length - 8L;
-        }
-        if (!unknownLength(riffSize) && riffSize != wav.length - 8L) throw invalidAudio("WAV 长度不完整");
         boolean format = false;
-        boolean data = false;
         int offset = 12;
         while (offset < wav.length) {
             if (wav.length - offset < 8) throw invalidAudio("WAV 区块不完整");
             long size = unsignedInt(wav, offset + 4);
-            boolean isData = tag(wav, offset, "data");
-            if (isData && unknownLength(size)) {
-                size = wav.length - offset - 8L;
-                writeInt(wav, offset + 4, size);
+            if (tag(wav, offset, "data")) {
+                if (!format || header.dataOffset >= 0) throw invalidAudio("WAV 数据区块顺序错误或重复");
+                header.dataOffset = offset;
+                header.dataSize = size;
+                // RIFF excludes its first 8 bytes and includes the 8-byte data chunk header.
+                // Their sizes cancel, so the difference must equal the actual offset of 'data'.
+                if (size == FISH_STREAM_DATA_SIZE && header.riffSize != size + offset) {
+                    throw invalidAudio("Fish 流式 WAV 占位头不匹配");
+                }
+                if (size == FISH_STREAM_DATA_SIZE || unknownLength(size)) size = wav.length - offset - 8L;
+                if (size == 0 || (size & 1) != 0) throw invalidAudio("WAV 没有完整 PCM 音频");
             }
             long next = offset + 8L + size + (size & 1);
             if (next > wav.length) throw invalidAudio("WAV 区块被截断");
@@ -282,14 +295,19 @@ public final class FishAudioClient implements VoiceSynthesisClient {
                     throw invalidAudio("仅支持 44.1kHz 单声道 PCM16 WAV");
                 }
                 format = true;
-            } else if (isData) {
-                if (!format || data || size == 0 || (size & 1) != 0) throw invalidAudio("WAV 没有完整 PCM 音频");
-                data = true;
             }
             offset = (int) next;
         }
-        if (!format || !data) throw invalidAudio("WAV 缺少声音数据");
-        if (unknownLength(riffSize)) writeInt(wav, 4, wav.length - 8L);
+        if (header.dataOffset < 0) throw invalidAudio("WAV 缺少声音数据");
+        boolean fish = header.dataSize == FISH_STREAM_DATA_SIZE;
+        if (!fish && !unknownLength(header.riffSize) && header.riffSize != wav.length - 8L) {
+            throw invalidAudio("WAV 长度不完整");
+        }
+        // Mutate only after the entire structure and the PCM payload have passed validation.
+        if (fish || unknownLength(header.dataSize)) {
+            writeInt(wav, header.dataOffset + 4, wav.length - header.dataOffset - 8L);
+        }
+        if (fish || unknownLength(header.riffSize)) writeInt(wav, 4, wav.length - 8L);
     }
 
     private static boolean unknownLength(long size) { return size == 0xffffffffL || size == 0x7fffffffL; }

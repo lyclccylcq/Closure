@@ -377,6 +377,17 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(any("GptSovits" in name or "Qwen" in name for name in voice["java"]))
         self.assertEqual(voice["native"], []); self.assertTrue(voice["build"])
 
+    def test_fish_preview_uses_the_offline_script_and_voice_checks(self):
+        for path in ("config/fish-voice.example.properties", "deploy/tts/start-fish-preview.sh",
+                     "deploy/tts/FishVoiceSmoke.java"):
+            scope = checks.select([path])
+            self.assertEqual(["bundled-voice"], scope["groups"])
+            self.assertEqual(["scripts.tests.test_fish_preview"], scope["python"])
+            self.assertIn("app.voice.FishAudioConfigTest", scope["java"])
+            self.assertIn("app.voice.FishAudioClientTest", scope["java"])
+            self.assertEqual([], scope["native"])
+            self.assertFalse(scope["startup"])
+
     def test_settings_popup_has_a_dedicated_native_scope_without_backends(self):
         scope = checks.select(["src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
                                "src/main/resources/ui/settings-menu.css",

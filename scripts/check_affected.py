@@ -229,6 +229,9 @@ def groups_for(path, dependency_delta=None):
         return {"model", "import", "launcher"}, []
     if path == "scripts/import_workbench_mascot.py":
         return {"mascot"}, []
+    if path in {"config/fish-voice.example.properties", "deploy/tts/start-fish-preview.sh",
+                "deploy/tts/FishVoiceSmoke.java"}:
+        return {"bundled-voice"}, ["test_fish_preview"]
     if path == "deploy/tts/qwen_runtime.py":
         return {"qwen-consistency"}, []
     if path.startswith("scripts/"):

@@ -1,8 +1,8 @@
-# Fish 云端语音：默认免费 S2.1
+# Fish 云端语音：默认使用免费版 S3 Pro
 
-本接入默认使用 Fish 云端的 `s2.1-pro-free` 和用户指定的[可露希尔社区音源](https://fish.audio/m/4632f51d7f524e6da1952135e498a6a3)，固定 `reference_id=4632f51d7f524e6da1952135e498a6a3`。`drama-3` 保留为明确选择的付费备选。此处不下载模型、参考录音，也不继续训练当前 Qwen；听感由用户验收。
+本接入默认使用 Fish 云端的 `s3-pro-free` 和用户指定的[可露希尔社区音源](https://fish.audio/m/4632f51d7f524e6da1952135e498a6a3)，固定 `reference_id=4632f51d7f524e6da1952135e498a6a3`。`drama-3` 保留为明确选择的付费备选。此处不下载模型、参考录音，也不继续训练当前 Qwen；听感由用户验收。
 
-按当前[官方型号说明](https://docs.fish.audio/developer-guide/models-pricing/models-overview)，`s2.1-pro-free` 与付费 `s2.1-pro` 使用同一模型，免费版受公平使用限制，不保证首音延迟。[官方计价](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)中前者为 $0，后者仍收费。选择免费版必须使用完整的 `s2.1-pro-free`，不能省略 `-free`。
+Fish 于 2026 年 12 月 2 日[更新了免费型号](https://docs.fish.audio/developer-guide/getting-started/changelog)。新安装使用完整的 `s3-pro-free`。已有启动器和配置文件中的 `s2.1-pro-free` 会在发出请求前映射为 `s3-pro-free`，无需修改密钥。免费版受公平使用限制，价格与可用期以[官方计价](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)为准。
 
 ## 准备 API key
 
@@ -28,7 +28,7 @@ open -e config/local-fish-voice.properties
 bash deploy/tts/start-fish-preview.sh
 ```
 
-预览入口仅为这次进程设置 `CLOSURE_VOICE_BACKEND=fish`，默认显式设置 `CLOSURE_FISH_MODEL=s2.1-pro-free`，并关闭本地 Qwen/GPT-SoVITS 自动启动；它不会修改原启动入口或现有语音配置。需要 Java 21；脚本优先使用已选中的 Java 21，macOS 上也可自动查找已安装版本。
+预览入口仅为这次进程设置 `CLOSURE_VOICE_BACKEND=fish`，默认显式设置 `CLOSURE_FISH_MODEL=s3-pro-free`，并关闭本地 Qwen/GPT-SoVITS 自动启动；它不会修改原启动入口或现有语音配置。需要 Java 21；脚本优先使用已选中的 Java 21，macOS 上也可自动查找已安装版本。
 
 启动和就绪检查不合成云端预热语音。启动问候使用时段与天气短报；Tibo 自动提醒和手动播报走正式朗读通道，普通后台闲聊和日程提醒仍保持文字策略。主动聊天会发送文字到 Fish；点击桌宠的固定触碰台词仅在缓存未命中时合成。默认使用免费型号，明确选择 Drama3 时按 API 计费。每次新合成固定一个音源、一次请求，不自动重试或换模型，免费接口报错也不会转到付费型号。本版先完整接收 WAV 再播放，不承诺首音延迟。
 
@@ -38,9 +38,9 @@ bash deploy/tts/start-fish-preview.sh
 
 ## 日常入口与回退
 
-完成固定文本的真实合成和原生播放校验后，日常运行副本的 `启动可露.command` 显式选择 `fish` 和 `s2.1-pro-free`，原桌面入口名称保持不变。`启动可露-Drama3付费.command` 明确选择付费 Drama3；原 `启动可露-本地语音.command` 保留本地 Qwen/GPT-SoVITS。更换入口前先退出当前桌宠；原密钥配置、`local-voice.properties`、适配器和参考音频不作替换。
+已有的 `启动可露.command` 可继续使用。旧入口即使指定旧免费型号，更新后的客户端也会发送 `s3-pro-free`。如安装了单独的 `启动可露-Drama3付费.command` 或 `启动可露-本地语音.command`，它们分别保留付费 Drama3 和本地 Qwen/GPT-SoVITS。切换入口前先退出当前桌宠。
 
-启用会正常重启桌宠，进程内临时对话随重启清空。免费型号的安装与试听记录保存在 `.ai-workflow/fish-free-local/`；此前 Drama3 的记录保留在 `.ai-workflow/fish-activation-local/`。离线测试不代替真实账号或听音验收。
+切换程序版本后重新启动桌宠，在控制台查看 `CLOSURE_VOICE_CONFIGURED fish model=s3-pro-free`。这条记录只证明本地配置通过检查。
 
 付费型号返回 HTTP 402 时应检查 API 额度。免费型号失败时先确认完整型号、账号权限和使用限制，不自动充值、重试或切换付费服务。
 
@@ -51,18 +51,18 @@ bash deploy/tts/start-fish-preview.sh
 | 环境变量 | 配置项 | 默认值 |
 | --- | --- | --- |
 | `CLOSURE_FISH_API_KEY` | `fish.apiKey` | 必填 |
-| `CLOSURE_FISH_MODEL` | `fish.model` | `s2.1-pro-free` |
+| `CLOSURE_FISH_MODEL` | `fish.model` | `s3-pro-free` |
 | `CLOSURE_FISH_REFERENCE_ID` | `fish.referenceId` | 本页的社区音源 ID |
 | `CLOSURE_FISH_BASE_URL` | `fish.baseUrl` | `https://api.fish.audio` |
 | `CLOSURE_VOICE_AUTO_SPEAK` | `voice.autoSpeak` | `true` |
 | `CLOSURE_FISH_CONNECT_TIMEOUT_SECONDS` | `fish.connectTimeoutSeconds` | `10` |
 | `CLOSURE_FISH_REQUEST_TIMEOUT_SECONDS` | `fish.requestTimeoutSeconds` | `60` |
 
-客户端始终明确发送所选的完整 `model` 值。仅允许 `s2.1-pro-free` 与 `drama-3`，拼写错误及付费 `s2.1-pro` 会在本机拒绝，因为官方接口省略或拼错型号可能静默回退到付费 `s2.1-pro`。通用 `fish` 后端默认免费；旧 `fish-drama3` 后端别名保留原来的 Drama3 默认，显式模型环境变量优先。不混入本地参考录音或旧情绪 profile。
+客户端始终明确发送完整的 `model` 值。由于[官方接口](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)可能将拼写错误或省略的型号按付费 `s3-pro` 计费，应用会在本机拒绝未知型号及付费 `s2.1-pro`、`s3-pro`。通用 `fish` 后端默认免费。仅在明确指定 `drama-3` 或旧 `fish-drama3` 后端时使用付费 Drama3。模型环境变量优先于配置文件，配置文件优先于后端默认值。
 
-同一段文字重新合成可能出现不同读法；[官方采样参数](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)用于调节变化程度，并不保证逐次输出完全一致。TASK-0018 按“单次播放中途变调”的误解增加的口吻提示及采样、分段调整已撤回，免费 S2.1 和 Drama3 均恢复原请求参数，不强制朗读语气。
+语音请求保留相同音源和语速，不添加口吻提示。更换模型或再次生成同一段文字时，读法可能有变化。
 
-仓库现已附带桌宠的六条默认固定触碰语音及公开身份清单。未配置动态语音时，也可在开启朗读的状态下离线播放这六句；任意对话、天气或查账文本仍需已配置的语音服务。匹配默认端点、型号、音源与完整请求参数时直接使用内置 WAV；不复制密钥、私人生成音频或整个运行目录。其他声线的固定台词仍在首次成功合成后保存在被 Git 忽略的 `.runtime/fish-voice/fixed-lines/`；之后播放临时副本，播放清理不会删除缓存，重启后也可复用。文件名是端点、型号、音源、完整请求参数和文本的哈希，不保存密钥或明文索引。更换这些生成条件会产生新的缓存；普通聊天不写入此缓存。
+六条内置触碰台词保留最初的 S2.1 录音和清单。未配置动态语音，或在默认端点使用免费档与默认音源时，直接播放匹配的内置台词。其他固定台词成功生成后缓存在被 Git 忽略的 `.runtime/fish-voice/fixed-lines/`。缓存键包含端点、实际请求型号、音源、请求参数和文本的哈希。旧型号的派生缓存不会冒充新型号的生成结果，普通聊天不写入固定台词缓存。
 
 连续触碰触发相同台词时，共享尚未完成的首次生成。停止播放会取消当前播放等待，已发出的固定台词合成可以继续完成并保存，完成后不会补播已经取消的请求；普通聊天仍按原方式取消网络请求。失败音频不入缓存，不自动重试；损坏缓存仅在下一次主动触发时重新生成。磁盘不可写时，`CLOSURE_FISH_FIXED_CACHE_MEMORY_ONLY` 脱敏标记表示当前进程暂用内存复用，持久保存恢复前不保证重启后复用。
 
@@ -70,9 +70,11 @@ bash deploy/tts/start-fish-preview.sh
 
 离线检查只验证请求、WAV、错误、取消和播放生命周期，使用回环假服务与合成测试音频；不证明账号已认证、音源可调用或听感已验收。
 
-Fish 的[官方兼容性说明](https://docs.fish.audio/developer-guide/compat/capabilities#audio-formats)记录了流式 WAV 的固定占位长度（RIFF `4294967076`、data `4294967040`）。客户端在 HTTP 音频完整接收后，按实际字节数修复这一对规范占位值，再验证 PCM 格式和长度；普通有限长度不匹配、空音频、半个 PCM 样本和 HTTP 截断仍报错。格式诊断标记只记录头部长度值，不包含音频内容或密钥。
+Fish 的[兼容性说明](https://docs.fish.audio/developer-guide/compat/capabilities#audio-formats)列出了常见的 RIFF 和 data 占位长度。附加区块会改变 data 起点。完整接收 HTTP 响应后，客户端按区块长度和偶数字节对齐规则找到 data，校验 PCM 格式与样本完整性。对于 Fish 特有的占位头，仅在 data 长度为 `4294967040` 且 RIFF 长度等于它加上 data 标记偏移时回填实际长度。参见[报错登记 ERR-0001](../../docs/error-log.md)。
 
-`FishVoiceSmoke.java` 是仅供手动联调的独立诊断：`--check` 只通过应用正常配置读取器检查格式，不联网；`--render output.wav` 使用固定合成测试文字调用一次所选音源，不自动重试；`--fixed-replay output.wav` 仅允许免费 S2.1，以一条公开触碰台词取得首份音频（可来自内置资源），再验证删除播放副本后的再次复用及新客户端复用，后两次严格禁止缓存未命中时调用云端；`--playback generated.wav` 只用已保存的合成结果验证本机停止和完整重播，不再次调用云端。真实调用与主观听音状态分别记录，CI 不执行该诊断。控制台的 `CLOSURE_VOICE_CONFIGURED`、`CLOSURE_FISH_SYNTHESIS_REQUEST` 和 `CLOSURE_FISH_FIXED_CACHE_HIT` 只记录状态或计数，不包含密钥或对话内容。
+控制台的 `CLOSURE_FISH_WAV_PLACEHOLDER_NORMALIZED` 表示占位头已修正，`CLOSURE_FISH_WAV_REJECTED` 表示校验失败。诊断只记录字节数、原始长度字段及 data 标记偏移，尚未解析到的字段显示为 `-1`。
+
+`FishVoiceSmoke.java` 是仅供手动联调的独立诊断：`--check` 只通过应用正常配置读取器检查格式，不联网；`--render output.wav` 使用固定合成测试文字调用一次所选音源，不自动重试；`--fixed-replay output.wav` 仅允许免费 S3 Pro，以一条公开触碰台词取得首份音频（可来自内置资源），再验证删除播放副本后的再次复用及新客户端复用，后两次严格禁止缓存未命中时调用云端；`--playback generated.wav` 只用已保存的合成结果验证本机停止和完整重播，不再次调用云端。真实调用与主观听音状态分别记录，CI 不执行该诊断。控制台的 `CLOSURE_VOICE_CONFIGURED`、`CLOSURE_FISH_SYNTHESIS_REQUEST` 和 `CLOSURE_FISH_FIXED_CACHE_HIT` 只记录状态或计数，不包含密钥或对话内容。
 
 - [Drama3 官方文档](https://docs.fish.audio/features/text-to-speech/drama-3)
 - [Text to Speech API](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)

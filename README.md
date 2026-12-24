@@ -4,6 +4,7 @@
   <a href="#快速开始"><strong>快速开始</strong></a> ·
   <a href="#lambda">Lambda</a> ·
   <a href="docs/user-guide.md">使用指南</a> ·
+  <a href="docs/error-log.md">报错登记</a> ·
   <a href="https://github.com/lyclccylcq/Closure/issues">问题反馈</a>
 </p>
 
