@@ -79,8 +79,11 @@ GROUPS = {
                  "app/billing/PersistentAdminServiceTest.java", "app/billing/OpenAiFundsTest.java"], [],
                 ["AccountMenuWindowTest", "AccountManagerWindowTest", "AccountFundsWindowTest", "PersistentAdminRestartWindowTest"]),
     "funds-format": (["app/billing/BalanceReportTest.java"], [], ["AccountMenuWindowTest"]),
-    "pet-window": (["app/character/CharacterControllerTest.java", "app/character/DesktopRoamingControllerTest.java"], [],
+    "pet-window": (["app/character/CharacterControllerTest.java", "app/character/DesktopRoamingControllerTest.java",
+                    "app/ui/HolidayGreetingsTest.java"], [],
                    ["MainStartupWindowTest", "PetWorkbenchDockTest", "AccountMenuWindowTest"]),
+    "holiday-touch": (["app/ui/HolidayGreetingsTest.java", "app/service/ChatSpeechControllerTest.java",
+                       "app/voice/BundledFixedPhrasesTest.java"], [], ["MainStartupWindowTest"]),
     "speech-bubble": ([], [], ["PetSpeechBubbleWindowTest"]),
     "workflow": ([], ["test_check_affected", "test_ai_dispatch", "test_ai_workflow"], []),
     "selection": ([], ["test_check_affected"], []),
@@ -318,6 +321,8 @@ def groups_for(path, dependency_delta=None):
             return {"funds-format"}, []
         if path == "src/main/java/app/ui/PetWindow.java":
             return {"pet-window", "startup"}, []
+        if path in {"src/main/java/app/ui/HolidayGreetings.java", "src/test/java/app/ui/HolidayGreetingsTest.java"}:
+            return {"holiday-touch"}, []
         if path in {"src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
                     "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"}:
             return {"speech-bubble"}, []
@@ -403,7 +408,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     return {"groups": sorted(groups), "paths": sorted(set(paths)), "reasons": reasons,
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
-            "build": bool(direct_tests or groups & {"coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai",
+            "build": bool(direct_tests or groups & {"coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai", "holiday-touch",
                                     "chat", "dialogue", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "project-review", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
