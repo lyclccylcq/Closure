@@ -612,8 +612,8 @@ public class PetWindow extends JFrame {
 
     private void showInteractionSpeechBubble() {
         var greeting = holidayGreetings.next(interactionDate.get());
-        playAnimation(greeting.isPresent() ? AnimationType.HAPPY : AnimationType.TAP);
-        String interactionLine = greeting.orElseGet(this::randomInteractionLine);
+        playAnimation(greeting.map(HolidayGreetings.Greeting::animation).orElse(AnimationType.TAP));
+        String interactionLine = greeting.map(HolidayGreetings.Greeting::text).orElseGet(this::randomInteractionLine);
         showSpeechBubble(interactionLine);
         if (speechController != null) speechController.speakFixedPhrase(interactionLine);
     }
