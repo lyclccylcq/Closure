@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0107",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "给可露的桌面单击加上平安夜等节日祝福",
+  "objective": "节日里单击桌面可露，看到带有节日特色的祝福和开心动作。按本机日期切换，保留日常台词、静音设置和现有手势。",
+  "architecture": [
+    "Codex direct implementation。使用独立主线副本。按每次桌面普通单击时的本机日期匹配固定公历月日，按窗口轮换短句。",
+    "复用现有开心动作、文字气泡和固定触碰语音通道。保留常规六条录音、陪练入口、双击、拖动与工作台交互。",
+    "同步更新使用说明和精确测试映射。通过原生窗口、离线语音替身和日期边界校验，按受审提交核对 CI 并交付可运行桌面版。"
+  ],
+  "non_goals": [
+    "不引入在线日历、常驻定时任务、系统日期修改、农历推算或额外依赖。不新增音频和模型资源，不改服务、凭据或付费策略。验证不请求真实模型。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/HolidayGreetings.java",
+    "src/test/java/app/ui/HolidayGreetingsTest.java",
+    "src/test/java/app/MainStartupWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "12 月 24 日单击桌面可露出现平安夜祝福和开心动作。再次单击换一句，静音时可看文字，开声时沿用固定触碰播报。",
+      "verification": "在离线窗口发送单击，检查气泡、语音替身和静音。核对动作分支。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "支持平安夜、圣诞节、跨年夜、元旦、劳动节、儿童节、国庆节和万圣夜，跨天自动切换。其他日期保留原六句互动。",
+      "verification": "校验各节日轮换、跨午夜、跨年、闰日与普通日期，在同一窗口验证日期切换。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "保留双击 Lambda、陪练、拖动与工作台行为。说明触发方式、适用日期和离线范围。",
+      "verification": "复核手势分派和说明文档，检查窗口回归和影响范围映射。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "仅覆盖列明的公历日期。只有内置六句录音时，节日祝福以文字显示。开启动态语音时沿用用户已有服务与缓存。"
+  ],
+  "rollback": "桌面版可用 scripts/install_desktop.py --rollback 切回上一版。源代码可回退本次合并，恢复常规单击台词。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
