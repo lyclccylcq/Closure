@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0106",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "登记 Fish 播报故障并兼容带扩展区块的流式 WAV",
+  "objective": "用户要求新建随项目更新的报错登记日志并修复 Fish 播报。将现场症状、诊断依据、修复和回归范围与代码一起提交。恢复变长头语音的播放交付，保留音源、离线台词和费用边界。",
+  "architecture": [
+    "Codex direct implementation。使用独立主线副本。先创建 docs/error-log.md、README 入口和后续维护约定，再随本次修复更新首条记录，只记录脱敏信息。",
+    "完整接收有界 HTTP 响应后按 RIFF 分块与填充定位 data。只为匹配偏移的成对 Fish 占位值恢复实际长度，保留普通 WAV、通用未知长度和严格的 PCM 校验。诊断只包含数值。",
+    "免费云端请求按 Fish 当前文档显式发送 s3-pro-free，兼容原免费入口，保留明确的 drama-3 选择。六条内置录音保留真实历史身份，派生缓存使用实际请求身份。配置示例、预览入口和相关检查同步更新。",
+    "按精确 base/head 执行影响范围检查和 CI。用合并版本安装器验证桌面启动并保留原运行目录与上一版。"
+  ],
+  "non_goals": [
+    "不上传用户日志或音频，不更换音源、修改私人配置或引入自动重试及付费降级。CI 与本次验证不访问真实语音模型，不改其他服务。"
+  ],
+  "allowed_paths": [
+    "docs/error-log.md",
+    "README.md",
+    "AGENTS.md",
+    "docs/user-guide.md",
+    "deploy/tts/FISH.md",
+    "deploy/tts/FishVoiceSmoke.java",
+    "deploy/tts/start-fish-preview.sh",
+    "config/fish-voice.example.properties",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "scripts/tests/test_fish_preview.py",
+    "src/main/java/app/voice/FishAudioClient.java",
+    "src/main/java/app/voice/FishAudioConfig.java",
+    "src/main/java/app/voice/BundledFixedPhrases.java",
+    "src/test/java/app/voice/FishAudioClientTest.java",
+    "src/test/java/app/voice/FishAudioConfigTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "仓库保存有编号的报错登记，首条覆盖现象、影响、证据、原因、修复、验证边界和任务关联，后续修复随同一变更维护。",
+      "verification": "复核文档入口、版本历史、脱敏和回归测试引用。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "正确接收原始与带额外区块的 Fish 占位 WAV。对现场头长特征、不同填充和偏移恢复正确长度，保留音频内容，播放端可解码。",
+      "verification": "回环 HTTP 测试、现场数字构造的离线样本与 Java 音频解码，检查接收完成后才交付。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "截断、长度矛盾、非法区块、空或奇数字节及不支持的 PCM 不得播放。错误诊断与实际数据块位置一致且不含正文。",
+      "verification": "负例、取消、传输中断和缓存回归，审阅诊断输出。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "旧免费入口及新配置发送完整 s3-pro-free，错误和付费型号按规则拒绝，明确选择 Drama3 才付费。默认内置语音和其他身份缓存隔离可用。",
+      "verification": "回环检查 model 头、配置优先级、预览脚本、离线台词及缓存身份。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "纳入相关检查映射，检查计划仅覆盖受影响功能。保留日常启动方式与本地配置。",
+      "verification": "复核精确范围及结果，合并后使用受审树构建、桌面安装和隔离启动校验。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "现场只保留了长度与报错。回归按该特征模拟扩展区块，不证明线上未来响应或实际听感。免费型号和可用性受供应商政策影响。"
+  ],
+  "rollback": "使用桌面安装器 --rollback 回到上一版，按需回退本次合并。旧版可能再次拒绝带扩展区块的 WAV，需暂停动态语音。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
