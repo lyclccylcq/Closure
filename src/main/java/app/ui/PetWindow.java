@@ -50,6 +50,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -72,6 +73,8 @@ public class PetWindow extends JFrame {
 
     private final TranslucentWindowPainter windowPainter = new TranslucentWindowPainter();
     private final PetStartup startup = new PetStartup();
+    private final HolidayGreetings holidayGreetings = new HolidayGreetings();
+    private Supplier<LocalDate> interactionDate = LocalDate::now;
     private final boolean startupSmoke;
     private boolean waitingForSpeech;
     private boolean pendingWorkbenchOpen;
@@ -608,8 +611,9 @@ public class PetWindow extends JFrame {
     }
 
     private void showInteractionSpeechBubble() {
-        playAnimation(AnimationType.TAP);
-        String interactionLine = randomInteractionLine();
+        var greeting = holidayGreetings.next(interactionDate.get());
+        playAnimation(greeting.isPresent() ? AnimationType.HAPPY : AnimationType.TAP);
+        String interactionLine = greeting.orElseGet(this::randomInteractionLine);
         showSpeechBubble(interactionLine);
         if (speechController != null) speechController.speakFixedPhrase(interactionLine);
     }

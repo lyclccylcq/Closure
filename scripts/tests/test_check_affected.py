@@ -504,6 +504,14 @@ class SelectionTests(unittest.TestCase):
         self.assertNotIn("StartupGreetingWindowTest", scope["native"])
         self.assertNotIn("MacOsKeychainNativeTest", scope["native"])
 
+    def test_holiday_lines_cover_real_clicks_mute_and_ordinary_recordings(self):
+        scope = checks.select(["src/main/java/app/ui/HolidayGreetings.java"])
+        self.assertTrue(scope["build"])
+        self.assertEqual(scope["native"], ["MainStartupWindowTest"])
+        self.assertCountEqual(scope["java"], ["app.ui.HolidayGreetingsTest", "app.service.ChatSpeechControllerTest",
+                                             "app.voice.BundledFixedPhrasesTest"])
+        self.assertIn("app.ui.HolidayGreetingsTest", checks.select(["src/main/java/app/ui/PetWindow.java"])["java"])
+
     def test_desktop_bubble_changes_only_select_its_native_layout_check(self):
         scope = checks.select(["src/main/java/app/ui/quick/PetSpeechBubbleWindow.java",
                                "src/test/java/app/ui/quick/PetSpeechBubbleWindowTest.java"])

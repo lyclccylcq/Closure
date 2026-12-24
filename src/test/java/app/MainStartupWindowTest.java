@@ -1,5 +1,7 @@
 package app;
 
+import app.character.animation.AnimationController;
+import app.character.animation.AnimationType;
 import app.service.AssistantSpeechService;
 import app.service.ChatSpeechController;
 import app.ui.PetWindow;
@@ -26,17 +28,99 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfSystemProperty(named="closure.nativeMainStartupTest",matches="true")
 class MainStartupWindowTest {
+    @Test
+    void desktopClicksFollowLocalMidnightAndMuteWithoutOpeningLambda() throws Exception {
+        Main.preparePetModel();
+        var date = new AtomicReference<>(LocalDate.of(2026, 12, 24));
+        PetWindow pet = swing(PetWindow::startupSmokeWindow);
+        var animations = swing(() -> (AnimationController) field(pet, "animationController"));
+        var spoken = new ArrayList<String>();
+        var actions = new ArrayList<AnimationType>();
+        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
+                new VoiceProfile("synthetic", Path.of("unused-reference.wav"), "示例", "zh")), message -> {}, true);
+        var speech = new ChatSpeechController(new AssistantSpeechService() {
+            @Override public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
+                throw new AssertionError("Desktop taps must use the fixed phrase path");
+            }
+            @Override public CompletableFuture<Void> speakFixedPhrase(String text, VoiceProfile profile) {
+                spoken.add(text);
+                actions.add(animations.currentAnimation());
+                return CompletableFuture.completedFuture(null);
+            }
+            @Override public void stop() {}
+        }, profiles, true, message -> {});
+        try {
+            swing(() -> {
+                var clock = PetWindow.class.getDeclaredField("interactionDate");
+                clock.setAccessible(true);
+                clock.set(pet, (Supplier<LocalDate>) date::get);
+                var voice = PetWindow.class.getDeclaredField("speechController");
+                voice.setAccessible(true);
+                voice.set(pet, speech);
+                pet.setVisible(true);
+                return null;
+            });
+            pet.firstPaint().get(10, TimeUnit.SECONDS);
+            String eve = clickAndReadBubble(pet);
+            assertTrue(eve.contains("平安夜快乐"));
+            assertEquals(List.of(eve), spoken);
+            speech.setMuted(true);
+            String muted = clickAndReadBubble(pet);
+            assertTrue(muted.contains("平安夜"));
+            assertNotEquals(eve, muted);
+            assertEquals(List.of(eve), spoken);
+            speech.setMuted(false);
+            date.set(LocalDate.of(2026, 12, 25));
+            String christmas = clickAndReadBubble(pet);
+            assertTrue(christmas.contains("圣诞快乐"));
+            date.set(LocalDate.of(2026, 12, 26));
+            String ordinary = clickAndReadBubble(pet);
+            assertTrue(Arrays.asList((String[]) field(pet, "INTERACTION_BUBBLE_LINES")).contains(ordinary));
+            assertEquals(List.of(eve, christmas, ordinary), spoken);
+            assertEquals(List.of(AnimationType.HAPPY, AnimationType.HAPPY, AnimationType.TAP), actions);
+            assertNull(swing(() -> field(pet, "workbenchWindow")));
+        } finally {
+            swing(() -> { pet.dispose(); return null; });
+            speech.close();
+        }
+    }
+
+    private static String clickAndReadBubble(PetWindow pet) throws Exception {
+        swing(() -> { clickPet(pet, 1); return null; });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            Object bubble = swing(() -> field(pet, "interactionClickTimer") == null
+                    ? field(pet, "speechBubbleWindow") : null);
+            if (bubble != null) {
+                String text = fx(() -> {
+                    var stage = (javafx.stage.Stage) field(bubble, "stage");
+                    var stream = (javafx.animation.Timeline) field(bubble, "streamTimeline");
+                    if (!stage.isShowing() || stream.getStatus() != javafx.animation.Animation.Status.STOPPED) return null;
+                    return ((javafx.scene.control.Label) field(bubble, "speechLabel")).getText();
+                });
+                if (text != null) return text;
+            }
+            Thread.sleep(30);
+        }
+        throw new AssertionError("Timed out waiting for the complete desktop caption");
+    }
+
     @Test
     void startupCreatesOnlyThePetAndBothGesturesShareLambda() throws Exception {
         var profiles=new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,
