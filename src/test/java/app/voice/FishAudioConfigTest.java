@@ -23,7 +23,7 @@ class FishAudioConfigTest {
     void defaultsUseTheUserReferenceAndHostedProfileWithoutLocalFileRequirements() {
         FishAudioConfig config = FishAudioConfig.fromProperties(required());
         assertEquals("https://api.fish.audio", config.getBaseUri().toString());
-        assertEquals("s2.1-pro-free", config.getModel());
+        assertEquals("s3-pro-free", config.getModel());
         assertEquals("4632f51d7f524e6da1952135e498a6a3", config.getReferenceId());
         assertEquals(Duration.ofSeconds(10), config.getConnectTimeout());
         assertEquals(Duration.ofSeconds(60), config.getRequestTimeout());
@@ -33,7 +33,7 @@ class FishAudioConfigTest {
 
     @Test
     void genericBackendDefaultsFreeAndLegacyDramaAliasStaysExplicitlyPaid() {
-        assertEquals("s2.1-pro-free", FishAudioConfig.from(
+        assertEquals("s3-pro-free", FishAudioConfig.from(
                 Map.of("CLOSURE_VOICE_BACKEND", "fish"), required()).getModel());
         assertEquals("drama-3", FishAudioConfig.from(
                 Map.of("CLOSURE_VOICE_BACKEND", "fish-drama3"), required()).getModel());
@@ -44,16 +44,20 @@ class FishAudioConfigTest {
         Properties properties = required();
         properties.setProperty("fish.model", "drama-3");
         assertEquals("drama-3", FishAudioConfig.fromProperties(properties).getModel());
-        assertEquals("s2.1-pro-free", FishAudioConfig.from(
-                Map.of("CLOSURE_FISH_MODEL", "s2.1-pro-free"), properties).getModel());
-        properties.setProperty("fish.model", "s2.1-pro-free");
-        assertEquals("s2.1-pro-free", FishAudioConfig.from(
-                Map.of("CLOSURE_VOICE_BACKEND", "fish-drama3"), properties).getModel());
+        for (String free : new String[]{"s2.1-pro-free", "s3-pro-free"}) {
+            properties.setProperty("fish.model", "drama-3");
+            assertEquals("s3-pro-free", FishAudioConfig.from(
+                    Map.of("CLOSURE_FISH_MODEL", free), properties).getModel());
+            properties.setProperty("fish.model", free);
+            assertEquals("s3-pro-free", FishAudioConfig.from(
+                    Map.of("CLOSURE_VOICE_BACKEND", "fish-drama3"), properties).getModel());
+        }
     }
 
     @Test
-    void paidS21AndUnrecognizedModelNamesFailLocallyInsteadOfProviderFallback() {
-        for (String model : new String[]{"s2.1-pro", "s2.1", "s2.1-pro-fre", "Drama-3", "unknown-model"}) {
+    void paidProAndUnrecognizedModelNamesFailLocallyInsteadOfProviderFallback() {
+        for (String model : new String[]{"s3-pro", "s3-pro-fre", "S3-PRO-FREE",
+                "s2.1-pro", "s2.1", "s2.1-pro-fre", "Drama-3", "unknown-model"}) {
             Properties properties = required();
             properties.setProperty("fish.model", model);
             VoiceSynthesisException error = assertThrows(VoiceSynthesisException.class,

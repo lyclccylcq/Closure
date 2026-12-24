@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.sound.sampled.AudioSystem;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
@@ -68,7 +69,7 @@ class FishAudioClientTest {
                 .get(3, TimeUnit.SECONDS)).getAudioFile();
         assertArrayEquals(wav(), Files.readAllBytes(file));
         assertEquals("POST", method.get());
-        assertEquals("s2.1-pro-free", model.get());
+        assertEquals("s3-pro-free", model.get());
         assertEquals("Bearer synthetic-test-token", auth.get());
         assertEquals("{\"text\":\"博士，\\\"找到了\\\"？\\n杯垫\\\\下面。\","
                 + "\"reference_id\":\"4632f51d7f524e6da1952135e498a6a3\",\"format\":\"wav\","
@@ -124,7 +125,7 @@ class FishAudioClientTest {
     void failuresAreRedactedAndNeverRetriedOrRedirected() throws Exception {
         AtomicInteger status = new AtomicInteger(401);
         start(exchange -> {
-            assertEquals("s2.1-pro-free", exchange.getRequestHeaders().getFirst("model"));
+            assertEquals("s3-pro-free", exchange.getRequestHeaders().getFirst("model"));
             exchange.getResponseHeaders().set("Location", "/v1/tts");
             respond(exchange, status.get(), "synthetic-test-token private-test-text".getBytes(StandardCharsets.UTF_8));
         });
@@ -202,6 +203,78 @@ class FishAudioClientTest {
     }
 
     @Test
+    void extendedFishHeadersAtReportedLengthsReachTheDecoderWithOriginalPcm() throws Exception {
+        AtomicReference<byte[]> response = new AtomicReference<>();
+        start(exchange -> respond(exchange, 200, response.get()));
+        FishAudioClient client = client();
+        for (int bytes : new int[]{778386, 1704082, 704658}) {
+            // ERR-0001: synthetic padding reproduces the three reported sizes. No user audio.
+            byte[] input = extendedWav(93, bytes);
+            assertEquals(4294967178L, Integer.toUnsignedLong(littleEndian(input).getInt(4)));
+            response.set(input);
+            AtomicReference<Path> delivered = new AtomicReference<>();
+            client.synthesizeStream(request("测试"), audio -> delivered.set(((FileTtsAudioResult) audio).getAudioFile()))
+                    .get(3, TimeUnit.SECONDS);
+            Path file = delivered.get();
+            byte[] expected = input.clone();
+            littleEndian(expected).putInt(4, bytes - 8).putInt(142, bytes - 146);
+            assertArrayEquals(expected, Files.readAllBytes(file));
+            try (var decoded = AudioSystem.getAudioInputStream(file.toFile())) {
+                assertEquals((bytes - 146) / 2, decoded.getFrameLength());
+                assertArrayEquals(Arrays.copyOfRange(input, 146, bytes), decoded.readAllBytes());
+            }
+            Files.delete(file);
+        }
+        assertEquals(3, calls.get());
+        assertDirectoryEmpty();
+    }
+
+    @Test
+    void variableChunkSizesAndPaddingDetermineTheTrueDataPosition() {
+        for (int length : new int[]{8, 17, 64, 93, 94, 126}) {
+            byte[] input = extendedWav(length, 256);
+            int data = 36 + 8 + length + (length & 1);
+            byte[] expected = input.clone();
+            littleEndian(expected).putInt(4, 248).putInt(data + 4, 256 - data - 8);
+            FishAudioClient.validateWav(input);
+            assertArrayEquals(expected, input);
+            FishAudioClient.validateWav(input); // A finite WAV from the cache is unchanged.
+            assertArrayEquals(expected, input);
+        }
+    }
+
+    @Test
+    void misplacedPlaceholdersAndMalformedExtendedFilesAreNeverRewrittenOrDelivered() throws Exception {
+        AtomicReference<byte[]> response = new AtomicReference<>();
+        start(exchange -> respond(exchange, 200, response.get()));
+        byte[] fixture = extendedWav(93, 154);
+        byte[] wrongFormat = fixture.clone();
+        wrongFormat[22] = 2;
+        byte[] repeated = Arrays.copyOf(fixture, 164);
+        littleEndian(repeated).putInt(4, 156).putInt(142, 8).position(154)
+                .put("data".getBytes(StandardCharsets.US_ASCII)).putInt(2);
+        for (byte[] bad : new byte[][]{
+                littleEndian(fixture.clone()).putInt(4, 0xffff_ff24).array(),
+                littleEndian(fixture.clone()).putInt(4, 146).array(),
+                littleEndian(fixture.clone()).putInt(142, 8).array(),
+                littleEndian(fixture.clone()).putInt(142, 0xffff_ffff).array(),
+                littleEndian(fixture.clone()).putInt(40, 0xffff_fff0).array(),
+                littleEndian(fixture.clone()).putInt(40, 95).array(),
+                littleEndian(fixture.clone()).putInt(4, 146).putInt(142, 12).array(),
+                Arrays.copyOf(fixture, 144), Arrays.copyOf(fixture, 146), Arrays.copyOf(fixture, 153),
+                repeated, wrongFormat}) {
+            byte[] original = bad.clone();
+            assertThrows(VoiceSynthesisException.class, () -> FishAudioClient.validateWav(bad));
+            assertArrayEquals(original, bad);
+            response.set(bad);
+            ExecutionException failure = assertThrows(ExecutionException.class, () -> client().synthesizeStream(request("测试"),
+                    audio -> fail("Malformed data must not play")).get(3, TimeUnit.SECONDS));
+            assertInstanceOf(VoiceSynthesisException.class, failure.getCause());
+        }
+        assertDirectoryEmpty();
+    }
+
+    @Test
     void fishPlaceholdersDoNotExcuseEmptyOddOrInconsistentAudio() throws Exception {
         AtomicReference<byte[]> response = new AtomicReference<>();
         start(exchange -> respond(exchange, 200, response.get()));
@@ -221,6 +294,12 @@ class FishAudioClientTest {
 
     @Test
     void fishPlaceholderStillRejectsTransportTruncationBeforeHttpEnd() throws Exception {
+        assertTransportTruncated(fishPlaceholderWav());
+        assertTransportTruncated(extendedWav(93, 154));
+    }
+
+    private void assertTransportTruncated(byte[] payload) throws Exception {
+        int before = calls.get();
         // A raw peer closes the connection at a deterministic truncated EOF;
         // HttpServer's fixed-length response wrapper may keep it open instead.
         try (ServerSocket peer = new ServerSocket()) {
@@ -244,7 +323,6 @@ class FishAudioClientTest {
                     if (!length.find()) throw new IOException("Missing request length");
                     input.readNBytes(Integer.parseInt(length.group(1)));
                     calls.incrementAndGet();
-                    byte[] payload = fishPlaceholderWav();
                     var output = socket.getOutputStream();
                     output.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: "
                             + (payload.length + 4) + "\r\nConnection: close\r\n\r\n")
@@ -264,7 +342,7 @@ class FishAudioClientTest {
                     .get(3, TimeUnit.SECONDS));
             served.get(3, TimeUnit.SECONDS);
             assertEquals(0, deliveries.get());
-            assertEquals(1, calls.get());
+            assertEquals(before + 1, calls.get());
             assertDirectoryEmpty();
         }
     }
@@ -571,7 +649,7 @@ class FishAudioClientTest {
         Path cache = temporary.resolve("fixed-lines");
         var network = new BlockedNetwork();
         var settings = new Properties(); settings.setProperty("fish.apiKey", "synthetic-test-token");
-        FishAudioConfig config = FishAudioConfig.fromProperties(settings);
+        FishAudioConfig config = FishAudioConfig.from(Map.of("CLOSURE_FISH_MODEL", "s2.1-pro-free"), settings);
         var client = new FishAudioClient(config, temporary, cache, network, loader);
         var request = new TtsRequest("别戳啦，我在呢。", "zh", config.getVoiceProfile());
         assertThrows(ExecutionException.class, () -> client.synthesize(request).get(3, TimeUnit.SECONDS));
@@ -579,11 +657,15 @@ class FishAudioClientTest {
                 audio -> fail("The blocked provider must not deliver audio")).get(3, TimeUnit.SECONDS));
         assertEquals(2, network.requests.get());
         assertEquals("https://api.fish.audio/v1/tts", network.lastRequest.get().uri().toString());
-        assertEquals("s2.1-pro-free", network.lastRequest.get().headers().firstValue("model").orElseThrow());
+        assertEquals("s3-pro-free", network.lastRequest.get().headers().firstValue("model").orElseThrow());
 
         Files.createDirectory(cache);
-        // This canonical public request key already existed before bundled resources were introduced.
+        // A privately cached S2.1 clip must not masquerade as an S3 generation.
         Files.write(cache.resolve("51cf56df0c059a2b748b134338d7ae9e958c9039c7d8429f934fc0f086aaaa84.wav"), wav());
+        ExecutionException miss = assertThrows(ExecutionException.class, () -> client.replayFixedPhraseStream(request,
+                audio -> fail("Unexpected legacy cache hit")).get(3, TimeUnit.SECONDS));
+        assertInstanceOf(VoiceSynthesisException.class, miss.getCause());
+        Files.write(cache.resolve("94499826b006e1322a6ffc0d3b415b302b1af5ffbba54dda7cf04f326fcd13c9.wav"), wav());
         var delivered = new AtomicReference<Path>();
         client.replayFixedPhraseStream(request, audio -> delivered.set(((FileTtsAudioResult) audio).getAudioFile()))
                 .get(3, TimeUnit.SECONDS);
@@ -690,6 +772,20 @@ class FishAudioClientTest {
         ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(4, 0xffff_ff24).putInt(40, 0xffff_ff00);
         return wav;
+    }
+    private static ByteBuffer littleEndian(byte[] bytes) {
+        return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    }
+    private static byte[] extendedWav(int chunkSize, int totalBytes) {
+        int data = 36 + 8 + chunkSize + (chunkSize & 1);
+        ByteBuffer b = littleEndian(new byte[totalBytes]);
+        b.put(wav(), 0, 36).putInt(4, 0xffff_ff00 + data);
+        b.put("JUNK".getBytes(StandardCharsets.US_ASCII)).putInt(chunkSize);
+        // The metadata contains a decoy tag. Only walk chunk boundaries.
+        b.put("data".getBytes(StandardCharsets.US_ASCII)).putInt(0xffff_ff00);
+        b.position(data).put("data".getBytes(StandardCharsets.US_ASCII)).putInt(0xffff_ff00);
+        b.put(wav(), 44, 8);
+        return b.array();
     }
     private static void await(CountDownLatch latch) {
         try { latch.await(5, TimeUnit.SECONDS); }

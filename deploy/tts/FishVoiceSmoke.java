@@ -122,7 +122,7 @@ public final class FishVoiceSmoke {
         }
         FishAudioConfig config = checkedConfig();
         if (!FishAudioConfig.FREE_MODEL.equals(config.getModel())) {
-            throw new VoiceSynthesisException("Fixed-phrase verification accepts s2.1-pro-free only");
+            throw new VoiceSynthesisException("Fixed-phrase verification accepts " + FishAudioConfig.FREE_MODEL + " only");
         }
         String text = "别戳啦，我在呢。"; // One of PetWindow's public fixed touch lines, never chat history.
         TtsRequest request = new TtsRequest(text, "zh", config.getVoiceProfile());

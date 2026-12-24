@@ -18,7 +18,8 @@ import java.util.Properties;
 public final class FishAudioConfig {
     public static final String BACKEND = "fish";
     public static final String LEGACY_DRAMA_BACKEND = "fish-drama3";
-    public static final String FREE_MODEL = "s2.1-pro-free";
+    public static final String FREE_MODEL = "s3-pro-free";
+    static final String LEGACY_FREE_MODEL = "s2.1-pro-free";
     public static final String DRAMA_MODEL = "drama-3";
     public static final String DEFAULT_REFERENCE_ID = "4632f51d7f524e6da1952135e498a6a3";
     public static final String ENV_API_KEY = "CLOSURE_FISH_API_KEY";
@@ -42,9 +43,11 @@ public final class FishAudioConfig {
     private FishAudioConfig(Map<String, String> environment, Properties properties) {
         String defaultModel = LEGACY_DRAMA_BACKEND.equals(environment.get(GptSovitsConfig.ENV_BACKEND))
                 ? DRAMA_MODEL : FREE_MODEL;
-        model = value(environment, properties, ENV_MODEL, PROPERTY_MODEL, defaultModel);
+        String requested = value(environment, properties, ENV_MODEL, PROPERTY_MODEL, defaultModel);
+        // Existing desktop launchers pin the retired free ID. Never send it or guess at typos.
+        model = LEGACY_FREE_MODEL.equals(requested) ? FREE_MODEL : requested;
         if (!FREE_MODEL.equals(model) && !DRAMA_MODEL.equals(model)) {
-            throw new VoiceSynthesisException("fish.model 只接受 s2.1-pro-free 或 drama-3，请明确选择；不会自动切换模型。");
+            throw new VoiceSynthesisException("fish.model 请使用 " + FREE_MODEL + " 或明确选择付费 " + DRAMA_MODEL + "。");
         }
         apiKey = value(environment, properties, ENV_API_KEY, PROPERTY_API_KEY, "");
         if (!apiKey.isEmpty() && (apiKey.length() > 512 || !apiKey.matches("[A-Za-z0-9._~+/=-]+"))) {
@@ -77,9 +80,7 @@ public final class FishAudioConfig {
 
         private MissingApiKeyException(FishAudioConfig config) {
             super("缺少 Fish API 凭据：请在本机配置 CLOSURE_FISH_API_KEY 或 fish.apiKey。");
-            bundledPhrasesAvailable = FREE_MODEL.equals(config.model)
-                    && DEFAULT_REFERENCE_ID.equals(config.referenceId)
-                    && "https://api.fish.audio".equals(config.baseUri.toString());
+            bundledPhrasesAvailable = config.usesBundledVoice();
             autoSpeakEnabled = config.autoSpeakEnabled;
         }
 
@@ -129,6 +130,11 @@ public final class FishAudioConfig {
     public Duration getConnectTimeout() { return connectTimeout; }
     public Duration getRequestTimeout() { return requestTimeout; }
     public boolean isAutoSpeakEnabled() { return autoSpeakEnabled; }
+
+    boolean usesBundledVoice() {
+        return FREE_MODEL.equals(model) && DEFAULT_REFERENCE_ID.equals(referenceId)
+                && "https://api.fish.audio".equals(baseUri.toString());
+    }
 
     public VoiceProfile getVoiceProfile() {
         // An opaque hosted-reference marker, never opened or uploaded as a local audio file.

@@ -43,7 +43,8 @@ public final class BundledFixedPhrases {
     }
 
     static String identity(String text) {
-        return ENDPOINT + "\n" + FishAudioConfig.FREE_MODEL + "\n"
+        // The six shipped recordings retain their original generation identity.
+        return ENDPOINT + "\n" + FishAudioConfig.LEGACY_FREE_MODEL + "\n"
                 + FishAudioClient.requestJson(text, FishAudioConfig.DEFAULT_REFERENCE_ID);
     }
 
@@ -101,7 +102,7 @@ public final class BundledFixedPhrases {
             manifest.load(new InputStreamReader(new java.io.ByteArrayInputStream(bytes), StandardCharsets.UTF_8));
             if (!"1".equals(manifest.getProperty("format.version"))
                     || !ENDPOINT.equals(manifest.getProperty("endpoint"))
-                    || !FishAudioConfig.FREE_MODEL.equals(manifest.getProperty("model"))
+                    || !FishAudioConfig.LEGACY_FREE_MODEL.equals(manifest.getProperty("model"))
                     || !FishAudioConfig.DEFAULT_REFERENCE_ID.equals(manifest.getProperty("referenceId"))
                     || !"44100".equals(manifest.getProperty("sampleRate"))
                     || !"1".equals(manifest.getProperty("channels"))
