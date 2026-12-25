@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0109",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "可露的桌面触碰只保留文化节日问候",
+  "objective": "移除国庆固定问候，节日触碰只保留有节庆习俗的日期。遇到同日的传统节日，继续显示对应的传统问候。",
+  "architecture": [
+    "Codex direct implementation。独立副本从最新主线创建。精简公历节日列表，按现有本机农历换算选择传统问候。普通日期沿用六句随机触碰和既有语音流程。",
+    "按文化习俗保留传统节日和新年、万圣夜、平安夜、圣诞节的问候。同步更新首页、使用指南和日期回归用例。"
+  ],
+  "non_goals": [
+    "不改动农历库、节气算法、动作资源、手势分派和语音后端。不改动本地设置、用户缓存或历史任务记录。不调用真实模型或语音服务。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "src/main/java/app/ui/HolidayGreetings.java",
+    "src/test/java/app/ui/HolidayGreetingsTest.java",
+    "src/test/java/app/MainStartupWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "取消国庆、劳动节和儿童节的固定问候。没有其他节日的日期恢复日常触碰。",
+      "verification": "复核列表、全年逐日测试与普通 10 月 1 日的桌宠点击。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "10 月 1 日遇到中秋时只轮换中秋台词，保留其余文化节日、静音与固定触碰朗读。",
+      "verification": "核对中秋同日两句循环、保留节日的台词轮换和原生窗口的固定朗读替身。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "首页和使用指南反映保留的 16 个节日，不再展示已取消的问候与双节示例。",
+      "verification": "核对活动文档、测试计划、检查结果和桌面安装版。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "只取消对应的公历固定触发。相同公历日期仍可能遇到传统节日。已运行的旧版需重新打开才会加载更新。"
+  ],
+  "rollback": "使用 scripts/install_desktop.py --rollback 恢复上一版。也可在源码中回退本次合并。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
