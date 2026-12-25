@@ -19,13 +19,11 @@ class HolidayGreetingsTest {
                 entry(MonthDay.of(1, 1), "元旦"), entry(MonthDay.of(1, 4), "腊八"),
                 entry(MonthDay.of(1, 25), "除夕"), entry(MonthDay.of(1, 26), "春节"),
                 entry(MonthDay.of(2, 9), "元宵"), entry(MonthDay.of(2, 26), "龙抬头"),
-                entry(MonthDay.of(4, 4), "清明"), entry(MonthDay.of(5, 1), "劳动节"),
-                entry(MonthDay.of(5, 28), "端午安康"), entry(MonthDay.of(6, 1), "儿童节"),
-                entry(MonthDay.of(8, 26), "七夕"), entry(MonthDay.of(10, 1), "国庆"),
-                entry(MonthDay.of(10, 3), "中秋"), entry(MonthDay.of(10, 26), "重阳"),
-                entry(MonthDay.of(10, 31), "万圣夜"), entry(MonthDay.of(12, 21), "冬至"),
-                entry(MonthDay.of(12, 24), "平安夜"), entry(MonthDay.of(12, 25), "圣诞"),
-                entry(MonthDay.of(12, 31), "跨年夜"));
+                entry(MonthDay.of(4, 4), "清明"), entry(MonthDay.of(5, 28), "端午安康"),
+                entry(MonthDay.of(8, 26), "七夕"), entry(MonthDay.of(10, 3), "中秋"),
+                entry(MonthDay.of(10, 26), "重阳"), entry(MonthDay.of(10, 31), "万圣夜"),
+                entry(MonthDay.of(12, 21), "冬至"), entry(MonthDay.of(12, 24), "平安夜"),
+                entry(MonthDay.of(12, 25), "圣诞"), entry(MonthDay.of(12, 31), "跨年夜"));
         var greetings = new HolidayGreetings();
         LocalDate start = LocalDate.of(2028, 1, 1);
         start.datesUntil(start.plusYears(1)).forEach(date -> {
@@ -66,13 +64,26 @@ class HolidayGreetingsTest {
     }
 
     @Test
-    void midAutumnAndNationalDayAlternateUntilBothSetsHavePlayed() {
+    void octoberFirstHasNoFixedGreetingButStillCelebratesMidAutumn() {
+        var greetings = new HolidayGreetings();
+        assertTrue(greetings.next(LocalDate.of(2028, 10, 1)).isEmpty());
         var date = LocalDate.of(2020, 10, 1);
+        var first = greetings.next(date).orElseThrow();
+        var second = greetings.next(date).orElseThrow();
+        assertTrue(first.text().contains("中秋") && second.text().contains("中秋"));
+        assertNotEquals(first.text(), second.text());
+        assertEquals(first, greetings.next(date).orElseThrow());
+    }
+
+    @Test
+    void labaAndNewYearsDayAlternateUntilBothSetsHavePlayed() {
+        // https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/2012.pdf
+        var date = LocalDate.of(2012, 1, 1);
         var greetings = new HolidayGreetings();
         var texts = new HashSet<String>();
         for (int i = 0; i < 4; i++) {
             String line = greetings.next(date).orElseThrow().text();
-            assertTrue(line.contains(i % 2 == 0 ? "中秋" : "国庆"));
+            assertTrue(line.contains(i % 2 == 0 ? "腊八" : "元旦"));
             assertTrue(texts.add(line));
         }
         assertEquals(new HolidayGreetings().next(date), greetings.next(date));
