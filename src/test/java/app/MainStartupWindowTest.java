@@ -91,7 +91,8 @@ class MainStartupWindowTest {
             assertTrue(christmas.contains("圣诞快乐"));
             date.set(LocalDate.of(2026, 12, 26));
             String ordinary = clickAndReadBubble(pet);
-            assertTrue(Arrays.asList((String[]) field(pet, "INTERACTION_BUBBLE_LINES")).contains(ordinary));
+            var dailyLines = Arrays.asList((String[]) field(pet, "INTERACTION_BUBBLE_LINES"));
+            assertTrue(dailyLines.contains(ordinary));
             assertEquals(List.of(eve, christmas, ordinary), spoken);
             assertEquals(List.of(AnimationType.HAPPY, AnimationType.HAPPY, AnimationType.TAP), actions);
             date.set(LocalDate.of(2027, 2, 6));
@@ -107,6 +108,16 @@ class MainStartupWindowTest {
             assertTrue(qingming.contains("清明"));
             assertEquals(List.of(eve, christmas, ordinary, spring, qingming), spoken);
             assertEquals(List.of(AnimationType.HAPPY, AnimationType.TAP), actions.subList(3, actions.size()));
+            date.set(LocalDate.of(2028, 10, 1));
+            String october = clickAndReadBubble(pet);
+            assertTrue(dailyLines.contains(october));
+            assertEquals(october, spoken.getLast());
+            assertEquals(AnimationType.TAP, actions.getLast());
+            date.set(LocalDate.of(2020, 10, 1));
+            String moon = clickAndReadBubble(pet);
+            assertTrue(moon.contains("中秋"));
+            assertEquals(moon, spoken.getLast());
+            assertEquals(AnimationType.HAPPY, actions.getLast());
             assertNull(swing(() -> field(pet, "workbenchWindow")));
         } finally {
             swing(() -> { pet.dispose(); return null; });
