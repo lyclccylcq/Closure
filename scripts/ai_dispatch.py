@@ -9,14 +9,17 @@ import argparse
 import contextlib
 import filecmp
 import fnmatch
+import importlib.util
 import io
 import json
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -69,11 +72,22 @@ def json_bytes(data):
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
 
 
+def save_json(target, data):
+    # Never follow a pre-existing temporary file in a historical run.
+    stream = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(json_bytes(data))
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def save(state):
-    target = Path(state["run_dir"]) / "state.json"
-    temp = target.with_suffix(".tmp")
-    write(temp, json_bytes(state))
-    temp.replace(target)
+    directory = Path(state["run_dir"])
+    directory.mkdir(parents=True, exist_ok=True)
+    save_json(directory / "state.json", state)
 
 
 @contextlib.contextmanager
@@ -87,12 +101,12 @@ def working(directory):
 
 
 @contextlib.contextmanager
-def lock(directory):
+def lock(directory, label="run"):
     path = Path(directory) / ".lock"
     try:
         path.mkdir()
     except FileExistsError as exc:
-        raise DispatchError("another operation owns this run; do not dispatch it twice") from exc
+        raise DispatchError(f"another operation owns this {label}; do not dispatch it twice") from exc
     try:
         yield
     finally:
@@ -638,29 +652,33 @@ def verify_delivery_checkout(state, delivery, merge_sha):
     return True
 
 
-def compiler_outputs(checkout, expected_head):
-    """Preflight only disposable Maven outputs. target/ also contains acceptance evidence."""
+def verify_cleanup_checkout(checkout, expected_head):
     need(checkout.resolve(strict=True) == checkout
          and Path(git(checkout, "rev-parse", "--show-toplevel").decode().strip()) == checkout
          and snapshot("HEAD", checkout) == expected_head, "unexpected cleanup checkout")
     need(not git(checkout, "status", "--porcelain", "-z", "--untracked-files=all"),
          "checkout changed since verification")
+
+
+def compiler_outputs(checkout):
+    """Return each disposable root with exactly the entries inspected under it."""
     target = checkout / "target"
     need(not target.is_symlink(), "refusing linked target")
     if not target.exists():
-        return []
+        return {}
     need(target.is_dir() and not git(checkout, "ls-files", "-z", "--", "target")
          and git(checkout, "check-ignore", "--", "target/"), "target must be ignored and untracked")
     need(not (target / "desktop-launch.json").exists(), "preserving desktop launcher cache")
     resources = {"classes": "src/main/resources", "test-classes": "src/test/resources"}
-    paths = []
+    paths = {}
     for name in (*resources, "generated-sources", "generated-test-sources", "maven-status", "maven-archiver"):
         directory = target / name
         need(not directory.is_symlink(), "linked build output: " + name)
         if not directory.exists():
             continue
         need(directory.is_dir(), "unexpected build output: " + name)
-        for entry in directory.rglob("*"):
+        entries = list(directory.rglob("*"))
+        for entry in entries:
             need(not entry.is_symlink(), "linked file in " + name)
             if entry.is_dir():
                 continue
@@ -679,7 +697,7 @@ def compiler_outputs(checkout, expected_head):
             else:
                 known = entry.suffix == ".java" and rel.parts[0] in ("annotations", "test-annotations")
             need(known, "unrecognized file in " + name)
-        paths.append(directory)
+        paths[directory] = entries
     # The installed modules live elsewhere. Never glob for arbitrary user JARs.
     metadata = target / "maven-archiver/pom.properties"
     if metadata.is_file():
@@ -690,63 +708,249 @@ def compiler_outputs(checkout, expected_head):
             jar = target / ("Closure-" + version + ".jar")
             need(not jar.is_symlink(), "linked build package")
             if jar.is_file():
-                paths.insert(0, jar)
+                paths = {jar: [], **paths}
     return paths
+
+
+def script_caches(checkout):
+    """Only bytecode of tracked scripts produced by this interpreter."""
+    paths = {}
+    filename = re.compile(r"(\w+)\." + re.escape(sys.implementation.cache_tag) + r"(?:\.opt-[12])?\.pyc")
+    for folder in (checkout / "scripts", checkout / "scripts/tests"):
+        cache = folder / "__pycache__"
+        if not cache.is_dir():
+            continue
+        need(cache.resolve() == cache and not git(checkout, "ls-files", "-z", "--", str(cache))
+             and git(checkout, "check-ignore", "--", str(cache) + "/"), "unverified bytecode directory")
+        for path in cache.iterdir():
+            match = filename.fullmatch(path.name)
+            if not match:
+                continue
+            source = folder / (match[1] + ".py")
+            if source.is_symlink() or not source.is_file() or not git(checkout, "ls-files", "-z", "--", str(source)):
+                continue
+            need(not path.is_symlink() and path.is_file(), "unexpected bytecode file")
+            with path.open("rb") as stream:
+                if stream.read(4) == importlib.util.MAGIC_NUMBER:
+                    paths[path] = []
+    return paths
+
+
+def cleanup_plan(state, historical=False):
+    """Revalidate both checkouts and the original delivery evidence before any removal."""
+    need(state["status"] == "COMPLETE", "only verified, completed runs can be cleaned")
+    run_dir = Path(state["run_dir"])
+    worker, delivery = run_dir / "worktree", run_dir / "delivery"
+    need(run_dir.parent == root() / ".ai-workflow/runs" and run_dir.resolve() == run_dir
+         and re.fullmatch(r"TASK-[0-9]{4,}-[0-9a-f]{10}", run_dir.name)
+         and str(worker) == state["workspace"] and str(delivery) == state["delivery_workspace"],
+         "unexpected run layout")
+    merge = state["merge_commit_sha"]
+    need(re.fullmatch(r"[0-9a-f]{40}", merge) and worker.resolve() == worker and delivery.resolve() == delivery,
+         "invalid merge or redirected checkout")
+    common = git(root(), "rev-parse", "--path-format=absolute", "--git-common-dir")
+    for checkout in (worker, delivery):
+        need(git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") == common,
+             "cleanup checkout does not belong to this controller")
+    need(git(delivery, "rev-parse", "--abbrev-ref", "HEAD").strip() == b"HEAD",
+         "cleanup requires the detached delivery")
+    ci = state["main_ci"]
+    need(state["post_merge_checks_pending"] is False and ci["headSha"] == merge
+         and ci["status"] == "completed" and ci["conclusion"] == "success",
+         "missing successful main CI")
+    need(valid_review(state, state["review_path"], check_base=False)["verdict"] == "PASS",
+         "current PASS required")
+    policy, _ = completion_policy(state)
+    need([row["command"] for row in state["delivery_checks"]] == policy["delivery_checks"],
+         "delivery checks do not match policy")
+    for index, row in enumerate(state["delivery_checks"], 1):
+        log = run_dir / "delivery-checks" / f"{index}.log"
+        need(row["status"] == "PASS" and row["exit_code"] == 0 and str(log) == row["log_path"]
+             and log.resolve() == log and workflow.digest(log.read_bytes()) == row["sha256"],
+             "delivery evidence changed")
+    need(git(delivery, "rev-parse", merge + "^{tree}") ==
+         git(worker, "rev-parse", state["head_sha"] + "^{tree}"), "delivery tree changed")
+    outputs = {}
+    for checkout, head in ((worker, state["head_sha"]), (delivery, merge)):
+        verify_cleanup_checkout(checkout, head)
+        if state.get("build_cleanup", {}).get("status") != "DONE":
+            outputs.update(compiler_outputs(checkout))
+        if historical:
+            outputs.update(script_caches(checkout))
+    return outputs
+
+
+def remove_outputs(run_dir, outputs, result, *, cutoff=None, preview=False):
+    # Snapshot every approved file first. Do not recursively delete new arrivals.
+    snapshots = {}
+    for top, entries in outputs.items():
+        for path in [top, *entries]:
+            info = path.lstat()
+            need(stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+                 "unexpected or shared output")
+            if cutoff is not None and stat.S_ISREG(info.st_mode):
+                need(info.st_mtime_ns <= cutoff, "preserving newer build or cache")
+            snapshots[path] = info
+    for top, entries in outputs.items():
+        for path in [*sorted(entries, key=lambda p: len(p.parts), reverse=True), top]:
+            info = snapshots[path]
+            if stat.S_ISDIR(info.st_mode):
+                if not preview:
+                    need(path.resolve(strict=True) == path and os.path.samestat(info, path.lstat()),
+                         "build directory changed during cleanup")
+                    path.rmdir()
+                continue
+            if not preview:
+                current = path.lstat()
+                need(path.resolve(strict=True) == path and os.path.samestat(info, current)
+                     and current.st_ctime_ns == info.st_ctime_ns, "build file changed during cleanup")
+                path.unlink()
+            result["files"] += 1
+            result["bytes"] += info.st_size
+        result["paths"].append(str(top.relative_to(run_dir)))
 
 
 def cleanup_builds(state):
     """Run under the task lock, after saving COMPLETE. Never turn a cleanup error into a failed delivery."""
     need(state["status"] == "COMPLETE", "only verified, completed runs can be cleaned")
-    result = {"removed": [], "status": "PENDING"}
+    result = {"paths": [], "files": 0, "bytes": 0, "status": "PENDING"}
     try:
-        run_dir = Path(state["run_dir"])
-        worker, delivery = run_dir / "worktree", run_dir / "delivery"
-        need(run_dir.parent == root() / ".ai-workflow/runs" and run_dir.resolve() == run_dir
-             and re.fullmatch(r"TASK-[0-9]{4,}-[0-9a-f]{10}", run_dir.name)
-             and str(worker) == state["workspace"] and str(delivery) == state["delivery_workspace"],
-             "unexpected run layout")
-        merge = state["merge_commit_sha"]
-        need(re.fullmatch(r"[0-9a-f]{40}", merge) and worker.resolve() == worker and delivery.resolve() == delivery,
-             "invalid merge or redirected checkout")
-        common = git(root(), "rev-parse", "--path-format=absolute", "--git-common-dir")
-        for checkout in (worker, delivery):
-            need(git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") == common,
-                 "cleanup checkout does not belong to this controller")
-        need(git(delivery, "rev-parse", "--abbrev-ref", "HEAD").strip() == b"HEAD",
-             "cleanup requires the detached delivery")
-        ci = state["main_ci"]
-        need(state["post_merge_checks_pending"] is False and ci["headSha"] == merge
-             and ci["status"] == "completed" and ci["conclusion"] == "success",
-             "missing successful main CI")
-        need(valid_review(state, state["review_path"], check_base=False)["verdict"] == "PASS",
-             "current PASS required")
-        policy, _ = completion_policy(state)
-        need([row["command"] for row in state["delivery_checks"]] == policy["delivery_checks"],
-             "delivery checks do not match policy")
-        for index, row in enumerate(state["delivery_checks"], 1):
-            log = run_dir / "delivery-checks" / f"{index}.log"
-            need(row["status"] == "PASS" and row["exit_code"] == 0 and str(log) == row["log_path"]
-                 and log.resolve() == log and workflow.digest(log.read_bytes()) == row["sha256"],
-                 "delivery evidence changed")
-        need(git(delivery, "rev-parse", merge + "^{tree}") ==
-             git(worker, "rev-parse", state["head_sha"] + "^{tree}"), "delivery tree changed")
-        outputs = compiler_outputs(worker, state["head_sha"]) + compiler_outputs(delivery, merge)
-        for path in outputs:
-            need(path.resolve(strict=True) == path, "build path changed during cleanup")
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
-            result["removed"].append(str(path.relative_to(run_dir)))
+        remove_outputs(Path(state["run_dir"]), cleanup_plan(state), result)
         result["status"] = "DONE"
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, workflow.ContractError) as error:
         result["reason"] = str(error)
+    result["removed"] = result.pop("paths")
     state["build_cleanup"] = result
     try:
         save(state)
     except OSError as error:
         print(f"Delivery complete, cannot persist cleanup record: {error}", file=sys.stderr)
     return state
+
+
+WEEK = 7 * 24 * 60 * 60
+MAINTENANCE_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
+                      IndexError, workflow.ContractError)
+
+
+def cloud_only(path):
+    # macOS sys/stat.h defines SF_DATALESS even on Python versions that do not expose it.
+    return bool(getattr(os.lstat(path), "st_flags", 0) & getattr(stat, "SF_DATALESS", 0x40000000))
+
+
+def has_cloud_files(directory):
+    # Do not hydrate archived Git objects or outputs just to decide whether to remove them.
+    return sys.platform == "darwin" and any(
+        cloud_only(os.path.join(base, name))
+        for base, _, names in os.walk(directory) for name in names)
+
+
+def local_origin(repo):
+    config = repo / ".git/config"
+    if config.resolve() != config or not config.is_file() or cloud_only(config):
+        return None
+    code, value, _ = run(["git", "config", "--no-includes", "--file", config, "--get", "remote.origin.url"], repo)
+    return value.strip() if code == 0 else None
+
+
+def maintenance_scope(repo):
+    # Each isolated task may use a new controller. Share a clock only within this project's pool.
+    if repo.parent.parts[-2:] == (".ai-workflow", "isolated"):
+        origin = local_origin(repo)
+        if origin and origin == local_origin(repo.parents[2]):
+            return repo.parent, origin
+    return repo / ".ai-workflow", None
+
+
+def inspect_run(directory, cutoff, apply):
+    row = {"run": directory.name, "status": "SKIPPED", "paths": [], "files": 0, "bytes": 0}
+    try:
+        need(directory.resolve(strict=True) == directory and directory.is_dir(), "redirected run")
+        record = directory / "state.json"
+        need(not record.is_symlink() and record.is_file(), "invalid run record")
+        if record.stat().st_mtime_ns > cutoff:
+            return dict(row, reason="recent")
+        with lock(directory):
+            if has_cloud_files(directory):
+                return dict(row, reason="cloud-only files")
+            for name in ("state.json", "spec.json", "config.json"):
+                path = directory / name
+                need(path.resolve(strict=True) == path and path.is_file(), "invalid run record")
+            state = load_state(directory)
+            if state["status"] != "COMPLETE" or record.stat().st_mtime_ns > cutoff:
+                return dict(row, reason="incomplete or recent")
+            need(workflow.positive(state["round"]) and workflow.task_path(state["task_path"]) ==
+                 "docs/ai/tasks/" + directory.name.rsplit("-", 1)[0] + ".json", "invalid task identity")
+            prior = state.get("build_cleanup", {}).get("status")
+            need("build_cleanup" not in state or prior in ("DONE", "PENDING"), "unknown cleanup status")
+            done = prior == "DONE"
+            if done and not any((directory / tree / folder / "__pycache__").is_dir()
+                                for tree in ("worktree", "delivery") for folder in ("scripts", "scripts/tests")):
+                return dict(row, reason="already cleaned")
+            stage = directory / ("round-" + str(state["round"]))
+            for key, path in (("packet_dir", stage / "packet"), ("review_path", stage / "gpt-review.json")):
+                need(str(path) == state[key] and path.resolve(strict=True) == path, "unexpected review location")
+            outputs = cleanup_plan(state, historical=True)
+            # Even an old manual rebuild must survive if it postdates the verified delivery.
+            verified = Path(state["delivery_checks"][-1]["log_path"]).stat().st_mtime_ns
+            remove_outputs(directory, outputs, row, cutoff=min(cutoff, verified), preview=not apply)
+            if not outputs:
+                return dict(row, reason="nothing to clean")
+            if apply and not done:
+                state["build_cleanup"] = {"status": "DONE", "removed": row["paths"], "files": row["files"],
+                                          "bytes": row["bytes"]}
+                save(state)
+            row["status"] = "CLEANED" if apply else "PLANNED"
+    except MAINTENANCE_ERRORS as error:
+        row.update(status="PENDING", reason=str(error))
+    return row
+
+
+def maintenance(*, apply=False, scheduled=False):
+    """Preview by default. Only a real, serialized sweep advances the weekly clock."""
+    now = int(time.time())
+    report = {"status": "DONE" if apply else "PREVIEW", "checked_at": now,
+              "files": 0, "bytes": 0, "runs": []}
+    try:
+        repo = root()
+        home, origin = maintenance_scope(repo)
+        need(home.resolve() == home, "redirected maintenance directory")
+        if not home.exists():
+            return report
+        marker = home / "maintenance.json"
+        with lock(home, "maintenance directory"):
+            need(not marker.is_symlink() and (not marker.exists() or (marker.is_file() and not cloud_only(marker))),
+                 "unavailable maintenance record")
+            if scheduled and marker.exists():
+                last = workflow.read_json(marker.read_bytes())["checked_at"]
+                need(type(last) is int and 0 <= last <= now, "invalid maintenance timestamp")
+                if now - last < WEEK:
+                    return {"status": "NOT_DUE", "next_at": last + WEEK}
+            controllers = sorted(home.iterdir()) if origin else [repo]
+            for controller in controllers:
+                if origin and (controller.name.startswith(".") or controller.is_symlink()
+                               or not controller.is_dir() or local_origin(controller) != origin):
+                    continue
+                runs = controller / ".ai-workflow/runs"
+                if runs.resolve() != runs or not runs.is_dir():
+                    continue
+                if has_cloud_files(controller / ".git"):
+                    report.setdefault("offline_controllers", []).append(controller.name)
+                    continue
+                with working(controller):
+                    for directory in sorted(runs.iterdir()):
+                        if not re.fullmatch(r"TASK-[0-9]{4,}-[0-9a-f]{10}", directory.name):
+                            continue
+                        row = inspect_run(directory, (now - WEEK) * 10**9, apply)
+                        row["controller"] = controller.name
+                        report["runs"].append(row)
+                        report["files"] += row["files"]
+                        report["bytes"] += row["bytes"]
+            if apply:
+                save_json(marker, report)
+    except MAINTENANCE_ERRORS as error:
+        report.update(status="PENDING", reason=str(error))
+    return report
 
 
 def delivery_validation(state, repository, policy, config):
@@ -794,6 +998,9 @@ def delivery_validation(state, repository, policy, config):
                 state.update(status="COMPLETE", post_merge_checks_pending=False)
                 state.pop("reason", None)
                 save(state)
+                sweep = maintenance(apply=True, scheduled=True)
+                state["maintenance"] = {key: value for key, value in sweep.items() if key != "runs"}
+                state["maintenance"]["pending"] = sum(row["status"] == "PENDING" for row in sweep.get("runs", []))
                 return cleanup_builds(state)
         if time.monotonic() >= deadline:
             state.update(status="AWAITING_MAIN_CI", post_merge_checks_pending=True, reason="main push CI pending; run finalize again")
@@ -882,6 +1089,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor").set_defaults(handler=doctor)
+    sweep = sub.add_parser("maintenance", help="preview weekly cleanup of verified historical runs")
+    sweep.add_argument("--apply", action="store_true", help="clean eligible files now and restart the weekly interval")
+    sweep.set_defaults(handler=lambda args: maintenance(apply=args.apply))
     start_parser = sub.add_parser("start")
     start_parser.add_argument("--task", required=True)
     start_parser.add_argument("--base", default="origin/main")
@@ -904,7 +1114,7 @@ def main(argv=None):
     except (DispatchError, workflow.ContractError, OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         result = {"schema_version": 1, "status": "BLOCKED", "reason": str(exc)}
     print(json.dumps(result, ensure_ascii=False))
-    return 1 if result["status"] in ("BLOCKED", "DELIVERY_FAILED") else 0
+    return 1 if result["status"] in ("BLOCKED", "DELIVERY_FAILED", "PENDING") else 0
 
 
 if __name__ == "__main__":

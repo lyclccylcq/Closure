@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import os
+import py_compile
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -671,12 +673,14 @@ else:
         self.write("target/classes/App.class", "private")
         pending = self.command("finalize", "--run", run)
         self.assertEqual(pending["status"], "AWAITING_MAIN_CI")
+        self.assertFalse((self.repo / ".ai-workflow/maintenance.json").exists())
         self.command("cleanup", "--run", run, ok=False)
         for target in worker, delivery:
             self.assertTrue((target / "classes/App.class").is_file())
         self.mode("good")
         result = self.command("finalize", "--run", run)
         self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(result["maintenance"]["status"], "DONE")
         self.assertEqual(result["build_cleanup"]["status"], "DONE", result["build_cleanup"])
         for target in worker, delivery:
             self.assertEqual({p.name for p in target.iterdir()},
@@ -700,6 +704,168 @@ else:
         for target in worker, delivery:
             self.assertTrue((target / "classes/App.class").is_file())
         self.assertNotIn("build_cleanup", result)
+        self.assertFalse((self.repo / ".ai-workflow/maintenance.json").exists())
+
+    def historical_build(self):
+        state, worker, delivery = self.build_fixture()
+        directory = Path(state["run_dir"])
+        guard = worker / "classes/notes.txt"
+        guard.write_text("defer the immediate cleanup")
+        cache = worker.parent / "scripts/__pycache__" / ("ai_dispatch." + sys.implementation.cache_tag + ".pyc")
+        py_compile.compile(str(worker.parent / "scripts/ai_dispatch.py"), cfile=str(cache), doraise=True)
+        cache.with_name("personal.pyc").write_text("keep")
+        result = self.command("finalize", "--run", str(directory))
+        self.assertEqual(result["build_cleanup"]["status"], "PENDING")
+        guard.unlink()
+        old = int(time.time()) - 9 * 86400
+        for target in (worker, delivery):
+            for path in target.rglob("*"):
+                os.utime(path, (old, old))
+        os.utime(cache, (old, old))
+        os.utime(directory / "delivery-checks/1.log", (old + 60, old + 60))
+        os.utime(directory / "state.json", (old + 120, old + 120))
+        return directory, worker, delivery, cache
+
+    def test_maintenance_previews_legacy_runs_then_removes_only_rebuildable_outputs_once(self):
+        directory, worker, delivery, cache = self.historical_build()
+        record = directory / "state.json"
+        state = json.loads(record.read_bytes())
+        state.pop("build_cleanup")  # Runs from before immediate cleanup was introduced.
+        before = record.stat().st_mtime
+        record.write_text(json.dumps(state))
+        os.utime(record, (before, before))
+        marker = self.repo / ".ai-workflow/maintenance.json"
+        original = (record.read_bytes(), marker.read_bytes())
+        preview = self.command("maintenance")
+        self.assertEqual(preview["status"], "PREVIEW")
+        self.assertEqual(preview["runs"][0]["status"], "PLANNED", preview)
+        self.assertEqual(preview["files"], 19)
+        self.assertGreater(preview["bytes"], 0)
+        self.assertEqual((record.read_bytes(), marker.read_bytes()), original)
+        self.assertTrue((worker / "classes/App.class").exists() and cache.exists())
+        applied = self.command("maintenance", "--apply")
+        self.assertEqual(json.loads(marker.read_bytes()), applied)
+        self.assertEqual(applied["runs"][0]["status"], "CLEANED", applied)
+        self.assertEqual(applied["bytes"], preview["bytes"])
+        self.assertEqual(applied["runs"][0]["paths"], preview["runs"][0]["paths"])
+        self.assertFalse(cache.exists())
+        self.assertTrue(cache.with_name("personal.pyc").exists())
+        for target in worker, delivery:
+            self.assertEqual({p.name for p in target.iterdir()},
+                             {"surefire-reports", "art", "external.jar", "my-notes"})
+        self.assertEqual(json.loads(record.read_bytes())["build_cleanup"]["status"], "DONE")
+        (worker / "classes").mkdir()
+        manual = worker / "classes/App.class"
+        manual.write_text("manual")
+        os.utime(manual, (before - 200, before - 200))
+        os.utime(record, (before, before))
+        self.assertEqual(self.command("maintenance", "--apply")["files"], 0)
+        self.assertTrue(manual.exists())
+
+    def test_periodic_retry_skips_locked_incomplete_recent_changed_or_unverified_runs(self):
+        directory, worker, delivery, cache = self.historical_build()
+        record = directory / "state.json"
+        before = record.stat().st_mtime
+        original = record.read_bytes()
+
+        def preserved(reason):
+            result = self.command("maintenance", "--apply")
+            self.assertEqual(result["files"], 0)
+            self.assertIn(reason, result["runs"][0]["reason"])
+            self.assertTrue(cache.exists() and (worker / "classes/App.class").exists())
+            self.assertTrue((delivery / "classes/App.class").exists())
+
+        record.touch()
+        preserved("recent")
+        record.write_text(json.dumps(dict(json.loads(original), status="DELIVERY_FAILED")))
+        os.utime(record, (before, before))
+        preserved("incomplete")
+        record.write_bytes(original)
+        os.utime(record, (before, before))
+        (directory / ".lock").mkdir()
+        preserved("another operation")
+        (directory / ".lock").rmdir()
+        link = worker / "classes/escape.class"
+        link.symlink_to(self.root)
+        preserved("linked")
+        link.unlink()
+        new = delivery / "classes/Manual.class"
+        new.write_text("rebuilt")
+        os.utime(new, (before + 1, before + 1))  # Old today, but newer than delivery.
+        preserved("newer")
+        new.unlink()
+        log = directory / "delivery-checks/1.log"
+        log.write_text("changed")
+        preserved("delivery evidence")
+        self.assertEqual(record.read_bytes(), original)
+
+    def test_weekly_clock_is_shared_only_across_same_origin_isolated_controllers(self):
+        project = self.root / "project"
+        pool = project / ".ai-workflow/isolated"
+        pool.mkdir(parents=True)
+        self.git("init", "-q", cwd=project)
+        self.git("remote", "add", "origin", "https://github.com/example/test.git", cwd=project)
+        self.repo.rename(pool / "prior")
+        self.repo = pool / "prior"
+        directory, worker, _, _ = self.historical_build()
+        marker = pool / "maintenance.json"
+        initial = marker.read_bytes()
+        self.git("clone", "-q", str(self.repo), str(pool / "next"))
+        self.repo = pool / "next"
+        self.git("remote", "set-url", "origin", "https://github.com/example/test.git")
+        (pool / "linked").symlink_to(pool / "prior", target_is_directory=True)
+        foreign = pool / "foreign"
+        self.git("init", "-q", str(foreign))
+        self.git("remote", "add", "origin", "https://github.com/example/other.git", cwd=foreign)
+        (foreign / ".ai-workflow/runs" / directory.name).mkdir(parents=True)
+        sys.path.insert(0, str(SCRIPTS))
+        import ai_dispatch as dispatch
+        with dispatch.working(self.repo):
+            def weekly():
+                return dispatch.maintenance(apply=True, scheduled=True)
+            self.assertEqual(weekly()["status"], "NOT_DUE")
+            self.assertEqual(marker.read_bytes(), initial)
+            self.assertTrue((worker / "classes/App.class").exists())
+            marker.write_text(json.dumps({"checked_at": int(time.time()) - 7 * 86400}))
+            with dispatch.lock(pool):
+                self.assertEqual(weekly()["status"], "PENDING")
+            with mock.patch.object(dispatch, "has_cloud_files", side_effect=lambda path: path == directory):
+                skipped = dispatch.maintenance()
+                self.assertEqual(skipped["runs"][0]["reason"], "cloud-only files")
+                self.assertEqual(skipped["files"], 0)
+            with mock.patch.object(dispatch, "has_cloud_files", side_effect=lambda path: path == directory.parents[2] / ".git"):
+                self.assertEqual(dispatch.maintenance()["offline_controllers"], ["prior"])
+            applied = weekly()
+            self.assertEqual([r["controller"] for r in applied["runs"]], ["prior"])
+            self.assertEqual(applied["runs"][0]["status"], "CLEANED", applied)
+            self.assertFalse((worker / "classes/App.class").exists())
+            self.assertEqual(weekly()["status"], "NOT_DUE")
+
+    def test_maintenance_marker_error_cannot_reverse_delivery_or_overwrite_link(self):
+        state, _, _ = self.build_fixture()
+        protected = self.root / "protected"
+        protected.write_text("original")
+        (self.repo / ".ai-workflow/maintenance.json").symlink_to(protected)
+        result = self.command("finalize", "--run", state["run_dir"])
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(result["maintenance"]["status"], "PENDING")
+        self.assertEqual(result["build_cleanup"]["status"], "DONE")
+        self.assertEqual(protected.read_text(), "original")
+
+    def test_new_file_arriving_after_preflight_is_never_recursively_removed(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import ai_dispatch as dispatch
+        output = self.root / "classes"
+        output.mkdir()
+        compiled = output / "App.class"
+        compiled.write_text("generated")
+        plan = {output.resolve(): [compiled.resolve()]}
+        note = output / "notes.txt"
+        note.write_text("keep")
+        with self.assertRaises(OSError):
+            dispatch.remove_outputs(self.root.resolve(), plan, {"paths": [], "files": 0, "bytes": 0})
+        self.assertEqual(note.read_text(), "keep")
+        self.assertFalse(compiled.exists())
 
     def test_unsafe_or_changed_checkout_defers_and_cleanup_revalidates_evidence(self):
         state, worker, delivery = self.build_fixture()
