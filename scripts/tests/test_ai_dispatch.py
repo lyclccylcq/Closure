@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -828,6 +829,12 @@ else:
             marker.write_text(json.dumps({"checked_at": int(time.time()) - 7 * 86400}))
             with dispatch.lock(pool):
                 self.assertEqual(weekly()["status"], "PENDING")
+            with mock.patch.object(dispatch, "has_cloud_files", side_effect=lambda path: path == directory):
+                skipped = dispatch.maintenance()
+                self.assertEqual(skipped["runs"][0]["reason"], "cloud-only files")
+                self.assertEqual(skipped["files"], 0)
+            with mock.patch.object(dispatch, "has_cloud_files", side_effect=lambda path: path == directory.parents[2] / ".git"):
+                self.assertEqual(dispatch.maintenance()["offline_controllers"], ["prior"])
             applied = weekly()
             self.assertEqual([r["controller"] for r in applied["runs"]], ["prior"])
             self.assertEqual(applied["runs"][0]["status"], "CLEANED", applied)
@@ -844,6 +851,21 @@ else:
         self.assertEqual(result["maintenance"]["status"], "PENDING")
         self.assertEqual(result["build_cleanup"]["status"], "DONE")
         self.assertEqual(protected.read_text(), "original")
+
+    def test_new_file_arriving_after_preflight_is_never_recursively_removed(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import ai_dispatch as dispatch
+        output = self.root / "classes"
+        output.mkdir()
+        compiled = output / "App.class"
+        compiled.write_text("generated")
+        plan = {output.resolve(): [compiled.resolve()]}
+        note = output / "notes.txt"
+        note.write_text("keep")
+        with self.assertRaises(OSError):
+            dispatch.remove_outputs(self.root.resolve(), plan, {"paths": [], "files": 0, "bytes": 0})
+        self.assertEqual(note.read_text(), "keep")
+        self.assertFalse(compiled.exists())
 
     def test_unsafe_or_changed_checkout_defers_and_cleanup_revalidates_evidence(self):
         state, worker, delivery = self.build_fixture()

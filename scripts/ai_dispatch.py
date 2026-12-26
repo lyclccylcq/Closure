@@ -85,7 +85,9 @@ def save_json(target, data):
 
 
 def save(state):
-    save_json(Path(state["run_dir"]) / "state.json", state)
+    directory = Path(state["run_dir"])
+    directory.mkdir(parents=True, exist_ok=True)
+    save_json(directory / "state.json", state)
 
 
 @contextlib.contextmanager
@@ -831,9 +833,21 @@ MAINTENANCE_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, 
                       IndexError, workflow.ContractError)
 
 
+def cloud_only(path):
+    # macOS sys/stat.h defines SF_DATALESS even on Python versions that do not expose it.
+    return bool(getattr(os.lstat(path), "st_flags", 0) & getattr(stat, "SF_DATALESS", 0x40000000))
+
+
+def has_cloud_files(directory):
+    # Do not hydrate archived Git objects or outputs just to decide whether to remove them.
+    return sys.platform == "darwin" and any(
+        cloud_only(os.path.join(base, name))
+        for base, _, names in os.walk(directory) for name in names)
+
+
 def local_origin(repo):
     config = repo / ".git/config"
-    if config.resolve() != config or not config.is_file():
+    if config.resolve() != config or not config.is_file() or cloud_only(config):
         return None
     code, value, _ = run(["git", "config", "--no-includes", "--file", config, "--get", "remote.origin.url"], repo)
     return value.strip() if code == 0 else None
@@ -857,6 +871,8 @@ def inspect_run(directory, cutoff, apply):
         if record.stat().st_mtime_ns > cutoff:
             return dict(row, reason="recent")
         with lock(directory):
+            if has_cloud_files(directory):
+                return dict(row, reason="cloud-only files")
             for name in ("state.json", "spec.json", "config.json"):
                 path = directory / name
                 need(path.resolve(strict=True) == path and path.is_file(), "invalid run record")
@@ -903,7 +919,8 @@ def maintenance(*, apply=False, scheduled=False):
             return report
         marker = home / "maintenance.json"
         with lock(home, "maintenance directory"):
-            need(not marker.is_symlink(), "redirected maintenance record")
+            need(not marker.is_symlink() and (not marker.exists() or (marker.is_file() and not cloud_only(marker))),
+                 "unavailable maintenance record")
             if scheduled and marker.exists():
                 last = workflow.read_json(marker.read_bytes())["checked_at"]
                 need(type(last) is int and 0 <= last <= now, "invalid maintenance timestamp")
@@ -916,6 +933,9 @@ def maintenance(*, apply=False, scheduled=False):
                     continue
                 runs = controller / ".ai-workflow/runs"
                 if runs.resolve() != runs or not runs.is_dir():
+                    continue
+                if has_cloud_files(controller / ".git"):
+                    report.setdefault("offline_controllers", []).append(controller.name)
                     continue
                 with working(controller):
                     for directory in sorted(runs.iterdir()):
@@ -1094,7 +1114,7 @@ def main(argv=None):
     except (DispatchError, workflow.ContractError, OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         result = {"schema_version": 1, "status": "BLOCKED", "reason": str(exc)}
     print(json.dumps(result, ensure_ascii=False))
-    return 1 if result["status"] in ("BLOCKED", "DELIVERY_FAILED") else 0
+    return 1 if result["status"] in ("BLOCKED", "DELIVERY_FAILED", "PENDING") else 0
 
 
 if __name__ == "__main__":

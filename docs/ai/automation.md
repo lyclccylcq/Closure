@@ -106,6 +106,7 @@ python3 scripts/ai_dispatch.py maintenance --apply
 - 单独使用的控制副本只检查自身的 `.ai-workflow/runs`。若控制副本位于项目的 `.ai-workflow/isolated/` 下，且与外层仓库的 origin 地址一致，则同层同源控制副本共享周期和锁。最近一次执行结果分别保存在 `.ai-workflow/maintenance.json` 或 `.ai-workflow/isolated/maintenance.json`。预览不更新记录。
 - 只处理状态记录已满 7 天的 COMPLETE 任务。取得任务锁后重新验证审查包、交付日志、主线 CI、两个副本的提交与 Git 状态。只回收交付检查结束前生成且至少保留 7 天的文件。遇到更新的候选文件时整项保留。
 - 补清旧流程未回收或上次延迟的 Maven 产物，沿用上面的白名单。已记为 DONE 的编译目录不会再清理。另检查两个副本中 `scripts` 和 `scripts/tests` 下被 Git 忽略的 `__pycache__`，只处理已跟踪脚本对应的当前解释器字节码。源码、用户素材、私有运行目录、完整工作区、报告、截图和日志一律保留。
+- 在 macOS 上，遇到 iCloud 尚未下载的文件，会跳过有关任务或控制副本，避免为清理而重新下载历史资料。
 - 查看交付记录中 maintenance 的状态与 pending 数量。NOT_DUE 表示未到期。PENDING 表示锁冲突、证据异常或文件无法安全处理。先查看维护记录或重新预览，确认原因消除后可手动重试。定期清理不会运行历史副本的检查脚本，也不会重新合并。
 
 ## 交付检查与证据
