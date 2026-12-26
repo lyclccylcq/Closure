@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0110",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "每周检查并清理已完成工作流中遗留的编译文件和脚本缓存",
+  "objective": "在交付成功后按周自动检查历史任务，只清理已核验且至少保留 7 天的可再生成文件，支持只读预览及手动重试。",
+  "architecture": [
+    "Codex direct implementation。按用户的工作流清理请求，在本地调度器内实现。成功交付时按时间戳和互斥锁决定是否运行。没有任务时不启动常驻服务。",
+    "处理本仓库的运行记录，并识别同一项目 .ai-workflow/isolated 下同源的独立控制副本，共用一份周期记录。复用任务锁、完成证据复核、Git 归属与构建产物白名单。只处理受控副本内的可重建文件。",
+    "维护异常单独汇报。默认命令只预览，实际清理记录相对路径和统计，重试继续遵守保留期限和保护条件。"
+  ],
+  "non_goals": [
+    "不清理整个工作区、源码、测试与审查证据、用户文件、应用数据、安装包、Git 记录或共享依赖。不改应用、现有 CI 门禁与授权，不安装后台服务，不对现有用户目录做一次性批量删除。"
+  ],
+  "allowed_paths": [
+    "scripts/ai_dispatch.py",
+    "scripts/tests/test_ai_dispatch.py",
+    "docs/ai/automation.md",
+    ".agents/skills/closure-workflow/SKILL.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "工程交付完成后自动按 7 天间隔巡检。独立控制副本共享周期，未到期或正在维护时跳过，失败不推翻交付。",
+      "verification": "临时 Git 仓库和模拟 CI 复现成功、未到期、过期、并发及异常分支。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "仅历史 COMPLETE 任务在保留 7 天后可清理。复核原证据和副本，只回收遗留的已知 Maven 编译文件与受控脚本字节码。跳过后建、改动、链接、占用、未完成和来源不明的内容。",
+      "verification": "测试历史任务的两份副本、清理重试、用户与证据文件保护、后建文件、链接、无效记录和边界。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "手动命令默认只预览，执行有范围和结果记录，多次运行安全。工作流技能与指南说明自动时点、预览和重试。",
+      "verification": "核对命令返回、周期记录、重复清理及文档。用实际合并的调度器预览并核对主线 CI 和受影响交付结果。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "未到期、没有后续交付或无法安全核验的文件会继续保留。预览与执行之间若有变化会重新检查。"
+  ],
+  "rollback": "回退本次调度器和文档变更以停止以后的定期维护。已回收的编译文件和脚本缓存由后续构建和 Python 运行重新生成。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
