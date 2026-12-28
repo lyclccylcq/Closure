@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0111",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "从 Tibo 原帖补全缺失的重置时间并播报北京时间",
+  "objective": "当有效重置预告没有时间窗口时，使用对应英文原帖中的明确时间，按发帖地日期和文中时区换算后，在可露的气泡、设置与语音中报出北京时间。",
+  "architecture": [
+    "Codex direct implementation。用户授权修复、相关检查、CI 和合并。在独立主线副本内修复 ERR-0002。",
+    "保留有效预告与结构化窗口校验。仅无窗口的预告查找同一条 Tibo 原帖，缺失时可用该预告的未翻译原文。以原帖发布时间在指定时区的日历日计算，不使用轮询日期或翻译推算。",
+    "仅把有明确重置语义、日期、时刻与时区的无歧义表述转成时间。沿用预告的期限、去重、过期及播报规则，保留旧缓存兼容，明确表示最晚时间与预计时刻。"
+  ],
+  "non_goals": [
+    "不增加外部请求、模型或语音调用。不从任意推文生成新公告，不修改个人配额、轮询间隔、其他类型的播报或旧工作区。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/resetwatch/ResetFeed.java",
+    "src/main/java/app/resetwatch/ResetPostTime.java",
+    "src/main/java/app/resetwatch/ResetMessages.java",
+    "src/main/java/app/resetwatch/ResetWatch.java",
+    "src/test/java/app/resetwatch/ResetFeedTest.java",
+    "src/test/java/app/resetwatch/ResetPostTimeTest.java",
+    "src/test/java/app/resetwatch/ResetMessagesTest.java",
+    "src/test/java/app/resetwatch/ResetWatchManualReportTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "docs/user-guide.md",
+    "docs/error-log.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "优先使用已有的有效窗口，缺失时仅通过匹配原帖或预告内英文原文识别重置时间。保留来源、状态、过期及纠错限制。",
+      "verification": "离线接口和解析用例覆盖两条节日预告、原文与译文差异、窗口优先、其他推文、撤回和到期。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "按原文时区与发帖日期解析今天、明天等清楚的日期，转换为北京时间并报出时分。冲突、缺失和无效时间不猜测。",
+      "verification": "固定时钟核对 PST 两个跨日样例、夏令时、跨年、分值和不确定表述。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "自动、合并及手动播报与设置一致，原文不进入语音。保留旧缓存、原有结构化窗口行为和播报生命周期。",
+      "verification": "验证离线语音替身、窗口、缓存及过期用例，更新报错登记和使用指南并复核交付。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "只识别支持的明确英文表达。上游缺失原文或信息有歧义时仍然保留未知时间，重置预告无法证明个人到账。"
+  ],
+  "rollback": "使用安装器的 --rollback 恢复上一版，或回退本次合并。保留用户设置与原缓存。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

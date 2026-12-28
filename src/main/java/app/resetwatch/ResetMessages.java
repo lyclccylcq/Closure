@@ -1,12 +1,16 @@
 package app.resetwatch;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import static app.resetwatch.ResetFeed.*;
 
 /** Short public-announcement facts shared by the bubble, settings result and voice. */
 public final class ResetMessages {
+    private static final ZoneId BEIJING = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("M月d日H点", Locale.CHINA);
+    private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("M月d日H点mm分", Locale.CHINA);
     private ResetMessages() { }
     public enum State { NEW, UNCHANGED, CACHED, FAILED }
     public static String automatic(Notice notice, Clock clock) { return "博士，" + fact(notice, clock, true); }
@@ -35,10 +39,21 @@ public final class ResetMessages {
     private static String fact(Notice notice, Clock clock, boolean current) {
         if (notice.kind() == Kind.PREVIEW) {
             if (notice.resetAt() == null) return "Tibo 有重置预告，日期还没确认。";
-            String day = day(notice.resetAt(), clock);
-            if (!notice.pendingAt(clock.instant())) return "上次预告的" + day + "已过，暂无新日期。";
-            if (!current) return "上次预告最晚" + day + "重置，尚未确认。";
-            return "Tibo 预计最晚" + day + "重置额度。";
+            String when;
+            if (notice.timing() == Timing.STANDARD) {
+                when = day(notice.resetAt(), clock);
+            } else {
+                var beijing = notice.resetAt().atZone(BEIJING);
+                when = "北京时间" + beijing.format(beijing.getMinute() == 0 ? HOUR : MINUTE);
+            }
+            if (!notice.pendingAt(clock.instant())) return "上次预告的" + when + "已过，暂无新日期。";
+            String by = switch (notice.timing()) {
+                case STANDARD -> "最晚";
+                case POST_BY -> "最晚在";
+                case POST_AT -> "在";
+            };
+            if (!current) return "上次预告" + by + when + "重置，尚未确认。";
+            return "Tibo 预计" + by + when + "重置额度。";
         }
         return switch (notice.kind()) {
             case RESET -> "Tibo 已在" + day(notice.at(), clock) + "公告额度重置。";

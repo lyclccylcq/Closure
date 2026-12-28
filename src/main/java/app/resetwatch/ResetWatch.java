@@ -259,13 +259,15 @@ public final class ResetWatch implements AutoCloseable {
         if (Set.of("MODEL", "TECH", "USAGE").contains(values.getProperty(prefix + "kind", ""))) return null;
         return values.containsKey(prefix + "id") ? new Notice(values.getProperty(prefix + "id"), Kind.valueOf(values.getProperty(prefix + "kind")),
                 Instant.parse(values.getProperty(prefix + "at")), values.getProperty(prefix + "summary"), java.net.URI.create(values.getProperty(prefix + "url")),
-                values.containsKey(prefix + "reset_at") ? Instant.parse(values.getProperty(prefix + "reset_at")) : null) : null;
+                values.containsKey(prefix + "reset_at") ? Instant.parse(values.getProperty(prefix + "reset_at")) : null,
+                Timing.valueOf(values.getProperty(prefix + "timing", Timing.STANDARD.name()))) : null;
     }
     private static void putNotice(Properties values, String prefix, Notice notice) {
         if (notice == null) return;
         values.setProperty(prefix + "id", notice.id()); values.setProperty(prefix + "kind", notice.kind().name());
         values.setProperty(prefix + "at", notice.at().toString()); values.setProperty(prefix + "summary", notice.summary()); values.setProperty(prefix + "url", notice.url().toString());
         if (notice.resetAt() != null) values.setProperty(prefix + "reset_at", notice.resetAt().toString());
+        if (notice.timing() != Timing.STANDARD) values.setProperty(prefix + "timing", notice.timing().name());
     }
     private static boolean bool(Properties values, String key) {
         String value = values.getProperty(key);

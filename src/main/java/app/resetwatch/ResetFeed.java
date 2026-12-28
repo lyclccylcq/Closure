@@ -29,11 +29,17 @@ public final class ResetFeed implements AutoCloseable {
         public final String label, speech;
         Kind(String label, String speech) { this.label = label; this.speech = speech; }
     }
-    public record Notice(String id, Kind kind, Instant at, String summary, URI url, Instant resetAt) {
+    /** Only a clock time explicitly given in a post warrants minute-level speech. */
+    public enum Timing { STANDARD, POST_BY, POST_AT }
+    public record Notice(String id, Kind kind, Instant at, String summary, URI url, Instant resetAt, Timing timing) {
         public Notice(String id, Kind kind, Instant at, String summary, URI url) { this(id, kind, at, summary, url, null); }
+        public Notice(String id, Kind kind, Instant at, String summary, URI url, Instant resetAt) {
+            this(id, kind, at, summary, url, resetAt, Timing.STANDARD);
+        }
         public Notice {
-            Objects.requireNonNull(kind); Objects.requireNonNull(at); Objects.requireNonNull(summary);
+            Objects.requireNonNull(kind); Objects.requireNonNull(at); Objects.requireNonNull(summary); Objects.requireNonNull(timing);
             if (id == null || !id.matches("[A-Za-z0-9._:-]{1,100}") || !validPost(url) || summary.length() > 500
+                    || timing != Timing.STANDARD && resetAt == null
                     || resetAt != null && (kind != Kind.PREVIEW || !resetAt.isAfter(at) || resetAt.isAfter(at.plus(Duration.ofDays(31)))))
                 throw new IllegalArgumentException("无效的重置消息。");
         }
@@ -73,10 +79,13 @@ public final class ResetFeed implements AutoCloseable {
     public Snapshot fetch() throws IOException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
         Snapshot feed;
-        try { feed = parse(read(endpoint, deadline), clock.instant()); }
-        catch (RuntimeException error) { throw new IOException("公开消息源数据异常。"); }
+        Map<String,Object> data;
+        try {
+            data = JsonReader.read(read(endpoint, deadline));
+            feed = parse(data, clock.instant());
+        } catch (RuntimeException error) { throw new IOException("公开消息源数据异常。"); }
         if (forecastEndpoint == null) return feed;
-        try { return withForecast(feed, read(forecastEndpoint, deadline), clock.instant()); }
+        try { return withForecast(feed, read(forecastEndpoint, deadline), clock.instant(), data.get("tweets")); }
         catch (IOException | RuntimeException error) {
             // Ordinary announcements remain usable; unavailable timing never licenses replay.
             Duration retry = error instanceof FeedException limited ? limited.retryAfter : null;
@@ -103,6 +112,10 @@ public final class ResetFeed implements AutoCloseable {
     }
 
     static Snapshot withForecast(Snapshot feed, String body, Instant now) {
+        return withForecast(feed, body, now, null);
+    }
+
+    private static Snapshot withForecast(Snapshot feed, String body, Instant now, Object tweets) {
         var forecast = JsonReader.read(body);
         Instant updated = Instant.parse(JsonReader.string(forecast.get("updated_at")));
         if (updated.isBefore(now.minus(Duration.ofMinutes(15))) || updated.isAfter(now.plusSeconds(300))) throw JsonReader.invalid();
@@ -113,28 +126,55 @@ public final class ResetFeed implements AutoCloseable {
             URI url = URI.create(JsonReader.string(alert.get("url")));
             if (!validPost(url) || at.isAfter(now.plusSeconds(300))) throw JsonReader.invalid();
             Instant resetAt = null;
-            if (alert.get("window") != null && !(alert.get("window") instanceof Map<?,?>)) throw JsonReader.invalid();
-            if (alert.get("window") instanceof Map<?,?> window) {
+            Timing timing = Timing.STANDARD;
+            var window = blank(alert.get("window")) ? Map.of() : JsonReader.object(alert.get("window"));
+            if (blank(window.get("start_at")) && blank(window.get("end_at")) && blank(window.get("target_at"))) {
+                var postTime = ResetPostTime.parse(originalText(tweets, url, at, alert.get("summary")), at);
+                if (postTime != null) {
+                    resetAt = postTime.instant();
+                    timing = postTime.timing();
+                }
+            } else {
                 Instant begin = Instant.parse(JsonReader.string(window.get("start_at")));
                 Instant end = Instant.parse(JsonReader.string(window.get("end_at")));
                 ZoneId.of(JsonReader.string(window.get("time_zone")));
-                resetAt = window.get("target_at") == null ? end : Instant.parse(JsonReader.string(window.get("target_at")));
+                resetAt = blank(window.get("target_at")) ? end : Instant.parse(JsonReader.string(window.get("target_at")));
                 if (begin.isAfter(end) || resetAt.isBefore(begin) || resetAt.isAfter(end) || !resetAt.isAfter(at)
                         || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw JsonReader.invalid();
-                if (!now.isBefore(resetAt)) return feed.withoutPreview("", null);
             }
+            if (resetAt != null && !now.isBefore(resetAt)) return feed.withoutPreview("", null);
             String summary = Objects.toString(alert.get("localized_summary"), "");
             if (summary.isBlank()) summary = JsonReader.string(alert.get("summary"));
             summary = summary.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
             if (summary.isBlank() || summary.length() > 500) throw JsonReader.invalid();
-            notices.add(new Notice(JsonReader.string(alert.get("id")), Kind.PREVIEW, at, summary, url, resetAt));
+            notices.add(new Notice(JsonReader.string(alert.get("id")), Kind.PREVIEW, at, summary, url, resetAt, timing));
         }
         return new Snapshot(feed.fetchedAt().isBefore(updated) ? feed.fetchedAt() : updated,
                 notices.stream().sorted(Comparator.comparing(Notice::at)).toList(), feed.warning(), null);
     }
 
-    static Snapshot parse(String body, Instant now) {
-        Map<String,Object> json = JsonReader.read(body);
+    private static boolean blank(Object value) { return value == null || value instanceof String s && s.isBlank(); }
+
+    // The forecast also carries an untranslated copy when the post has left the feed.
+    private static String originalText(Object tweets, URI url, Instant at, Object original) {
+        if (tweets instanceof List<?> rows) {
+            String postId = url.getPath().substring("/thsottiaux/status/".length());
+            for (Object row : rows) {
+                if (!(row instanceof Map<?,?> post) || !url.toString().equals(post.get("url"))) continue;
+                if (post.get("id") != null && !postId.equals(post.get("id"))) return null;
+                try {
+                    if (post.get("at") != null && Instant.parse(JsonReader.string(post.get("at"))).getEpochSecond() != at.getEpochSecond())
+                        return null;
+                } catch (IllegalArgumentException | DateTimeException invalid) { return null; }
+                if (post.get("text") instanceof String text && !text.isBlank()) return text;
+            }
+        }
+        return original instanceof String text ? text : null;
+    }
+
+    static Snapshot parse(String body, Instant now) { return parse(JsonReader.read(body), now); }
+
+    private static Snapshot parse(Map<String,Object> json, Instant now) {
         Instant fetched = Instant.parse(JsonReader.string(json.get("fetched_at")));
         if (!Boolean.FALSE.equals(json.get("stale")) || fetched.isBefore(now.minus(Duration.ofMinutes(15)))
                 || fetched.isAfter(now.plus(Duration.ofMinutes(5)))) throw new IllegalArgumentException("消息源数据已过期，等待更新。");
@@ -168,7 +208,7 @@ public final class ResetFeed implements AutoCloseable {
                 notices.putIfAbsent(notice.key(), notice);
             } catch (RuntimeException ignored) { /* One unrelated or malformed row cannot invent an alert. */ }
         }
-        // Free-form posts do not establish a reset or its deadline.
+        // Free-form posts alone never establish a reset.
         return new Snapshot(fetched, notices.values().stream().sorted(Comparator.comparing(Notice::at)).toList());
     }
 
