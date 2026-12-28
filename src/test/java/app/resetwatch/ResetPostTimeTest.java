@@ -17,6 +17,8 @@ class ResetPostTimeTest {
                         Instant.parse("2026-12-25T22:49:48Z")));
         assertEquals(new ResetPostTime(Instant.parse("2026-12-25T21:00:00Z"), POST_BY),
                 ResetPostTime.parse("Reset lands before 1pm PST today.", Instant.parse("2026-12-25T19:39:35Z")));
+        assertEquals(new ResetPostTime(Instant.parse("2026-12-28T00:00:00Z"), POST_BY),
+                ResetPostTime.parse("Next reset by tomorrow at 4pm Pacific Standard Time.", POSTED));
     }
 
     @Test void explicitDatesNoonMidnightAndMinutesSurviveYearRollover() {

@@ -16,10 +16,10 @@ record ResetPostTime(Instant instant, Timing timing) {
             + "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|"
             + "sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?)\\b");
     private static final Pattern CLOCK = Pattern.compile("(?<![\\d.:])\\b(?:(by|before|at) )?(\\d{1,2})(?::(\\d{2}))?"
-            + " ?(am|pm)? ?(pst|pdt|pt|pacific time|est|edt|et|eastern time|utc|gmt)\\b(?![+-]\\d)");
+            + " ?(am|pm)? ?(pst|pdt|pt|pacific(?: (?:standard |daylight )?time)?|est|edt|et|eastern time|utc|gmt)\\b(?! ?[+-]\\d)");
     private static final Pattern UNCERTAIN = Pattern.compile("\\?|\\b(?:no|not|never|won't|isn't|maybe|might|could|if|"
             + "cancelled|canceled|instead|or|between|after|around|roughly|tentative|possibly|unless|unsure)\\b");
-    private static final Pattern OTHER_TIME = Pattern.compile("\\b(?:\\d{1,2}(:\\d{2}| ?[ap]m)|[pe][sd]?t|utc|gmt)\\b");
+    private static final Pattern OTHER_TIME = Pattern.compile("\\b(?:\\d{1,2}(:\\d{2}| ?[ap]m)|[pe][sd]?t|utc|gmt|pacific|eastern)\\b");
     // A date can precede the reset, follow the time, or be in the sentence before "Lands by ...".
     private static final Pattern CLAIM = Pattern.compile("(?:@day[^.!]{0,60})?\\b(?:resets?|resetting|another one)\\b"
             + "(?:(?:[ ,:]+(?:is|will|be|for|all|users|limits|on|coming|land|landing|lands|scheduled|@day)){0,10}[ ,:]+"
@@ -35,7 +35,8 @@ record ResetPostTime(Instant instant, Timing timing) {
         if (!date.find()) return null;
         var day = date.toMatchResult();
         if (date.find()) return null;
-        String dated = date.replaceFirst("@day");
+        // Normalize "by tomorrow at 4pm" to the same order as "tomorrow by 4pm".
+        String dated = date.replaceFirst("@day").replaceAll("\\b(by|before) @day (?:at )?(?=\\d)", "@day $1 ");
         var clock = CLOCK.matcher(dated);
         if (!clock.find()) return null;
         var time = clock.toMatchResult();
@@ -66,11 +67,11 @@ record ResetPostTime(Instant instant, Timing timing) {
 
     private static ZoneId zone(String name) {
         return switch (name) {
-            case "pst" -> ZoneOffset.ofHours(-8);
-            case "pdt" -> ZoneOffset.ofHours(-7);
+            case "pst", "pacific standard time" -> ZoneOffset.ofHours(-8);
+            case "pdt", "pacific daylight time" -> ZoneOffset.ofHours(-7);
             case "est" -> ZoneOffset.ofHours(-5);
             case "edt" -> ZoneOffset.ofHours(-4);
-            case "pt", "pacific time" -> ZoneId.of("America/Los_Angeles");
+            case "pt", "pacific", "pacific time" -> ZoneId.of("America/Los_Angeles");
             case "et", "eastern time" -> ZoneId.of("America/New_York");
             case "utc", "gmt" -> ZoneOffset.UTC;
             default -> throw new DateTimeException("Unknown time zone");

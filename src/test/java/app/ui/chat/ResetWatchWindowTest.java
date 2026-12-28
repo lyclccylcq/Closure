@@ -284,7 +284,7 @@ class ResetWatchWindowTest {
             current.set(new ResetFeed.Notice("10007", ResetFeed.Kind.PREVIEW, clock.instant(), "合成原帖。",
                     URI.create("https://x.com/thsottiaux/status/10007"), Instant.parse("2026-12-03T00:30:00Z"), ResetFeed.Timing.POST_BY));
             fx(() -> { ((Button) settings().getScene().lookup("#reset-watch-check")).fire(); return null; });
-            String expected = "Tibo 预计最晚北京时间12月3日8点30分重置额度。";
+            String expected = "Tibo 预计最晚在北京时间12月3日8点30分重置额度。";
             assertEquals("博士，" + expected, spoken.poll(3, TimeUnit.SECONDS));
             await(() -> ((Label) root(workbench).lookup("#workbench-pet-bubble")).getText().equals("博士，" + expected)
                     && ((Label) settings().getScene().lookup("#tibo-summary")).getText().equals(expected));

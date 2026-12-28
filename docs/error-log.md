@@ -14,7 +14,7 @@
 
 **原因与处理**　预告接口的 `latest_alert.window` 为 `null`，旧版没有使用原文里的日期、时刻和时区。现在优先保留有效窗口，缺失时核对同一原帖，用发帖时的太平洋日期 12 月 26 日计算次日，换算出北京时间 12 月 28 日 8 点。仍然只对有效预告补时间。
 
-**验证范围**　[消息源回归](../src/test/java/app/resetwatch/ResetFeedTest.java)覆盖原文、译文和窗口优先级。[时间解析回归](../src/test/java/app/resetwatch/ResetPostTimeTest.java)覆盖跨日、夏令时和歧义。桌面窗口用语音替身核对播报文本，不验证真实到账或云端合成。
+**验证**　[消息源回归](../src/test/java/app/resetwatch/ResetFeedTest.java)核对了两条消息合并后仍报出北京时间 12 月 28 日 8 点。[时间解析回归](../src/test/java/app/resetwatch/ResetPostTimeTest.java)覆盖跨日、夏令时和歧义。桌面窗口用语音替身核对了气泡、设置和播报文本的一致性，未验证真实到账或云端合成。
 
 ## ERR-0001 · Fish 播报提示「WAV 长度不完整」
 

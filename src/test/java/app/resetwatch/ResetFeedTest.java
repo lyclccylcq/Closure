@@ -134,10 +134,10 @@ class ResetFeedTest {
             assertEquals(Instant.parse("2026-12-28T00:00:00Z"), preview.resetAt());
             assertEquals(Timing.POST_BY, preview.timing());
             assertEquals("合成未来预告", preview.summary());
-            assertEquals("博士，Tibo 预计最晚北京时间12月28日8点重置额度。", ResetMessages.automatic(preview, clock));
+            assertEquals("博士，Tibo 预计最晚在北京时间12月28日8点重置额度。", ResetMessages.automatic(preview, clock));
             var completion = ResetWatchTest.notice("10003", Kind.RESET, now);
             var digest = TiboDigest.recent(java.util.List.of(completion, preview), now);
-            assertEquals("博士，有2条额度重置消息。Tibo 预计最晚北京时间12月28日8点重置额度。",
+            assertEquals("博士，有2条额度重置消息。Tibo 预计最晚在北京时间12月28日8点重置额度。",
                     ResetMessages.digest(digest, clock, ResetMessages.State.NEW));
             body.set(tweets.replace("\"id\":\"10002\"", "\"id\":\"10003\""));
             assertNull(client.fetch().notices().getFirst().resetAt());
@@ -151,7 +151,8 @@ class ResetFeedTest {
         String original = "Second reset landing tomorrow by 4pm PST.";
         String alert = forecast("active", "null").replace("合成预告", original);
         Instant expires = Instant.parse("2026-12-03T00:00:00Z");
-        for (String absent : new String[]{alert, alert.replace(",\"window\":null", ""), alert.replace("null", "{}")}) {
+        for (String absent : new String[]{alert, alert.replace(",\"window\":null", ""), alert.replace("null", "{}"),
+                alert.replace("null", "\"\""), alert.replace("null", "{\"start_at\":null,\"end_at\":\"\",\"target_at\":null}")}) {
             var preview = withForecast(data, absent, NOW).notices().getFirst();
             assertEquals(expires, preview.resetAt());
             assertTrue(preview.pendingAt(NOW));
@@ -166,6 +167,9 @@ class ResetFeedTest {
         var fromWindow = withForecast(data, alert.replace("null", valid), NOW).notices().getFirst();
         assertEquals(NOW.plusSeconds(300), fromWindow.resetAt());
         assertEquals(Timing.STANDARD, fromWindow.timing());
+        String noTarget = valid.replace("\"" + NOW.plusSeconds(300) + "\"", "null");
+        assertEquals(NOW.plusSeconds(600), withForecast(data, alert.replace("null", noTarget), NOW).notices().getFirst().resetAt());
+        assertThrows(RuntimeException.class, () -> withForecast(data, alert.replace("null", "{\"start_at\":\"" + NOW + "\"}"), NOW));
         assertThrows(RuntimeException.class, () -> withForecast(data, alert.replace("null", valid.replace("America/Los_Angeles", "Bad/Zone")), NOW));
     }
     @Test void canonicalActiveWindowReplacesUntimedFeedPreviewAndSurvivesLaterCompletion() {

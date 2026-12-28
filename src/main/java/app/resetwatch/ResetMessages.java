@@ -39,13 +39,19 @@ public final class ResetMessages {
     private static String fact(Notice notice, Clock clock, boolean current) {
         if (notice.kind() == Kind.PREVIEW) {
             if (notice.resetAt() == null) return "Tibo 有重置预告，日期还没确认。";
-            String when = day(notice.resetAt(), clock);
-            if (notice.timing() != Timing.STANDARD) {
+            String when;
+            if (notice.timing() == Timing.STANDARD) {
+                when = day(notice.resetAt(), clock);
+            } else {
                 var beijing = notice.resetAt().atZone(BEIJING);
                 when = "北京时间" + beijing.format(beijing.getMinute() == 0 ? HOUR : MINUTE);
             }
             if (!notice.pendingAt(clock.instant())) return "上次预告的" + when + "已过，暂无新日期。";
-            String by = notice.timing() == Timing.POST_AT ? "在" : "最晚";
+            String by = switch (notice.timing()) {
+                case STANDARD -> "最晚";
+                case POST_BY -> "最晚在";
+                case POST_AT -> "在";
+            };
             if (!current) return "上次预告" + by + when + "重置，尚未确认。";
             return "Tibo 预计" + by + when + "重置额度。";
         }

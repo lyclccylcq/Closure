@@ -127,20 +127,20 @@ public final class ResetFeed implements AutoCloseable {
             if (!validPost(url) || at.isAfter(now.plusSeconds(300))) throw JsonReader.invalid();
             Instant resetAt = null;
             Timing timing = Timing.STANDARD;
-            if (alert.get("window") != null && !(alert.get("window") instanceof Map<?,?>)) throw JsonReader.invalid();
-            if (alert.get("window") instanceof Map<?,?> window && !window.isEmpty()) {
-                Instant begin = Instant.parse(JsonReader.string(window.get("start_at")));
-                Instant end = Instant.parse(JsonReader.string(window.get("end_at")));
-                ZoneId.of(JsonReader.string(window.get("time_zone")));
-                resetAt = window.get("target_at") == null ? end : Instant.parse(JsonReader.string(window.get("target_at")));
-                if (begin.isAfter(end) || resetAt.isBefore(begin) || resetAt.isAfter(end) || !resetAt.isAfter(at)
-                        || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw JsonReader.invalid();
-            } else {
+            var window = blank(alert.get("window")) ? Map.of() : JsonReader.object(alert.get("window"));
+            if (blank(window.get("start_at")) && blank(window.get("end_at")) && blank(window.get("target_at"))) {
                 var postTime = ResetPostTime.parse(originalText(tweets, url, at, alert.get("summary")), at);
                 if (postTime != null) {
                     resetAt = postTime.instant();
                     timing = postTime.timing();
                 }
+            } else {
+                Instant begin = Instant.parse(JsonReader.string(window.get("start_at")));
+                Instant end = Instant.parse(JsonReader.string(window.get("end_at")));
+                ZoneId.of(JsonReader.string(window.get("time_zone")));
+                resetAt = blank(window.get("target_at")) ? end : Instant.parse(JsonReader.string(window.get("target_at")));
+                if (begin.isAfter(end) || resetAt.isBefore(begin) || resetAt.isAfter(end) || !resetAt.isAfter(at)
+                        || resetAt.isAfter(at.plus(Duration.ofDays(31)))) throw JsonReader.invalid();
             }
             if (resetAt != null && !now.isBefore(resetAt)) return feed.withoutPreview("", null);
             String summary = Objects.toString(alert.get("localized_summary"), "");
@@ -152,6 +152,8 @@ public final class ResetFeed implements AutoCloseable {
         return new Snapshot(feed.fetchedAt().isBefore(updated) ? feed.fetchedAt() : updated,
                 notices.stream().sorted(Comparator.comparing(Notice::at)).toList(), feed.warning(), null);
     }
+
+    private static boolean blank(Object value) { return value == null || value instanceof String s && s.isBlank(); }
 
     // The forecast also carries an untranslated copy when the post has left the feed.
     private static String originalText(Object tweets, URI url, Instant at, Object original) {
