@@ -105,6 +105,69 @@ class ResetFeedTest {
                 {"start_at":"%s","end_at":"%s","time_zone":"America/Los_Angeles","target_at":"%s"}
                 """.formatted(begin, end, target);
     }
+    @Test void missingWindowReadsTheMatchingPostAndSpeaksItsDeadlineInBeijing() throws Exception {
+        var now = Instant.parse("2026-12-27T13:45:06Z");
+        String posted = "2026-12-27T01:21:52Z";
+        String tweets = """
+                {"fetched_at":"%s","stale":false,"events":[],"tweets":[
+                  {"id":"10001","url":"https://x.com/thsottiaux/status/10001","at":"%s","text":"Reset tomorrow by 1pm PST"},
+                  {"id":"10002","url":"https://x.com/thsottiaux/status/10002","at":"%s",
+                   "text":"Plus reset got a bit stuck, but done now. Tomorrow there is another one to celebrate the holidays. Lands by 4pm PST.",
+                   "localized_text":"Reset tomorrow by 6pm PST"}]}
+                """.formatted(now, posted, posted);
+        String alert = forecast("active", "null").replace(NOW.toString(), now.toString())
+                .replace(NOW.minusSeconds(120).toString(), posted).replace("合成预告", "Reset tomorrow by 3pm PST");
+        var body = new AtomicReference<>(tweets);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String data = exchange.getRequestURI().getPath().equals("/feed") ? body.get() : alert;
+            byte[] bytes = data.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var output = exchange.getResponseBody()) { output.write(bytes); }
+        });
+        server.start();
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        var clock = Clock.fixed(now, ZoneId.of("America/New_York"));
+        try (var client = new ResetFeed(HttpClient.newHttpClient(), URI.create(base + "/feed"), URI.create(base + "/forecast"), clock)) {
+            Notice preview = client.fetch().notices().getFirst();
+            assertEquals(Instant.parse("2026-12-28T00:00:00Z"), preview.resetAt());
+            assertEquals(Timing.POST_BY, preview.timing());
+            assertEquals("合成未来预告", preview.summary());
+            assertEquals("博士，Tibo 预计最晚北京时间12月28日8点重置额度。", ResetMessages.automatic(preview, clock));
+            var completion = ResetWatchTest.notice("10003", Kind.RESET, now);
+            var digest = TiboDigest.recent(java.util.List.of(completion, preview), now);
+            assertEquals("博士，有2条额度重置消息。Tibo 预计最晚北京时间12月28日8点重置额度。",
+                    ResetMessages.digest(digest, clock, ResetMessages.State.NEW));
+            body.set(tweets.replace("\"id\":\"10002\"", "\"id\":\"10003\""));
+            assertNull(client.fetch().notices().getFirst().resetAt());
+            body.set(tweets.replace(posted, "2026-12-26T01:21:52Z"));
+            assertNull(client.fetch().notices().getFirst().resetAt());
+        } finally { server.stop(0); }
+    }
+
+    @Test void untranslatedForecastCopyOnlyFillsAnAbsentActiveWindowBeforeExpiry() {
+        var data = parse(feed(), NOW);
+        String original = "Second reset landing tomorrow by 4pm PST.";
+        String alert = forecast("active", "null").replace("合成预告", original);
+        Instant expires = Instant.parse("2026-12-03T00:00:00Z");
+        for (String absent : new String[]{alert, alert.replace(",\"window\":null", ""), alert.replace("null", "{}")}) {
+            var preview = withForecast(data, absent, NOW).notices().getFirst();
+            assertEquals(expires, preview.resetAt());
+            assertTrue(preview.pendingAt(NOW));
+        }
+        String translatedOnly = forecast("active", "null").replace("合成未来预告", original);
+        assertNull(withForecast(data, translatedOnly, NOW).notices().getFirst().resetAt());
+        for (String invalid : new String[]{alert.replace("active", "expired"), alert.replace("active", "confirmed"),
+                alert.replace("false", "true")}) assertTrue(withForecast(data, invalid, NOW).notices().isEmpty());
+        assertTrue(withForecast(new Snapshot(expires, java.util.List.of()), alert.replace(NOW.toString(), expires.toString()),
+                expires).notices().isEmpty());
+        String valid = window(NOW, NOW.plusSeconds(600), NOW.plusSeconds(300));
+        var fromWindow = withForecast(data, alert.replace("null", valid), NOW).notices().getFirst();
+        assertEquals(NOW.plusSeconds(300), fromWindow.resetAt());
+        assertEquals(Timing.STANDARD, fromWindow.timing());
+        assertThrows(RuntimeException.class, () -> withForecast(data, alert.replace("null", valid.replace("America/Los_Angeles", "Bad/Zone")), NOW));
+    }
     @Test void canonicalActiveWindowReplacesUntimedFeedPreviewAndSurvivesLaterCompletion() {
         var feed = parse(feed(row("10001", "reset", "\"announcement_state\":\"announced\""),
                 row("10002", "reset", "\"preview\":true")), NOW);

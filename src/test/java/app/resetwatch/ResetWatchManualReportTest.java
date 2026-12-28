@@ -16,6 +16,31 @@ class ResetWatchManualReportTest {
     static ResetWatch.ManualReport report(Harness h) throws Exception {
         var future = h.watch.checkAndReport(); h.scheduler.runReady(); return future.get(1, TimeUnit.SECONDS);
     }
+    @Test void postClockTimeSurvivesCachedManualPlaybackAndIsQualifiedAfterExpiry() throws Exception {
+        var time = new Time();
+        Path path = temp.resolve("post-time");
+        String alert = ResetFeedTest.forecast("active", "null").replace("合成预告", "Next reset tomorrow at 4:05 pm PT.");
+        var preview = withForecast(new Snapshot(time.instant(), List.of()), alert, time.instant()).notices().getFirst();
+        assertEquals(Timing.POST_AT, preview.timing());
+        try (var h = new Harness(path, time)) {
+            h.data.set(List.of(preview));
+            var fresh = report(h);
+            assertEquals("博士，Tibo 预计在北京时间12月3日8点05分重置额度。", fresh.text());
+            assertEquals("博士，" + ResetMessages.excerpt(preview, time), fresh.text());
+        }
+        try (var h = new Harness(path, time)) {
+            var cached = report(h);
+            assertEquals(0, h.calls.get());
+            assertEquals(preview, cached.notice());
+            assertEquals("博士，上次消息是：Tibo 预计在北京时间12月3日8点05分重置额度。", cached.text());
+            time.now.set(preview.resetAt());
+            var expired = report(h);
+            assertTrue(expired.text().contains("北京时间12月3日8点05分已过"));
+            assertFalse(expired.text().contains("预计"));
+            assertTrue(h.announcements.isEmpty());
+        }
+    }
+
     @Test void explicitNewAndSeenReportsDoNotDuplicateAutomaticNotificationsOrMoveTheTimer() throws Exception {
         try (var h = new Harness(temp.resolve("news"), new Time())) {
             h.start(); var due = h.watch.status().nextCheck();
