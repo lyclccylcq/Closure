@@ -6,13 +6,29 @@ import java.awt.*;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 
-/** Compact, non-activating questions and hints. Receives labels only, never editor text. */
+/** Shared compact, non-activating questions and hints. Receives labels only, never editor text. */
 final class CoachInvitation extends JPanel {
     private static final Color MINT = new Color(0x88ebdc), LILAC = new Color(0xc3b3ff),
             DIM = new Color(0xc5c5da), TEXT = new Color(0xf7f6ff);
     private static final int WIDTH = 320;
     private final Color accent;
     private final JPanel body = new JPanel(new BorderLayout(0, 6));
+
+    static JWindow popup(Window owner, String name) {
+        var popup = new JWindow(owner);
+        // macOS orders a non-activating popup above ordinary frontmost app windows.
+        popup.setType(Window.Type.POPUP);
+        popup.setName(name);
+        popup.setFocusableWindowState(false);
+        popup.setAutoRequestFocus(false);
+        popup.setAlwaysOnTop(true);
+        if (popup.getGraphicsConfiguration().getDevice()
+                .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)) {
+            popup.setBackground(new Color(0, 0, 0, 0));
+            popup.getRootPane().setOpaque(false);
+        } else popup.setBackground(new Color(0x151729));
+        return popup;
+    }
 
     private CoachInvitation(String title, boolean idea, JButton option) {
         super(new BorderLayout(0, 12));
@@ -58,6 +74,13 @@ final class CoachInvitation extends JPanel {
         var message = label("waiting", "正在看这一步…", TEXT, 16, Font.BOLD);
         message.setPreferredSize(new Dimension(WIDTH, 34));
         panel.body.add(message);
+        return panel;
+    }
+
+    static CoachInvitation report(String title, String question, boolean code, JButton confirm, Runnable skip) {
+        var panel = new CoachInvitation(title, !code, null);
+        panel.body.add(label("report-question", question, TEXT, 17, Font.BOLD));
+        panel.actions(confirm, CoachWindow.button("report-skip", "这次跳过", false, skip));
         return panel;
     }
 

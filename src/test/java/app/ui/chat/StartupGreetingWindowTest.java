@@ -337,9 +337,13 @@ class StartupGreetingWindowTest {
                 "合成原文，不应整段朗读。", java.net.URI.create("https://x.com/thsottiaux/status/10001"), now.plusSeconds(86400));
         var watch = new app.resetwatch.ResetWatch(temp.resolve("watch.properties"),
                 () -> new app.resetwatch.ResetFeed.Snapshot(Instant.now(), List.of(notice)), Clock.systemUTC());
-        var edition = new Edition(Origin.TRENDING, List.of(new Project("org/Atom", "AI", "Java", 150),
+        var githubReady = new CompletableFuture<Void>();
+        var edition = new Edition(Origin.TRENDING, List.of(new Project("org/Atom", "A CLI to convert PDF to Markdown", "Java", 150),
                 new Project("org/Bee", "CLI", "Go", 59), new Project("org/Cloud", "Game", "Rust", 301)));
-        var brief = new GitHubBrief(temp.resolve("news.properties"), () -> edition, Clock.systemDefaultZone());
+        var brief = new GitHubBrief(temp.resolve("news.properties"), () -> {
+            githubReady.join();
+            return edition;
+        }, Clock.systemDefaultZone());
         PetWindow pet = swing(() -> {
             var owner = PetWindow.startupSmokeWindow(); set(owner, "speechController", speech);
             set(owner, "startupWeatherGreetingFuture", weather); owner.setVisible(true); begin(owner);
@@ -356,8 +360,15 @@ class StartupGreetingWindowTest {
             int before = stops.get(); long finished = System.nanoTime(); audio.complete(null);
             awaitHidden(pet, 1800);
             assertEquals(1, spoken.size()); assertEquals(before, stops.get());
-            await(() -> spoken.size() == 2);
+            var resetOffer = ResetWatchWindowTest.awaitOffer("tibo-offer");
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - finished) >= 2900);
+            assertEquals(1, spoken.size()); assertFalse(bubbleVisible(pet));
+            assertTrue(brief.status().busy());
+            githubReady.complete(null);
+            await(() -> brief.status().queued());
+            assertEquals(1, spoken.size());
+            ResetWatchWindowTest.answer(resetOffer, true);
+            await(() -> spoken.size() == 2);
             assertTrue(spoken.getLast().contains("Tibo 预计最晚")); assertTrue(spoken.getLast().length() < 40); assertFalse(spoken.getLast().contains(notice.summary()));
             awaitBubble(pet, spoken.getLast());
             assertTrue(bubbleVisible(pet));
@@ -365,8 +376,14 @@ class StartupGreetingWindowTest {
             await(() -> brief.status().queued()); assertEquals(2, spoken.size());
             assertNull(brief.status().delivered());
             announcement.complete(null);
+            var newsOffer = ResetWatchWindowTest.awaitOffer("github-offer");
+            assertEquals(2, spoken.size());
+            assertNull(brief.status().delivered());
+            ResetWatchWindowTest.answer(newsOffer, true);
             await(() -> spoken.size() == 3);
-            assertEquals(edition.speech(), spoken.getLast()); assertNull(brief.status().delivered());
+            assertEquals(edition.introduction().orElseThrow().speech(), spoken.getLast());
+            assertTrue(spoken.getLast().contains("PDF 转成 Markdown"));
+            assertFalse(spoken.getLast().contains("150")); assertNull(brief.status().delivered());
             awaitBubble(pet, spoken.getLast());
             assertTrue(bubbleVisible(pet)); captureBubble(pet, "startup-github");
             newsAudio.complete(null);
@@ -376,7 +393,7 @@ class StartupGreetingWindowTest {
             awaitHidden(pet, 1800);
             System.out.println("CLOSURE_DESKTOP_CAPTIONS_PASS greetingHidden=true resetHidden=true");
             System.out.println("CLOSURE_GREETING_RESET_ORDER_PASS hosted=true realGreetingCompletion=true threeSecondGap=true greetingTextFirst=true conciseDate=true oneReset=true");
-        } finally { swing(() -> { pet.dispose(); return null; }); brief.close(); watch.close(); speech.close(); }
+        } finally { githubReady.complete(null); swing(() -> { pet.dispose(); return null; }); brief.close(); watch.close(); speech.close(); }
     }
     private static boolean bubbleVisible(PetWindow pet) throws Exception {
         return ChatWindowLifecycleTest.fx(() -> {

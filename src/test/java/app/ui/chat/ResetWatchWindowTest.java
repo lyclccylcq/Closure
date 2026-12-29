@@ -45,23 +45,23 @@ class ResetWatchWindowTest {
         var watch = new ResetWatch(temp.resolve("synthetic-reset.properties"),
                 () -> new ResetFeed.Snapshot(clock.instant(),List.of(news)),clock);
         var edition = new Edition(Origin.TRENDING,List.of(
-                new Project("demo/A","Example one","Java",101),
+                new Project("demo/A","A browser automation framework","Java",101),
                 new Project("demo/B","Example two","Rust",102),
                 new Project("demo/C","Example three","Go",103)));
         var brief = new GitHubBrief(temp.resolve("synthetic-brief.properties"),() -> edition,clock);
         var speech = new LinkedBlockingQueue<String>();
         var greeting = new CompletableFuture<Void>();
         var quiet = new app.reminder.QuietHours(clock);
+        var asked = new AtomicInteger();
         var window = new app.ui.resetwatch.ResetWatchWindow(watch,greeting,Duration.ZERO,brief,quiet::ticket,
+                (topic, allowed) -> { asked.incrementAndGet(); return CompletableFuture.completedFuture(false); },
                 (report,allowed,automatic) -> {
                     if (allowed.getAsBoolean()) speech.add((automatic ? "自动" : "手动") + report.text());
                     return CompletableFuture.completedFuture(null);
                 });
         try {
-            var ready = watch.start();
-            ready.get(6,TimeUnit.SECONDS);
-            window.announce(List.of(news));
-            window.start(ready);
+            window.start();
+            watch.start().get(6, TimeUnit.SECONDS);
             long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
             while (!brief.status().queued() && System.nanoTime() < end) Thread.sleep(15);
             assertTrue(brief.status().queued());
@@ -79,7 +79,91 @@ class ResetWatchWindowTest {
             clock.advance();
             assertTrue(quiet.everydayAllowed());
             assertTrue(speech.isEmpty());
+            assertEquals(0, asked.get());
         } finally { window.dispose(); watch.close(); }
+    }
+
+    @Test void githubDoesNotWaitOnResetAndSkippingCannotConsentToEitherReport() throws Exception {
+        var clock = new Time();
+        var release = new CompletableFuture<Void>();
+        var watch = new ResetWatch(temp.resolve("slow-reset.properties"), () -> {
+            release.join();
+            return new ResetFeed.Snapshot(clock.instant(), List.of(notice("10008", clock.instant())));
+        }, clock);
+        var brief = new GitHubBrief(temp.resolve("fast-news.properties"), () -> new Edition(Origin.RECENT, List.of(
+                new Project("org/Scribe", "Speech to text", "Python", 100),
+                new Project("org/A", "A library", "Java", 50),
+                new Project("org/B", "", "Rust", 25))), clock);
+        var pet = edt(() -> {
+            var owner = PetWindow.startupSmokeWindow();
+            var monitor = PetWindow.class.getDeclaredField("resetWatch");
+            monitor.setAccessible(true); monitor.set(owner, watch);
+            var init = PetWindow.class.getDeclaredMethod("initResetWatch", GitHubBrief.class);
+            init.setAccessible(true); owner.setVisible(true); init.invoke(owner, brief);
+            return owner;
+        });
+        try {
+            var github = awaitOffer("github-offer");
+            assertFalse(watch.start().isDone());
+            assertTrue(brief.status().queued());
+            var stale = edt(() -> (JButton) find(github, "report-confirm"));
+            assertEquals("现在查看", edt(stale::getText));
+            answer(github, false);
+            release.complete(null);
+            var reset = awaitOffer("tibo-offer");
+            edt(() -> { stale.doClick(0); return null; });
+            assertTrue(edt(reset::isShowing));
+            assertNull(brief.status().delivered());
+            var bubble = PetWindow.class.getDeclaredField("speechBubbleWindow");
+            bubble.setAccessible(true);
+            assertNull(edt(() -> bubble.get(pet)));
+            answer(reset, true);
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+            while (edt(() -> bubble.get(pet)) == null && System.nanoTime() < until) Thread.sleep(20);
+            assertNotNull(edt(() -> bubble.get(pet)));
+            await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains("Tibo"));
+            assertFalse(fx(() -> text(desktopBubble().getScene().getRoot()).contains("Scribe")));
+            assertNull(brief.status().delivered());
+        } finally {
+            release.complete(null);
+            edt(() -> { pet.dispose(); return null; });
+            brief.close(); watch.close();
+        }
+    }
+
+    @Test void openPromptFollowsThePetAndAStaleTextOnlyClickCannotStartSpeech() throws Exception {
+        var owner = edt(() -> {
+            var frame = new JFrame();
+            frame.setUndecorated(true); frame.setSize(180, 180); frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+            return frame;
+        });
+        try {
+            var voice = new AtomicBoolean(true);
+            var eligible = new AtomicBoolean(true);
+            var prompt = new app.ui.coach.PetQuestion(owner, () -> owner, voice::get);
+            var decision = prompt.ask(ResetAnnouncements.Topic.TIBO, eligible::get);
+            var offer = awaitOffer("tibo-offer");
+            var confirm = edt(() -> (JButton) find(offer, "report-confirm"));
+            var before = edt(offer::getLocation);
+            assertEquals("现在播报", edt(confirm::getText));
+            edt(() -> { owner.setLocation(owner.getX() + 40, owner.getY()); voice.set(false); return null; });
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (edt(confirm::getText).equals("现在播报") && System.nanoTime() < end) Thread.sleep(20);
+            assertEquals("现在查看", edt(confirm::getText));
+            assertNotEquals(before, edt(offer::getLocation));
+            edt(() -> {
+                voice.set(true);
+                confirm.doClick(0);
+                assertFalse(decision.isDone());
+                assertEquals("现在播报", confirm.getText());
+                eligible.set(false);
+                confirm.doClick(0);
+                return null;
+            });
+            assertFalse(decision.get(3, TimeUnit.SECONDS));
+            edt(() -> { assertFalse(offer.isShowing()); return null; });
+        } finally { edt(() -> { owner.dispose(); return null; }); }
     }
 
     @Test void nativeDesktopWorkbenchAndSettingsShareSyntheticResetNotices() throws Exception {
@@ -124,7 +208,11 @@ class ResetWatchWindowTest {
             window.setVisible(true); init.invoke(window, brief); return window;
         });
         try {
-            await(() -> watch.status().checkedAt() != null && !watch.status().busy()); assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
+            var startup = awaitOffer("tibo-offer");
+            assertTrue(spoken.isEmpty());
+            assertNull(fx(ResetWatchWindowTest::desktopBubble));
+            answer(startup, true);
+            assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
             edt(() -> {
                 var field = PetWindow.class.getDeclaredField("popupMenu"); field.setAccessible(true); var menu = (JPopupMenu) field.get(pet);
                 JMenuItem entry = Arrays.stream(menu.getComponents()).filter(c -> c instanceof JMenuItem item && "pet-reset-watch".equals(item.getName())).map(c -> (JMenuItem) c).findFirst().orElseThrow();
@@ -143,6 +231,9 @@ class ResetWatchWindowTest {
                 assertEquals("https://github.com/studio/Frame", ((Hyperlink) page.lookup("#github-project-1")).getTooltip().getText());
                 assertTrue(((Label) page.lookup("#github-stars-1")).getText().contains("当日 +1281"));
                 assertTrue(((Label) page.lookup("#github-description-1")).getText().contains("storyboards"));
+                assertTrue(((Label) page.lookup("#github-intro")).getText().contains("分镜"));
+                assertEquals("启动时询问", ((CheckBox) page.lookup("#github-enabled")).getText());
+                assertEquals("播报简介", ((Button) page.lookup("#github-play")).getText());
                 assertNull(page.lookup("#github-project-4"));
                 ((CheckBox) page.lookup("#github-enabled")).fire(); return null;
             });
@@ -152,13 +243,18 @@ class ResetWatchWindowTest {
                 var page = settings().getScene().getRoot(); capture(page, "github-settings");
                 ((Button) page.lookup("#github-play")).fire(); return null;
             });
-            assertEquals(edition.speech(), spoken.poll(3, TimeUnit.SECONDS)); assertEquals(1, fetches.get());
+            assertEquals(edition.introduction().orElseThrow().speech(), spoken.poll(3, TimeUnit.SECONDS));
+            assertEquals(1, fetches.get());
             assertNull(brief.status().delivered());
             fx(() -> { settings().hide(); return null; });
             System.out.println("CLOSURE_GITHUB_WINDOW_PASS links=true threeProjects=true refresh=true manualPlayback=true independentToggle=true");
             var desktopAudio = new CompletableFuture<Void>();
             nextPlayback.set(desktopAudio);
             clock.advance(); current.set(notice("10002", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
+            var desktop = awaitOffer("tibo-offer");
+            assertSame(pet, edt(desktop::getOwner));
+            assertTrue(spoken.isEmpty());
+            answer(desktop, true);
             assertNotNull(spoken.poll(3, TimeUnit.SECONDS));
             await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone())));
             fx(() -> { var root = desktopBubble().getScene().getRoot(); assertFalse(root.lookup("#reset-watch-source").isVisible()); capture(root, "desktop-notice"); return null; });
@@ -172,6 +268,10 @@ class ResetWatchWindowTest {
             var dockAudio = new CompletableFuture<Void>();
             nextPlayback.set(dockAudio);
             clock.advance(); current.set(notice("10003", clock.instant())); watch.checkNow().get(3, TimeUnit.SECONDS);
+            var docked = awaitOffer("tibo-offer");
+            assertSame(workbench, edt(docked::getOwner));
+            assertTrue(spoken.isEmpty());
+            answer(docked, true);
             assertEquals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone()), spoken.poll(3, TimeUnit.SECONDS));
             await(() -> { root(workbench).applyCss(); root(workbench).layout();
                 return root(workbench).lookup("#workbench-pet-bubble") instanceof Label label && label.getText().equals(ResetMessages.automatic(notice("10001", clock.instant()), Clock.systemDefaultZone())); });
@@ -299,6 +399,55 @@ class ResetWatchWindowTest {
             edt(() -> { pet.dispose(); return null; }); assertFalse(watch.enabled()); assertTrue(watch.checkNow().isCancelled());
             System.out.println("CLOSURE_RESET_WATCH_NATIVE_PASS desktopEntry=true workbenchEntry=true text=true backgroundSpeech=true bubbleCreditHidden=true settingsCreditPreserved=true normalMessageClearsCredit=true accountClickPreserved=true asyncSettings=true startupSpeech=true twelveHourPolicy=true explicitDeadline=true hostedVoice=true conciseDates=true speechFailureVisible=true manualNewOnce=true manualCachedReplay=true manualPausedReport=true persistedToggle=true ownerLifecycle=true syntheticOnly=true");
         } finally { edt(() -> { pet.dispose(); workbench.dispose(); return null; }); brief.close(); watch.close(); registry.close(); speech.close(); }
+    }
+    static JWindow awaitOffer(String name) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            JWindow offer = edt(() -> {
+                var all = Arrays.stream(java.awt.Window.getWindows())
+                        .filter(w -> w.isShowing() && ("github-offer".equals(w.getName()) || "tibo-offer".equals(w.getName())))
+                        .toList();
+                if (all.isEmpty()) return null;
+                assertEquals(1, all.size());
+                var popup = (JWindow) all.getFirst();
+                assertEquals(name, popup.getName());
+                assertFalse(popup.isFocusableWindow()); assertFalse(popup.isAutoRequestFocus());
+                assertTrue(popup.isAlwaysOnTop()); assertTrue(popup.getWidth() < 400 && popup.getHeight() < 190);
+                assertTrue(Arrays.stream(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices())
+                        .anyMatch(device -> device.getDefaultConfiguration().getBounds().contains(popup.getBounds())));
+                var label = (JLabel) find(popup, "report-question");
+                assertTrue(label.getText().contains(name.equals("github-offer") ? "项目" : "重置"));
+                assertTrue(label.getWidth() >= label.getPreferredSize().width);
+                assertEquals("这次跳过", ((JButton) find(popup, "report-skip")).getText());
+                var folder = Files.createDirectories(Path.of("target/reset-watch"));
+                var image = new java.awt.image.BufferedImage(popup.getWidth(), popup.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                var g = image.createGraphics();
+                try { popup.getContentPane().printAll(g); } finally { g.dispose(); }
+                ImageIO.write(image, "png", folder.resolve(name + ".png").toFile());
+                return popup;
+            });
+            if (offer != null) return offer;
+            Thread.sleep(25);
+        }
+        return fail("Expected " + name);
+    }
+    private static java.awt.Component find(java.awt.Container root, String name) {
+        for (var child : root.getComponents()) {
+            if (name.equals(child.getName())) return child;
+            if (child instanceof java.awt.Container nested) {
+                var result = find(nested, name);
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+    static void answer(JWindow window, boolean yes) throws Exception {
+        edt(() -> {
+            assertTrue(window.isShowing());
+            ((JButton) find(window, yes ? "report-confirm" : "report-skip")).doClick(0);
+            return null;
+        });
+        edt(() -> { assertFalse(window.isShowing()); return null; });
     }
     private static ResetFeed.Notice notice(String id, Instant at) { return new ResetFeed.Notice(id, ResetFeed.Kind.RESET, at, "合成重置公告，仅用于离线界面回归。", URI.create("https://x.com/thsottiaux/status/" + id)); }
     private static Parent root(WorkbenchWindow window) { return ((JFXPanel) window.getContentPane()).getScene().getRoot(); }

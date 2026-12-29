@@ -32,7 +32,7 @@ class GitHubBriefTest {
     }
     @Test void quietStartupDoesNotFetchOrMarkDeliveredAndManualReplayStillWorks() throws Exception {
         try (var brief = create(clock)) {
-            brief.start(CompletableFuture.completedFuture(null), () -> false, (text, allowed, automatic) -> {
+            brief.start(() -> false, (text, allowed, automatic) -> {
                 assertFalse(automatic);
                 return say(text,allowed);
             });
@@ -46,20 +46,70 @@ class GitHubBriefTest {
             assertNull(brief.status().delivered());
         }
     }
-    @Test void focusStartsWhileTheBriefIsWaitingForResetAndDoesNotQueueItForLater() throws Exception {
-        var reset = new CompletableFuture<Void>();
+    @Test void quietDuringPreparationPermanentlyInvalidatesThatRequestButAllowsManualReplay() throws Exception {
         var ticket = new AtomicBoolean(true);
-        try (var brief = create(clock)) {
-            brief.start(reset, ticket::get, (text, allowed, automatic) -> say(text,allowed));
-            await(() -> brief.status().queued());
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var brief = new GitHubBrief(path(), () -> {
+            requests.incrementAndGet();
+            entered.countDown();
+            try { if (!release.await(3, TimeUnit.SECONDS)) throw new IOException(); }
+            catch (InterruptedException e) { throw new IOException(e); }
+            return edition;
+        }, clock)) {
+            brief.start(ticket::get, this::say);
+            assertTrue(entered.await(3, TimeUnit.SECONDS));
             ticket.set(false);
-            reset.complete(null);
-            await(() -> !brief.status().queued());
+            release.countDown();
+            await(() -> brief.status().message().contains("跳过"));
             assertTrue(spoken.isEmpty());
             assertNull(brief.status().delivered());
             brief.replay();
             await(() -> spoken.size() == 1);
-            assertEquals(1,requests.get());
+            assertEquals(1, requests.get());
+        }
+    }
+
+    @Test void aDismissedOfferDoesNotMarkDeliveryAndManualPlaybackUsesThePreparedText() throws Exception {
+        var question = new CompletableFuture<Void>();
+        var prepared = new LinkedBlockingQueue<String>();
+        try (var brief = create(clock)) {
+            brief.start(() -> true, (text, allowed, automatic) -> {
+                if (!automatic) return say(text, allowed);
+                prepared.add(text);
+                return question;
+            });
+            String ready = prepared.poll(3, TimeUnit.SECONDS);
+            assertEquals(edition.introduction().orElseThrow().speech(), ready);
+            assertTrue(spoken.isEmpty());
+            assertNull(brief.status().delivered());
+            question.cancel(false);
+            await(() -> !brief.status().queued());
+            assertNull(brief.status().delivered());
+            assertFalse(Files.readString(path()).contains("delivered="));
+            brief.replay();
+            await(() -> spoken.size() == 1 && !brief.status().queued());
+            assertEquals(List.of(ready), spoken);
+            assertEquals(1, requests.get());
+            assertNull(brief.status().delivered());
+        }
+    }
+
+    @Test void uninformativeDescriptionsAreBrowsableButNeverOfferedOrReadAsStarCounts() throws Exception {
+        var sparse = new Edition(Origin.RECENT, List.of(
+                new Project("org/One", "", "Rust", 300),
+                new Project("org/Two", "AI", "Java", 205),
+                new Project("org/Three", "https://example.org", "", 155)));
+        try (var brief = new GitHubBrief(path(), () -> sparse, clock)) {
+            brief.start(() -> true, this::say);
+            await(() -> brief.status().message().contains("用途"));
+            assertEquals(sparse, brief.status().edition());
+            assertNull(brief.status().intro());
+            brief.replay();
+            brief.setEnabled(false);
+            await(() -> !brief.status().enabled());
+            assertTrue(spoken.isEmpty());
+            assertNull(brief.status().delivered());
         }
     }
 
@@ -68,66 +118,83 @@ class GitHubBriefTest {
         while (!check.getAsBoolean() && System.nanoTime() < end) Thread.sleep(10);
         assertTrue(check.getAsBoolean());
     }
-    private static final CompletableFuture<Void> READY = CompletableFuture.completedFuture(null);
+    private CompletableFuture<Void> say(String text, BooleanSupplier allowed, boolean automatic) {
+        return say(text, allowed);
+    }
 
-    @Test void waitsForResetThenAudioBeforeWritingDailyReceiptAndUsesLocalMidnight() throws Exception {
-        var reset = new CompletableFuture<Void>();
+    @Test void waitsForApprovalAndAudioBeforeWritingDailyReceiptAndUsesLocalMidnight() throws Exception {
+        var approval = new CompletableFuture<Void>();
         var audio = new CompletableFuture<Void>();
         try (var brief = create(clock)) {
-            brief.start(reset, (text, allowed) -> { say(text, allowed); return audio; });
-            brief.start(READY, this::say);
+            brief.start(() -> true, (text, allowed, automatic) -> approval.thenCompose(v -> {
+                say(text, allowed);
+                return audio;
+            }));
+            brief.start(() -> true, this::say);
             await(() -> brief.status().queued());
             assertTrue(spoken.isEmpty()); assertEquals(1, requests.get());
-            reset.complete(null); await(() -> spoken.size() == 1);
+            approval.complete(null); await(() -> spoken.size() == 1);
             assertNull(brief.status().delivered()); assertFalse(Files.readString(path()).contains("delivered="));
             audio.complete(null);
             await(() -> LocalDate.now(clock).equals(brief.status().delivered()));
         }
         try (var again = create(clock)) {
-            again.start(READY, this::say);
+            again.start(() -> true, this::say);
             await(() -> again.status().loaded());
             assertEquals(edition, again.status().edition()); assertEquals(1, requests.get());
-            assertEquals(List.of(edition.speech()), spoken);
+            assertEquals(List.of(edition.introduction().orElseThrow().speech()), spoken);
             again.refresh(); await(() -> requests.get() == 2 && !again.status().busy());
             assertEquals(1, spoken.size());
             again.replay(); await(() -> spoken.size() == 2 && !again.status().queued());
         }
         try (var next = create(tomorrow)) {
-            next.start(READY, this::say);
+            next.start(() -> true, this::say);
             await(() -> LocalDate.now(tomorrow).equals(next.status().delivered()));
             assertEquals(3, requests.get()); assertEquals(3, spoken.size());
         }
     }
     @Test void failedVoiceAndEarlyExitRemainRetryableEvenWhenFreshContentWasCached() throws Exception {
         try (var first = create(clock)) {
-            first.start(READY, (text, allowed) -> CompletableFuture.failedFuture(new IOException("speech unavailable")));
+            first.start(() -> true, (text, allowed, automatic) -> CompletableFuture.failedFuture(new IOException("speech unavailable")));
             await(() -> first.status().message().contains("未播出"));
             assertNull(first.status().delivered());
         }
         var audio = new CompletableFuture<Void>();
         try (var second = create(clock)) {
-            second.start(READY, (text, allowed) -> { say(text, allowed); return audio; });
+            second.start(() -> true, (text, allowed, automatic) -> { say(text, allowed); return audio; });
             await(() -> spoken.size() == 1);
             assertTrue(second.status().queued());
         }
         audio.complete(null);
         try (var last = create(clock)) {
-            last.start(READY, this::say);
+            last.start(() -> true, this::say);
             await(() -> last.status().delivered() != null);
             assertEquals(2, spoken.size()); assertEquals(1, requests.get());
         }
     }
     @Test void pausedSettingIsIndependentAndStillAllowsManualRefreshAndReplay() throws Exception {
-        var reset = new CompletableFuture<Void>();
+        var approval = new CompletableFuture<Void>();
         try (var brief = create(clock)) {
-            brief.start(reset, this::say);
+            var permit = new LinkedBlockingQueue<BooleanSupplier>();
+            brief.start(() -> true, (text, allowed, automatic) -> {
+                permit.add(allowed);
+                return approval;
+            });
             await(() -> brief.status().queued()); brief.setEnabled(false);
             await(() -> !brief.status().enabled());
-            reset.complete(null); await(() -> !brief.status().queued());
+            var old = permit.poll(3, TimeUnit.SECONDS);
+            assertNotNull(old);
+            assertFalse(old.getAsBoolean());
+            brief.setEnabled(true);
+            await(() -> brief.status().enabled());
+            assertFalse(old.getAsBoolean());
+            brief.setEnabled(false);
+            await(() -> !brief.status().enabled());
+            approval.cancel(false); await(() -> !brief.status().queued());
             assertTrue(spoken.isEmpty());
         }
         try (var paused = create(tomorrow)) {
-            paused.start(READY, this::say);
+            paused.start(() -> true, this::say);
             await(() -> paused.status().loaded());
             assertFalse(paused.status().enabled()); assertEquals(1, requests.get());
             paused.refresh(); await(() -> requests.get() == 2 && !paused.status().busy());
@@ -138,18 +205,18 @@ class GitHubBriefTest {
     }
     @Test void offlineDoesNotPassOffYesterdaysCacheAsTodaysEdition() throws Exception {
         try (var brief = create(clock)) {
-            brief.start(READY, this::say); await(() -> brief.status().delivered() != null);
+            brief.start(() -> true, this::say); await(() -> brief.status().delivered() != null);
         }
         var attempts = new AtomicInteger();
         try (var offline = new GitHubBrief(path(), () -> { attempts.incrementAndGet(); throw new IOException(); }, tomorrow)) {
-            offline.start(READY, this::say);
+            offline.start(() -> true, this::say);
             await(() -> offline.status().message().contains("更新失败"));
             assertEquals(edition, offline.status().edition()); assertEquals(clock.instant(), offline.status().checkedAt());
             offline.replay(); await(() -> attempts.get() == 2 && !offline.status().busy());
             assertEquals(1, spoken.size()); assertEquals(LocalDate.now(clock), offline.status().delivered());
         }
         try (var retry = create(tomorrow)) {
-            retry.start(READY, this::say); await(() -> spoken.size() == 2);
+            retry.start(() -> true, this::say); await(() -> spoken.size() == 2);
         }
     }
     @Test void closingDuringFetchCancelsAndNeverQueues() throws Exception {
@@ -159,7 +226,7 @@ class GitHubBriefTest {
             try { Thread.sleep(10000); } catch (InterruptedException ignored) { stopped.countDown(); }
             return edition;
         }, clock);
-        brief.start(READY, this::say); assertTrue(entered.await(3, TimeUnit.SECONDS));
+        brief.start(() -> true, this::say); assertTrue(entered.await(3, TimeUnit.SECONDS));
         brief.close(); assertTrue(stopped.await(3, TimeUnit.SECONDS));
         assertTrue(spoken.isEmpty()); assertFalse(Files.exists(path()));
     }

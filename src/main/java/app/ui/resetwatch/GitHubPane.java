@@ -15,11 +15,11 @@ import static app.ui.resetwatch.ResetWatchWindow.*;
 /** Keeps the public project descriptions on screen and sends only the local brief to speech. */
 final class GitHubPane extends VBox {
     private final Label title = label("github-source", "GitHub 热点", "#faf7ff", 17);
-    private final CheckBox enabled = new CheckBox("每日启动播报");
+    private final CheckBox enabled = new CheckBox("启动时询问");
     private final Label status = label("github-status", "", "#c9c0dc", 12);
     private final Label checked = label("github-checked", "", "#b4a9c9", 12);
     private final VBox cards = new VBox(9);
-    private final Button refresh = new Button("刷新"), play = new Button("播报");
+    private final Button refresh = new Button("刷新"), play = new Button("播报简介");
     private Edition showing;
 
     GitHubPane(GitHubBrief brief) {
@@ -29,7 +29,7 @@ final class GitHubPane extends VBox {
         enabled.setId("github-enabled");
         enabled.setStyle("-fx-text-fill: #eeeaf4; -fx-mark-color: #54328b;");
         enabled.setOnAction(event -> brief.setEnabled(enabled.isSelected()));
-        var preference = label("github-preference", "优先 AI 与开发工具，也收录其他热门项目", "#beb6cf", 12);
+        var preference = label("github-preference", "每天选一个热门项目，几句话讲清它能做什么。确认后才播报。", "#beb6cf", 12);
         var scroll = new ScrollPane(cards);
         cards.setPadding(new Insets(0, 4, 0, 0));
         scroll.setFitToWidth(true);
@@ -50,7 +50,7 @@ final class GitHubPane extends VBox {
         enabled.setSelected(value.enabled());
         enabled.setDisable(!value.loaded());
         refresh.setDisable(!value.loaded() || value.busy() || value.queued());
-        play.setDisable(refresh.isDisabled() || value.edition() == null);
+        play.setDisable(refresh.isDisabled() || value.intro() == null);
         refresh.setText(value.busy() ? "更新中…" : "刷新");
         status.setText(value.message());
         checked.setText(value.checkedAt() == null ? "尚未获取榜单"
@@ -65,10 +65,13 @@ final class GitHubPane extends VBox {
             title.setText(daily ? "GitHub Trending · 日榜" : "GitHub 搜索 · 近 7 天新项目");
             cards.getChildren().clear();
             int index = 1;
-            for (var project : showing.projects()) cards.getChildren().add(card(index++, project, daily));
+            for (var project : showing.projects()) {
+                var summary = value.intro() != null && value.intro().project().equals(project) ? value.intro().summary() : "";
+                cards.getChildren().add(card(index++, project, daily, summary));
+            }
         }
     }
-    private VBox card(int index, Project project, boolean daily) {
+    private VBox card(int index, Project project, boolean daily, String summary) {
         var link = new Hyperlink(project.name() + " ↗");
         link.setId("github-project-" + index);
         link.setStyle("-fx-text-fill: #e1d4ff; -fx-font-size: 15px; -fx-font-weight: bold; -fx-padding: 1 0;");
@@ -84,6 +87,11 @@ final class GitHubPane extends VBox {
         var topic = label("github-topic-" + index, project.topic(), "#8cded5", 12);
         var language = label("github-language-" + index, project.language(), "#bcb4cf", 12);
         var box = new VBox(6, row(link, stars), new HBox(12, topic, language));
+        if (!summary.isEmpty()) {
+            var intro = label("github-intro", "本期简介  ·  " + summary, "#e1d4ff", 14);
+            intro.setLineSpacing(3);
+            box.getChildren().add(intro);
+        }
         if (!project.description().isBlank()) {
             var description = label("github-description-" + index, project.description(), "#ded9eb", 13);
             description.setLineSpacing(2); box.getChildren().add(description);
