@@ -85,22 +85,11 @@ public final class CoachWindow extends JDialog {
                 setAlwaysOnTop(false);
             }
         });
-        offer = new JWindow(pet);
-        // macOS orders a non-activating popup above ordinary frontmost app windows.
-        offer.setType(Window.Type.POPUP);
+        offer = CoachInvitation.popup(pet, "coach-offer");
         focusTransfer = new Timer(650, e -> {
             if (invitation != null && !manualOffer) hideOffer();
         });
         focusTransfer.setRepeats(false);
-        offer.setName("coach-offer");
-        offer.setFocusableWindowState(false);
-        offer.setAutoRequestFocus(false);
-        offer.setAlwaysOnTop(true);
-        if (offer.getGraphicsConfiguration().getDevice()
-                .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)) {
-            offer.setBackground(new Color(0, 0, 0, 0));
-            offer.getRootPane().setOpaque(false);
-        } else offer.setBackground(BASE);
         getRootPane().registerKeyboardAction(e -> hidePanel(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
                 JComponent.WHEN_IN_FOCUSED_WINDOW);
 
@@ -654,6 +643,12 @@ public final class CoachWindow extends JDialog {
     }
 
     static JButton button(String name, String title, boolean primary, Runnable action) {
+        var button = button(name, title, primary);
+        button.addActionListener(e -> action.run());
+        return button;
+    }
+
+    static JButton button(String name, String title, boolean primary) {
         var button = new JButton(title) {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
@@ -685,7 +680,6 @@ public final class CoachWindow extends JDialog {
         button.setBackground(primary ? ACCENT : new Color(0x333654));
         button.setForeground(primary ? BASE : TEXT);
         button.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
-        button.addActionListener(e -> action.run());
         return button;
     }
 }

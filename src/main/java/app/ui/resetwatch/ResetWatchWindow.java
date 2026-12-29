@@ -2,6 +2,7 @@ package app.ui.resetwatch;
 
 import app.resetwatch.*;
 import app.resetwatch.ResetFeed.Notice;
+import app.resetwatch.ResetAnnouncements.Topic;
 import app.githubbrief.GitHubBrief;
 import app.ui.UiFonts;
 import javafx.application.Platform;
@@ -31,6 +32,8 @@ public final class ResetWatchWindow {
     private Label status, checked, report;
     private Button check;
     private final GitHubBrief briefing;
+    private GitHubPane github;
+    private volatile Runnable confirmGitHub;
     private VBox cards;
     private ScrollPane scroll;
     private List<Notice> items;
@@ -39,39 +42,47 @@ public final class ResetWatchWindow {
     private long revision;
     private Runnable unsubscribe = () -> {};
 
-    public ResetWatchWindow(ResetWatch watch) { this(watch, CompletableFuture.completedFuture(null), Duration.ZERO, report -> CompletableFuture.completedFuture(null)); }
     public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause,
-            java.util.function.Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
-        this(watch, greeting, pause, null, deliver);
-    }
-    public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause, GitHubBrief briefing,
-            java.util.function.Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver) {
-        this(watch, greeting, pause, briefing, () -> () -> true,
-                (report, allowed, automatic) -> deliver.apply(report));
-    }
-    public ResetWatchWindow(ResetWatch watch, CompletableFuture<?> greeting, Duration pause, GitHubBrief briefing,
-            Supplier<BooleanSupplier> dailyTicket, ResetAnnouncements.Delivery deliver) {
+            GitHubBrief briefing, Supplier<BooleanSupplier> dailyTicket,
+            ResetAnnouncements.Approval approval, ResetAnnouncements.Delivery deliver) {
         this.dailyTicket = java.util.Objects.requireNonNull(dailyTicket);
         this.briefing = briefing;
         this.watch = java.util.Objects.requireNonNull(watch);
-        announcements = new ResetAnnouncements(greeting, pause, deliver, error -> {
+        announcements = new ResetAnnouncements(greeting, pause, (topic, allowed) -> {
+            var answer = approval.ask(topic, allowed);
+            if (topic == Topic.GITHUB) {
+                // Both controls resolve the same one-shot question, including concurrent clicks.
+                confirmGitHub = () -> answer.complete(ResetAnnouncements.Mode.SPEAK);
+                updateGitHub();
+                answer.whenComplete((mode, error) -> { confirmGitHub = null; updateGitHub(); });
+            }
+            return answer;
+        }, deliver, error -> {
             voiceStatus = "语音未播出，请检查语音设置。";
             if (initialized) Platform.runLater(() -> { if (!disposed && stage != null) status.setText(voiceStatus); });
         });
     }
 
-    public void start(CompletableFuture<Void> resetReady) {
-        if (briefing != null) briefing.start(resetReady, dailyTicket.get(), (text, allowed, automatic) ->
-                announcements.enqueue(new ResetWatch.ManualReport(watch.status(), text, null), allowed, automatic));
+    private void updateGitHub() {
+        if (initialized) Platform.runLater(() -> {
+            if (!disposed && github != null) github.present(briefing.status(), confirmGitHub);
+        });
     }
 
-    public void announce(List<Notice> news) {
+    public void start() {
+        watch.onDigest(this::announce);
+        watch.start();
+        if (briefing != null) briefing.start(dailyTicket.get(), (text, allowed, automatic) ->
+                announcements.enqueue(new ResetWatch.ManualReport(watch.status(), text, null), allowed, Topic.GITHUB, automatic));
+    }
+
+    private void announce(List<Notice> news) {
         voiceStatus = "";
         var text = ResetMessages.digest(news, watch.displayClock(), ResetMessages.State.NEW);
         var ticket = dailyTicket.get();
+        var current = watch.ticket(news);
         announcements.submit(new ResetWatch.ManualReport(watch.status(), text, news.getFirst()),
-                () -> ticket.getAsBoolean() && watch.enabled()
-                        && news.stream().allMatch(n -> n.resetAt() == null || n.pendingAt(watch.displayClock().instant())), true);
+                () -> ticket.getAsBoolean() && current.getAsBoolean(), true);
     }
 
     public void show(Rectangle owner) {
@@ -127,7 +138,7 @@ public final class ResetWatchWindow {
         enabled = new CheckBox("自动监控"); enabled.setId("reset-watch-enabled");
         enabled.setStyle("-fx-text-fill: #eeeaf4; -fx-mark-color: #54328b;");
         enabled.setOnAction(event -> { if (!updating) operation(watch.setEnabled(enabled.isSelected())); });
-        var explanation = label("reset-watch-explanation", "近 7 天的重置消息与有效预告 · 启动时检查，之后每 12 小时一次", "#beb6cf", 12);
+        var explanation = label("reset-watch-explanation", "启动时检查，之后每 12 小时一次。有新消息或有效预告时，先询问再播报。", "#beb6cf", 12);
         cards = new VBox(9); cards.setFillWidth(true); cards.setPadding(new Insets(0, 4, 0, 0));
         scroll = new ScrollPane(cards);
         scroll.setId("reset-watch-feed"); scroll.setFitToWidth(true);
@@ -147,7 +158,8 @@ public final class ResetWatchWindow {
         VBox.setVgrow(resets, Priority.ALWAYS);
         var page = new VBox(15, resets);
         if (briefing != null) {
-            var github = new GitHubPane(briefing);
+            github = new GitHubPane(briefing);
+            briefing.onChange(ignored -> updateGitHub());
             VBox.setVgrow(github, Priority.ALWAYS);
             var newsTab = new Button("GitHub 速报");
             var resetTab = new Button("额度重置");
@@ -205,11 +217,12 @@ public final class ResetWatchWindow {
 
     private void manualCheck() {
         long ticket = revision; voiceStatus = "";
+        announcements.dismiss(Topic.TIBO);
         operation(watch.checkAndReport().thenApply(value -> {
             Platform.runLater(() -> {
                 if (disposed || ticket != revision) return;
                 report.setText(value.text()); report.setVisible(true);
-                announcements.submit(value, () -> true);
+                announcements.submit(value, () -> true, false);
             });
             return value.status();
         }));

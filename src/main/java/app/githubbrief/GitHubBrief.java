@@ -6,19 +6,17 @@ import java.nio.file.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.*;
 
 /** Single writer for the daily receipt, preference and most recent complete edition. */
 public final class GitHubBrief implements AutoCloseable {
     @FunctionalInterface public interface Source { Edition fetch() throws IOException; }
-    @FunctionalInterface public interface Speaker {
-        CompletableFuture<Void> enqueue(String text, BooleanSupplier allowed);
-    }
     @FunctionalInterface public interface Presenter {
         CompletableFuture<Void> enqueue(String text, BooleanSupplier allowed, boolean automatic);
     }
     public record Status(boolean loaded, boolean enabled, boolean busy, boolean queued, Instant checkedAt,
-                         Edition edition, LocalDate delivered, String message) { }
+                         Edition edition, ProjectIntro intro, LocalDate delivered, String message) { }
 
     private final Path path;
     private final Source source;
@@ -26,13 +24,14 @@ public final class GitHubBrief implements AutoCloseable {
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         var thread = new Thread(r, "closure-github-brief"); thread.setDaemon(true); return thread;
     });
-    private volatile Status status = new Status(false, true, false, false, null, null, null, "正在读取速报设置…");
+    private volatile Status status = new Status(false, true, false, false, null, null, null, null, "正在读取速报设置…");
     private volatile Consumer<Status> listener = ignored -> {};
     private volatile boolean closed, enabled = true;
-    private Presenter speaker;
-    private BooleanSupplier startupAllowed;
+    private Presenter presenter;
+    private final AtomicLong controls = new AtomicLong();
     private LocalDate delivered;
     private Edition edition;
+    private ProjectIntro intro;
     private Instant checked;
     private boolean queued;
 
@@ -50,36 +49,28 @@ public final class GitHubBrief implements AutoCloseable {
     private LocalDate day() { return LocalDate.now(clock); }
     private boolean current() { return checked != null && day().equals(checked.atZone(clock.getZone()).toLocalDate()); }
 
-    public void start(CompletableFuture<Void> resetReady, Speaker speaker) {
-        Objects.requireNonNull(speaker);
-        start(resetReady, () -> true, (text, allowed, automatic) -> speaker.enqueue(text, allowed));
-    }
-
-    public synchronized void start(CompletableFuture<Void> resetReady, BooleanSupplier startupAllowed, Presenter speaker) {
-        if (this.speaker != null) return;
-        this.startupAllowed = Objects.requireNonNull(startupAllowed);
-        this.speaker = Objects.requireNonNull(speaker);
+    public synchronized void start(BooleanSupplier startupAllowed, Presenter presenter) {
+        if (this.presenter != null) return;
+        Objects.requireNonNull(startupAllowed);
+        this.presenter = Objects.requireNonNull(presenter);
+        long revision = controls.get();
+        BooleanSupplier allowed = () -> enabled && controls.get() == revision && startupAllowed.getAsBoolean();
         execute(() -> {
             try { read(); }
             catch (IOException | IllegalArgumentException error) {
                 enabled = false;
-                publish(false, "无法读取速报设置，已暂停自动播报。");
+                publish(false, "无法读取速报设置，已暂停启动询问。");
                 return;
             }
             if (!enabled || day().equals(delivered)) { idle(); return; }
-            if (!startupAllowed.getAsBoolean()) { skipped(); return; }
-            // Fetch in parallel with weather and reset. Only enqueue after reset has submitted its item.
+            if (!allowed.getAsBoolean()) { skipped(); return; }
             if (!current() && !fetch()) return;
-            queued = true;
-            publish(false, "速报已就绪，等待天气与重置提醒结束。");
-            resetReady.whenComplete((ok, error) -> execute(() -> {
-                if (!queued || !enabled || !current()) { queued = false; idle(); return; }
-                if (!startupAllowed.getAsBoolean()) { skipped(); return; }
-                play(true);
-            }));
+            if (!allowed.getAsBoolean()) { skipped(); return; }
+            present(true, allowed);
         });
     }
     public void setEnabled(boolean value) {
+        if (!value) controls.incrementAndGet();
         execute(() -> {
             boolean old = enabled;
             enabled = value;
@@ -92,7 +83,7 @@ public final class GitHubBrief implements AutoCloseable {
         execute(() -> {
             if (queued) return;
             if (!current() && !fetch()) return;
-            play(false);
+            present(false, () -> true);
         });
     }
     private boolean fetch() {
@@ -101,6 +92,7 @@ public final class GitHubBrief implements AutoCloseable {
             var next = Objects.requireNonNull(source.fetch());
             if (closed) return false;
             edition = next;
+            intro = next.introduction().orElse(null);
             checked = clock.instant();
             save();
             return true;
@@ -111,21 +103,23 @@ public final class GitHubBrief implements AutoCloseable {
     }
     private void skipped() {
         queued = false;
-        publish(false, "本次自动速报已跳过，仍可手动播报。");
+        publish(false, "已跳过这次简介，仍可手动播报。");
     }
-    private void play(boolean automatic) {
+    private void present(boolean automatic, BooleanSupplier allowed) {
+        if (intro == null || !current()) { idle(); return; }
         queued = true;
-        publish(false, "正在排队或播报…");
-        LocalDate date = day();
+        publish(false, automatic ? "项目简介已准备好，确认后播报。" : "正在播报项目简介…");
+        LocalDate date = checked.atZone(clock.getZone()).toLocalDate();
         try {
-            speaker.enqueue(edition.speech(), () -> !closed && day().equals(date)
-                            && (!automatic || (enabled && startupAllowed.getAsBoolean())), automatic)
+            presenter.enqueue(intro.speech(), () -> !closed && day().equals(date) && allowed.getAsBoolean(), automatic)
                     .whenComplete((ok, error) -> execute(() -> {
                         queued = false;
-                        if (automatic && !startupAllowed.getAsBoolean()) { skipped(); return; }
+                        if (automatic && (error instanceof CancellationException || !allowed.getAsBoolean())) {
+                            skipped(); return;
+                        }
                         if (error == null && automatic) {
                             delivered = date;
-                            if (!save()) { publish(false, "无法保存播报记录，重启后可能再次播报。"); return; }
+                            if (!save()) { publish(false, "无法保存播报记录，重启后可能再次询问。"); return; }
                         }
                         if (error == null || error instanceof CancellationException) idle();
                         else publish(false, "语音未播出，可检查语音设置后重播。");
@@ -136,13 +130,14 @@ public final class GitHubBrief implements AutoCloseable {
         }
     }
     private void idle() {
-        publish(false, !enabled ? "自动播报已关闭，仍可手动查看和播报。"
-                : queued ? "速报已就绪，等待播报。"
-                : day().equals(delivered) ? "今日已推送，重启不会重复播报。"
-                : "每天首次启动时，在天气与重置提醒后播报。");
+        publish(false, current() && intro == null ? "这期项目的用途还不够明确，暂不播报。可查看原文或刷新。"
+                : !enabled ? "启动询问已关闭，仍可手动查看和播报。"
+                : queued ? "项目简介已准备好，确认后播报。"
+                : day().equals(delivered) ? "今天已介绍过项目，重启不会再询问。"
+                : "每天启动时准备一份简介，先询问再播报。");
     }
     private void publish(boolean busy, String message) {
-        status = new Status(true, enabled, busy, queued, checked, edition, delivered, message);
+        status = new Status(true, enabled, busy, queued, checked, edition, intro, delivered, message);
         if (!closed) listener.accept(status);
     }
     private void execute(Runnable task) {
@@ -166,6 +161,7 @@ public final class GitHubBrief implements AutoCloseable {
                 projects.add(new Project(data.getProperty(i + ".name"), data.getProperty(i + ".description"),
                         data.getProperty(i + ".language"), Integer.parseInt(data.getProperty(i + ".stars"))));
             edition = new Edition(Origin.valueOf(data.getProperty("origin")), projects);
+            intro = edition.introduction().orElse(null);
             checked = at;
         } catch (RuntimeException invalid) { /* Discard malformed content independently of the preference. */ }
     }

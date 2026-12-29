@@ -721,7 +721,11 @@ public class PetWindow extends JFrame {
         CompletableFuture<?> greeting = startupWeatherGreetingFuture == null ? CompletableFuture.completedFuture(null) : startupWeatherGreetingFuture;
         resetWatchWindow = new app.ui.resetwatch.ResetWatchWindow(resetWatch, greeting,
                 startupWeatherGreetingFuture == null ? java.time.Duration.ZERO : app.resetwatch.ResetAnnouncements.STARTUP_PAUSE,
-                briefing, quiet::ticket, (report, allowed, automatic) -> {
+                briefing, quiet::ticket, new app.ui.coach.PetQuestion(this,
+                        () -> disposing || (coach != null && coach.practicing()) ? null : workbenchDocked ? workbenchWindow : this,
+                        () -> speechController != null && speechController.isAutoSpeakEnabled()),
+                (report, allowed, mode) -> {
+            boolean automatic = mode != app.resetwatch.ResetAnnouncements.Mode.MANUAL;
             var completed = new CompletableFuture<Void>();
             SwingUtilities.invokeLater(() -> {
                 if (disposing || completed.isCancelled()) { completed.cancel(false); return; }
@@ -729,9 +733,15 @@ public class PetWindow extends JFrame {
                     if (!allowed.getAsBoolean()) { completed.cancel(false); return; }
                     if (automatic) automaticAnnouncement = completed;
                     long version = speechController == null ? 0 : speechController.speechRequestVersion();
-                    CompletableFuture<Void> speaking = automatic
-                            ? showAutomaticCaption(report.text(), DesktopSpeech.ANNOUNCEMENT)
-                            : showResetWatchMessage(report.text());
+                    CompletableFuture<Void> speaking = switch (mode) {
+                        case TEXT_ONLY -> {
+                            var caption = showSpokenCaption(report.text(), () -> CompletableFuture.completedFuture(null));
+                            automaticBubble = true;
+                            yield caption;
+                        }
+                        case SPEAK -> showAutomaticCaption(report.text(), DesktopSpeech.ANNOUNCEMENT);
+                        case MANUAL -> showResetWatchMessage(report.text());
+                    };
                     completed.whenComplete((value, error) -> { if (completed.isCancelled()) speaking.cancel(true); });
                     boolean silent = speechController == null || version == speechController.speechRequestVersion();
                     speaking.whenComplete((value, error) -> {
@@ -739,9 +749,8 @@ public class PetWindow extends JFrame {
                             if (error == null) completed.complete(null);
                             else completed.completeExceptionally(error);
                         };
-                        // Leave time to read a text-only reset before GitHub replaces the bubble.
-                        if (briefing != null && report.notice() != null && (silent || error != null)
-                                && (briefing.status().busy() || briefing.status().queued())) {
+                        // Either source can finish first. Keep the next question off a text-only caption.
+                        if (automatic && (silent || error != null)) {
                             long delay = Math.clamp(report.text().codePointCount(0, report.text().length()) * 180, 5000, 15000);
                             CompletableFuture.delayedExecutor(delay, java.util.concurrent.TimeUnit.MILLISECONDS).execute(finish);
                         } else finish.run();
@@ -750,8 +759,7 @@ public class PetWindow extends JFrame {
             });
             return completed;
         });
-        resetWatch.onDigest(resetWatchWindow::announce);
-        resetWatchWindow.start(resetWatch.start());
+        resetWatchWindow.start();
     }
 
     private CompletableFuture<Void> showResetWatchMessage(String text) {

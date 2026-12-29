@@ -8,6 +8,7 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import static app.resetwatch.ResetFeed.*;
 
@@ -59,12 +60,21 @@ public final class ResetWatch implements AutoCloseable {
     public Clock displayClock() { return clock.withZone(ZoneId.systemDefault()); }
     public Status status() { return status; }
     public boolean enabled() { return !closed.get() && status.loaded() && enabledGate.get(); }
+    /** A withdrawn forecast or an off/on toggle must invalidate its old question permanently. */
+    public BooleanSupplier ticket(List<Notice> notices) {
+        long revision = controls.get();
+        var items = List.copyOf(notices);
+        var checked = status.checkedAt();
+        return () -> enabled() && revision == controls.get() && Objects.equals(checked, status.checkedAt())
+                && status.recent().containsAll(items)
+                && items.stream().allMatch(n -> n.resetAt() == null || n.pendingAt(clock.instant()));
+    }
     public void onNotice(Consumer<Notice> listener) { onDigest(items -> listener.accept(items.getFirst())); }
     public void onDigest(Consumer<List<Notice>> listener) { notification = Objects.requireNonNull(listener); }
     public Runnable subscribe(Consumer<Status> listener) {
         listeners.add(listener); listener.accept(status); return () -> listeners.remove(listener);
     }
-    /** Completes after the initial reset (if any) enters the shared speech queue. */
+    /** Completes after the initial check submits any eligible news for approval. */
     public CompletableFuture<Void> start() {
         if (!closed.get() && started.compareAndSet(false, true)) submit(() -> {
             try { load(); if (enabledGate.get()) poll(Cause.STARTUP); else startupChecked.complete(null); }

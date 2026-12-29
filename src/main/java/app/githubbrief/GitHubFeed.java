@@ -47,18 +47,7 @@ public final class GitHubFeed implements GitHubBrief.Source {
             if (projects.size() != 3 || projects.stream().map(p -> p.name.toLowerCase(Locale.ROOT)).distinct().count() != 3)
                 throw new IllegalArgumentException("A briefing needs three distinct projects");
         }
-        public String speech() {
-            var words = new StringJoiner("。", origin == Origin.TRENDING
-                    ? "博士，来听今天的 GitHub 热点。" : "博士，来看看 GitHub 近七天新建的三个热门项目。", "。");
-            for (Project p : projects) {
-                // No free-form description, instructions or links enter speech.
-                String title = p.title().replaceAll("[_.-]+", " ").strip();
-                if (title.isBlank() || title.length() > 36) title = p.name.split("/")[0] + " 的项目";
-                String count = origin == Origin.TRENDING ? "，今天新增" : "，累计";
-                words.add(title + "，" + p.topic() + count + p.stars + "颗星");
-            }
-            return words.toString();
-        }
+        public Optional<ProjectIntro> introduction() { return ProjectIntro.pick(origin, projects); }
     }
 
     /** Order specific uses before broad technology terms. Keep the source's ranking within a group. */
@@ -106,7 +95,19 @@ public final class GitHubFeed implements GitHubBrief.Source {
         preferred.stream().limit(2).forEach(selected::add);
         general.stream().findFirst().ifPresent(selected::add);
         selected.addAll(ranked);
-        return new Edition(origin, selected.stream().limit(3).toList());
+        var cards = new ArrayList<>(selected.stream().limit(3).toList());
+        // Keep the three links useful even when the highest rows have only a name or a slogan.
+        if (cards.size() == 3 && ProjectIntro.pick(origin, cards).isEmpty()) {
+            ProjectIntro.pick(origin, ranked).ifPresent(intro -> {
+                int replace = cards.size() - 1;
+                boolean sameGroup = Topics.match(intro.project()).preferred;
+                for (int i = replace; i >= 0; i--) {
+                    if (Topics.match(cards.get(i)).preferred == sameGroup) { replace = i; break; }
+                }
+                cards.set(replace, intro.project());
+            });
+        }
+        return new Edition(origin, cards);
     }
 
     static URI search(LocalDate today) {

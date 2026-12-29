@@ -64,6 +64,28 @@ class ResetWatchPolicyTest {
         void enable(boolean value) throws Exception { var future = watch.setEnabled(value); scheduler.runReady(); future.get(1, TimeUnit.SECONDS); }
         public void close() { watch.close(); }
     }
+    @Test void pendingQuestionsExpireOnTheDeadlineWithdrawalOrEvenABriefDisable() throws Exception {
+        try (var h = new Harness(temp.resolve("pending"), new Time())) {
+            var forecast = pending("10223", h.time.instant(), h.time.instant().plusSeconds(60));
+            h.data.set(List.of(forecast)); h.start();
+            var deadline = h.watch.ticket(h.data.get());
+            assertTrue(deadline.getAsBoolean());
+            h.advance(60);
+            assertFalse(deadline.getAsBoolean());
+            var next = pending("10224", h.time.instant(), h.time.instant().plusSeconds(3600));
+            h.data.set(List.of(next)); h.advance(1); h.manual();
+            var removed = h.watch.ticket(h.data.get());
+            assertTrue(removed.getAsBoolean());
+            h.data.set(List.of()); h.advance(61); h.manual();
+            assertFalse(removed.getAsBoolean());
+            h.data.set(List.of(next)); h.advance(61); h.manual();
+            assertFalse(removed.getAsBoolean());
+            var disabled = h.watch.ticket(h.data.get());
+            assertTrue(disabled.getAsBoolean());
+            h.enable(false); h.enable(true);
+            assertFalse(disabled.getAsBoolean());
+        }
+    }
     @Test void emptyLaunchAndPeriodicChecksAreSilentAndExactlyTwelveHoursApart() throws Exception {
         try (var h = new Harness(temp.resolve("empty"), new Time())) {
             h.start(); h.start(); assertEquals(1, h.calls.get()); assertTrue(h.announcements.isEmpty());
