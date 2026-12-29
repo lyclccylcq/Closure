@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0112",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "准备好单个 GitHub 项目简介与 Tibo 消息后用小气泡分开询问",
+  "objective": "问候不等速报。GitHub 用几句话讲清一个近期热门项目的实际用途，省去星数。自动准备好的 GitHub 简介与 Tibo 额度消息分别先弹无声小气泡，用户同意本条后才显示正文和播报，忽略或拒绝则保持安静。",
+  "architecture": [
+    "Codex direct implementation。按用户的执行请求在独立 origin/main 工作副本实现，沿用相关检查、CI、精确合并和桌面交付授权。",
+    "沿用有界匿名日榜、近七天搜索与每日缓存。后台从公开简介提取有依据的用途和特征，使用本地中文表达，优先选择能具体说明用途的项目。三张卡片仍可查阅，星数仅作榜单数据，不朗读外部自由文本或指令。",
+    "保留问候与短暂停顿。两类内容独立准备，共用串行队列和力扣风格的不抢焦点邀请，单次确认绑定当条已备好内容。等待中允许手动请求，拒绝、超时、关闭或失效均不通报。送达前再次检查有效性。",
+    "桌宠和 Lambda 都能确认，保留免打扰、静音、明确的手动操作、独立开关、每日成功记录、Tibo 原有筛选与时间语义。更新设置提示和使用指南。",
+    "第二版保留完整复核范围。将公开榜单试读遇到的间接提及、否定表述和具体输入输出加入离线回归，覆盖静音切换和过期确认。首版完整差异达到 129850 字节，扩大本任务的复核容量以保留全部窗口及边界测试，不截断差异。"
+  ],
+  "non_goals": [
+    "不改动问候、力扣陪练业务、Tibo 数据源与时区规则、模型或语音配置。不新增外部服务、付费调用、个人数据采集或自动打开仓库。不在验证中调用真实 AI、TTS 或读取私有运行资料。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "src/main/java/app/githubbrief/GitHubBrief.java",
+    "src/main/java/app/githubbrief/GitHubFeed.java",
+    "src/main/java/app/githubbrief/ProjectIntro.java",
+    "src/main/java/app/resetwatch/ResetAnnouncements.java",
+    "src/main/java/app/resetwatch/ResetWatch.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/coach/CoachInvitation.java",
+    "src/main/java/app/ui/coach/CoachWindow.java",
+    "src/main/java/app/ui/coach/PetQuestion.java",
+    "src/main/java/app/ui/resetwatch/GitHubPane.java",
+    "src/main/java/app/ui/resetwatch/ResetWatchWindow.java",
+    "src/test/java/app/githubbrief/*Test.java",
+    "src/test/java/app/resetwatch/ResetAnnouncementsTest.java",
+    "src/test/java/app/resetwatch/ResetWatchPolicyTest.java",
+    "src/test/java/app/ui/chat/ResetWatchWindowTest.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "每期仅用简短中文介绍一个有明确用途的近期热门项目。自动和手动共用准备好的简介，不报星数、链接或不可信描述。保留榜单、原文、链接、来源和缓存。",
+      "verification": "用日榜与备用搜索样本验证项目选择、用途差异、长度、恶意与空描述、失效或离线降级。检查真实设置窗口。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "后台工作不阻塞天气问候，两类消息互不等待抓取，问候结束后逐条无声询问。仅本条明确同意后才显示正文并请求语音。忽略、拒绝、过期、关闭或迟到的点击不会播出，也不会误记 GitHub 成功。",
+      "verification": "用受控时钟、阻塞数据源与播放替身验证问候、独立就绪、批准、串行、取消、超时、退出和每日回执。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "复用力扣小气泡的样式与定位，桌宠及 Lambda 可操作。不抢焦点，遵循免打扰、静音、独立开关及 Tibo 时效性。手动检查与播报无需二次确认，刷新仅查看。",
+      "verification": "通过原生窗口操作、控件快照和队列测试验证桌面、停靠、手动优先、播报失败与免打扰。保留力扣相关回归。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "说明新行为和失败场景，按影响范围验证、合并并交付可启动的桌面版本。",
+      "verification": "核对 README 与使用指南。检查精确测试计划、相关测试、构建、离线原生窗口及合并版本的桌面启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "本地规则仅能识别公开描述中清楚表达的部分用途，解释不了时保留榜单供查看。GitHub 限流或不可用可能没有新简介。离线语音替身不能代表真实云端延迟或听感。"
+  ],
+  "rollback": "回退本次合并或使用桌面安装器的 --rollback 恢复上一版。原有缓存和开关兼容。",
+  "review_budget": {
+    "max_diff_bytes": 170000
+  }
+}
