@@ -724,7 +724,8 @@ public class PetWindow extends JFrame {
                 briefing, quiet::ticket, new app.ui.coach.PetQuestion(this,
                         () -> disposing || (coach != null && coach.practicing()) ? null : workbenchDocked ? workbenchWindow : this,
                         () -> speechController != null && speechController.isAutoSpeakEnabled()),
-                (report, allowed, automatic) -> {
+                (report, allowed, mode) -> {
+            boolean automatic = mode != app.resetwatch.ResetAnnouncements.Mode.MANUAL;
             var completed = new CompletableFuture<Void>();
             SwingUtilities.invokeLater(() -> {
                 if (disposing || completed.isCancelled()) { completed.cancel(false); return; }
@@ -732,9 +733,15 @@ public class PetWindow extends JFrame {
                     if (!allowed.getAsBoolean()) { completed.cancel(false); return; }
                     if (automatic) automaticAnnouncement = completed;
                     long version = speechController == null ? 0 : speechController.speechRequestVersion();
-                    CompletableFuture<Void> speaking = automatic
-                            ? showAutomaticCaption(report.text(), DesktopSpeech.ANNOUNCEMENT)
-                            : showResetWatchMessage(report.text());
+                    CompletableFuture<Void> speaking = switch (mode) {
+                        case TEXT_ONLY -> {
+                            var caption = showSpokenCaption(report.text(), () -> CompletableFuture.completedFuture(null));
+                            automaticBubble = true;
+                            yield caption;
+                        }
+                        case SPEAK -> showAutomaticCaption(report.text(), DesktopSpeech.ANNOUNCEMENT);
+                        case MANUAL -> showResetWatchMessage(report.text());
+                    };
                     completed.whenComplete((value, error) -> { if (completed.isCancelled()) speaking.cancel(true); });
                     boolean silent = speechController == null || version == speechController.speechRequestVersion();
                     speaking.whenComplete((value, error) -> {

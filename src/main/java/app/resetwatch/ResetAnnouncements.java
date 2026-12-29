@@ -12,11 +12,13 @@ public final class ResetAnnouncements implements AutoCloseable {
     public static final Duration STARTUP_PAUSE = Duration.ofSeconds(3);
     public static final Duration QUESTION_LIFETIME = Duration.ofSeconds(30);
     public enum Topic { GITHUB, TIBO }
+    public enum Mode { TEXT_ONLY, SPEAK, MANUAL }
     @FunctionalInterface public interface Approval {
-        CompletableFuture<Boolean> ask(Topic topic, BooleanSupplier allowed);
+        /** Complete with TEXT_ONLY or SPEAK. Cancel to decline or withdraw. */
+        CompletableFuture<Mode> ask(Topic topic, BooleanSupplier allowed);
     }
     @FunctionalInterface public interface Delivery {
-        CompletableFuture<Void> play(ResetWatch.ManualReport report, BooleanSupplier allowed, boolean automatic);
+        CompletableFuture<Void> play(ResetWatch.ManualReport report, BooleanSupplier allowed, Mode mode);
     }
     private record Entry(ResetWatch.ManualReport report, BooleanSupplier allowed, Topic topic, boolean automatic,
                          CompletableFuture<Void> result) {
@@ -31,7 +33,7 @@ public final class ResetAnnouncements implements AutoCloseable {
     private final Delivery deliver;
     private final Consumer<Throwable> failed;
     private final AtomicBoolean closed = new AtomicBoolean();
-    private volatile CompletableFuture<Boolean> question;
+    private volatile CompletableFuture<Mode> question;
     private volatile CompletableFuture<Void> playing;
     private boolean ready;
     private Entry active;
@@ -103,7 +105,7 @@ public final class ResetAnnouncements implements AutoCloseable {
         try {
             if (!entry.valid()) finish(entry, new CancellationException());
             else if (entry.automatic) ask(entry);
-            else play(entry);
+            else play(entry, Mode.MANUAL);
         } catch (RuntimeException error) { finish(entry, error); }
     }
 
@@ -111,21 +113,21 @@ public final class ResetAnnouncements implements AutoCloseable {
         var answer = Objects.requireNonNull(approval.ask(entry.topic, entry::valid));
         question = answer;
         if (closed.get()) { answer.cancel(false); return; }
-        var timeout = worker.schedule(() -> { answer.complete(false); }, QUESTION_LIFETIME.toMillis(), TimeUnit.MILLISECONDS);
-        answer.whenComplete((accepted, error) -> execute(() -> {
+        var timeout = worker.schedule(() -> { answer.cancel(false); }, QUESTION_LIFETIME.toMillis(), TimeUnit.MILLISECONDS);
+        answer.whenComplete((mode, error) -> execute(() -> {
             timeout.cancel(false);
             if (entry != active || answer != question) return;
             question = null;
             try {
-                if (error != null || !Boolean.TRUE.equals(accepted) || !entry.valid()) {
+                if (error != null || (mode != Mode.SPEAK && mode != Mode.TEXT_ONLY) || !entry.valid()) {
                     finish(entry, new CancellationException());
-                } else play(entry);
+                } else play(entry, mode);
             } catch (RuntimeException failed) { finish(entry, failed); }
         }));
     }
 
-    private void play(Entry entry) {
-        playing = Objects.requireNonNull(deliver.play(entry.report, entry::valid, entry.automatic));
+    private void play(Entry entry, Mode mode) {
+        playing = Objects.requireNonNull(deliver.play(entry.report, entry::valid, mode));
         if (closed.get()) { playing.cancel(true); return; }
         playing.whenComplete((value, error) -> execute(() -> finish(entry, error)));
     }

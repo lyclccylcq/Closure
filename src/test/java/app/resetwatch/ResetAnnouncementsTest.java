@@ -1,5 +1,6 @@
 package app.resetwatch;
 
+import app.resetwatch.ResetAnnouncements.Mode;
 import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.*;
@@ -18,18 +19,18 @@ class ResetAnnouncementsTest {
     private static ResetAnnouncements manualQueue(CompletableFuture<?> greeting, Duration pause,
             Function<ResetWatch.ManualReport, CompletableFuture<Void>> deliver, Consumer<Throwable> failed, Scheduler worker) {
         return new ResetAnnouncements(greeting, pause, (topic, allowed) -> fail("No question expected"),
-                (report, allowed, automatic) -> deliver.apply(report), failed, worker);
+                (report, allowed, mode) -> deliver.apply(report), failed, worker);
     }
 
     @Test void eachSourceNeedsItsOwnPermissionAfterTheGreetingAndAfterPreviousPlayback() throws Exception {
         var time = new Time(); var scheduler = new Scheduler(time);
         var greeting = new CompletableFuture<Void>();
         var audio = new CompletableFuture<Void>();
-        var first = new CompletableFuture<Boolean>(); var second = new CompletableFuture<Boolean>();
+        var first = new CompletableFuture<Mode>(); var second = new CompletableFuture<Mode>();
         var asked = new ArrayList<ResetAnnouncements.Topic>(); var spoken = new ArrayList<String>();
         try (var queue = new ResetAnnouncements(greeting, ResetAnnouncements.STARTUP_PAUSE,
                 (topic, permit) -> { asked.add(topic); return topic == GITHUB ? first : second; },
-                (report, permit, automatic) -> { assertTrue(automatic && permit.getAsBoolean()); spoken.add(report.text()); return audio; },
+                (report, permit, mode) -> { assertEquals(Mode.SPEAK, mode); assertTrue(permit.getAsBoolean()); spoken.add(report.text()); return audio; },
                 error -> fail(error), scheduler)) {
             var news = queue.enqueue(message("项目简介"), () -> true, GITHUB, true);
             var reset = queue.enqueue(message("重置时间"), () -> true, TIBO, true);
@@ -39,53 +40,67 @@ class ResetAnnouncementsTest {
             assertTrue(asked.isEmpty());
             time.advance(1); scheduler.runReady();
             assertEquals(List.of(GITHUB), asked); assertTrue(spoken.isEmpty());
-            assertTrue(first.complete(true)); scheduler.runReady();
-            assertFalse(first.complete(true)); scheduler.runReady();
+            assertTrue(first.complete(Mode.SPEAK)); scheduler.runReady();
+            assertFalse(first.complete(Mode.SPEAK)); scheduler.runReady();
             assertEquals(List.of("项目简介"), spoken); assertEquals(List.of(GITHUB), asked); assertFalse(news.isDone());
             audio.complete(null); scheduler.runReady(); assertFalse(news.isCompletedExceptionally()); assertTrue(news.isDone());
             assertEquals(List.of(GITHUB, TIBO), asked);
-            second.complete(false); scheduler.runReady();
+            second.cancel(false); scheduler.runReady();
             assertTrue(reset.isCancelled()); assertEquals(List.of("项目简介"), spoken);
         }
     }
 
     @Test void unansweredExpiredAndRevokedQuestionsCannotSpeakOrBlockLaterManualPlayback() throws Exception {
         var time = new Time(); var scheduler = new Scheduler(time);
-        var answers = new ArrayList<CompletableFuture<Boolean>>();
+        var answers = new ArrayList<CompletableFuture<Mode>>();
         var valid = new AtomicBoolean(true); var spoken = new ArrayList<String>();
         try (var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO,
-                (topic, permit) -> { var answer = new CompletableFuture<Boolean>(); answers.add(answer); return answer; },
-                (report, permit, automatic) -> { spoken.add(report.text()); return CompletableFuture.completedFuture(null); },
+                (topic, permit) -> { var answer = new CompletableFuture<Mode>(); answers.add(answer); return answer; },
+                (report, permit, mode) -> { spoken.add(report.text()); return CompletableFuture.completedFuture(null); },
                 error -> fail(error), scheduler)) {
             var ignored = queue.enqueue(message("忽略"), () -> true, TIBO, true);
             var expired = queue.enqueue(message("过期"), valid::get, GITHUB, true);
             scheduler.runReady();
             time.advance(ResetAnnouncements.QUESTION_LIFETIME.toSeconds()); scheduler.runReady();
             assertEquals(2, answers.size()); assertTrue(ignored.isCancelled());
-            assertFalse(answers.getFirst().complete(true)); assertTrue(spoken.isEmpty());
-            valid.set(false); answers.getLast().complete(true); scheduler.runReady();
+            assertFalse(answers.getFirst().complete(Mode.SPEAK)); assertTrue(spoken.isEmpty());
+            valid.set(false); answers.getLast().complete(Mode.SPEAK); scheduler.runReady();
             assertTrue(expired.isCancelled()); assertTrue(spoken.isEmpty());
             var waiting = queue.enqueue(message("未答"), () -> true, GITHUB, true);
             scheduler.runReady();
             var manual = queue.enqueue(message("明确请求"), () -> true, TIBO, false);
             scheduler.runReady();
-            assertTrue(waiting.isCancelled()); assertFalse(answers.getLast().complete(true));
+            assertTrue(waiting.isCancelled()); assertFalse(answers.getLast().complete(Mode.SPEAK));
             assertTrue(manual.isDone()); assertEquals(List.of("明确请求"), spoken);
+        }
+    }
+
+    @Test void onlyExplicitTextOrSpeechDecisionsReachDelivery() throws Exception {
+        var scheduler = new Scheduler(new Time());
+        var answers = Arrays.asList(null, Mode.MANUAL, Mode.TEXT_ONLY, Mode.SPEAK).iterator();
+        var modes = new ArrayList<Mode>();
+        try (var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO,
+                (topic, permit) -> CompletableFuture.completedFuture(answers.next()),
+                (report, permit, mode) -> { modes.add(mode); return CompletableFuture.completedFuture(null); },
+                error -> fail(error), scheduler)) {
+            for (int i = 0; i < 4; i++) queue.submit(message("重置"), () -> true, true);
+            scheduler.runReady();
+            assertEquals(List.of(Mode.TEXT_ONLY, Mode.SPEAK), modes);
         }
     }
 
     @Test void failedApprovalAndCloseAreSilentAndNeverBecomeAnImplicitYes() throws Exception {
         var scheduler = new Scheduler(new Time());
-        var late = new CompletableFuture<Boolean>();
+        var late = new CompletableFuture<Mode>();
         var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO,
                 (topic, permit) -> topic == TIBO ? late : CompletableFuture.failedFuture(new IllegalStateException()),
-                (report, permit, automatic) -> fail("unapproved playback"), error -> fail(error), scheduler);
+                (report, permit, mode) -> fail("unapproved playback"), error -> fail(error), scheduler);
         var error = queue.enqueue(message("界面不可用"), () -> true, GITHUB, true);
         var active = queue.enqueue(message("关闭"), () -> true, TIBO, true);
         scheduler.runReady();
         assertTrue(error.isCancelled()); assertFalse(active.isDone());
         queue.close();
-        assertTrue(active.isCancelled()); assertTrue(late.isCancelled()); assertFalse(late.complete(true));
+        assertTrue(active.isCancelled()); assertTrue(late.isCancelled()); assertFalse(late.complete(Mode.SPEAK));
     }
 
     @Test void noTextOrSpeechBeforeGreetingCompletionAndTheFullPause() throws Exception {
@@ -103,12 +118,12 @@ class ResetAnnouncementsTest {
         var pending = new ArrayList<Runnable>();
         var spoken = new ArrayList<String>();
         try (var queue = new ResetAnnouncements(CompletableFuture.completedFuture(null), Duration.ZERO,
-                (topic, valid) -> CompletableFuture.completedFuture(true),
-                (report, permit, automatic) -> {
+                (topic, valid) -> CompletableFuture.completedFuture(Mode.SPEAK),
+                (report, permit, mode) -> {
                     var result = new CompletableFuture<Void>();
                     pending.add(() -> {
                         if (permit.getAsBoolean()) {
-                            spoken.add(report.text() + automatic);
+                            spoken.add(report.text() + mode);
                             result.complete(null);
                         } else result.cancel(false);
                     });
@@ -123,7 +138,7 @@ class ResetAnnouncementsTest {
             scheduler.runReady();
             pending.removeFirst().run();
             scheduler.runReady();
-            assertEquals(List.of("手动false"),spoken);
+            assertEquals(List.of("手动MANUAL"),spoken);
             assertTrue(old.isCancelled());
             assertTrue(manual.isDone() && !manual.isCompletedExceptionally());
         }

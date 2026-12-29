@@ -54,9 +54,9 @@ class ResetWatchWindowTest {
         var quiet = new app.reminder.QuietHours(clock);
         var asked = new AtomicInteger();
         var window = new app.ui.resetwatch.ResetWatchWindow(watch,greeting,Duration.ZERO,brief,quiet::ticket,
-                (topic, allowed) -> { asked.incrementAndGet(); return CompletableFuture.completedFuture(false); },
-                (report,allowed,automatic) -> {
-                    if (allowed.getAsBoolean()) speech.add((automatic ? "自动" : "手动") + report.text());
+                (topic, allowed) -> { asked.incrementAndGet(); return fail("Suppressed question"); },
+                (report,allowed,mode) -> {
+                    if (allowed.getAsBoolean()) speech.add((mode == ResetAnnouncements.Mode.MANUAL ? "手动" : "自动") + report.text());
                     return CompletableFuture.completedFuture(null);
                 });
         try {
@@ -161,9 +161,98 @@ class ResetWatchWindowTest {
                 confirm.doClick(0);
                 return null;
             });
-            assertFalse(decision.get(3, TimeUnit.SECONDS));
+            assertTrue(decision.isCancelled());
             edt(() -> { assertFalse(offer.isShowing()); return null; });
         } finally { edt(() -> { owner.dispose(); return null; }); }
+    }
+
+    @Test void settingsCanAnswerThePendingOfferOnceAndTextOnlySurvivesAnImmediateUnmute() throws Exception {
+        var clock = new Time();
+        var release = new CompletableFuture<Void>();
+        var watch = new ResetWatch(temp.resolve("late-reset.properties"), () -> {
+            release.join();
+            return new ResetFeed.Snapshot(clock.instant(), List.of(notice("10999", clock.instant())));
+        }, clock);
+        var edition = new Edition(Origin.TRENDING, List.of(
+                new Project("org/Slides", "A screen recorder", "Java", 301),
+                new Project("org/B", "A library", "", 202),
+                new Project("org/C", "", "", 103)));
+        var requests = new AtomicInteger();
+        var brief = new GitHubBrief(temp.resolve("open-question.properties"), () -> {
+            requests.incrementAndGet();
+            return edition;
+        }, clock);
+        var spoken = new LinkedBlockingQueue<String>();
+        var playback = new CompletableFuture<Void>();
+        var speech = syntheticSpeech(spoken, new AtomicReference<>(playback), new AtomicBoolean());
+        var pet = edt(() -> {
+            var owner = PetWindow.startupSmokeWindow();
+            var voice = PetWindow.class.getDeclaredField("speechController");
+            voice.setAccessible(true); voice.set(owner, speech);
+            var monitor = PetWindow.class.getDeclaredField("resetWatch");
+            monitor.setAccessible(true); monitor.set(owner, watch);
+            var init = PetWindow.class.getDeclaredMethod("initResetWatch", GitHubBrief.class);
+            init.setAccessible(true); owner.setVisible(true); init.invoke(owner, brief);
+            return owner;
+        });
+        try {
+            var offer = awaitOffer("github-offer");
+            var stale = edt(() -> (JButton) find(offer, "report-confirm"));
+            edt(() -> {
+                var open = PetWindow.class.getDeclaredMethod("openResetWatchSettings");
+                open.setAccessible(true); open.invoke(pet); return null;
+            });
+            await(() -> settings() != null && settings().getScene().lookup("#github-intro") != null
+                    && !settings().getScene().lookup("#github-play").isDisabled());
+            assertTrue(spoken.isEmpty());
+            fx(() -> {
+                var play = (Button) settings().getScene().lookup("#github-play");
+                play.fire(); play.fire();
+                return null;
+            });
+            assertEquals(edition.introduction().orElseThrow().speech(), spoken.poll(3, TimeUnit.SECONDS));
+            edt(() -> { assertFalse(offer.isShowing()); stale.doClick(0); return null; });
+            await(() -> settings().getScene().lookup("#github-play").isDisabled());
+            assertNull(brief.status().delivered());
+            playback.complete(null);
+            await(() -> LocalDate.now(clock).equals(brief.status().delivered()));
+            assertEquals(1, requests.get()); assertTrue(spoken.isEmpty());
+            fx(() -> { settings().hide(); return null; });
+            speech.setMuted(true);
+            release.complete(null);
+            var reset = awaitOffer("tibo-offer");
+            edt(() -> {
+                var view = (JButton) find(reset, "report-confirm");
+                assertEquals("现在查看", view.getText());
+                view.doClick(0);
+                speech.setMuted(false); // Runs before the queued Swing delivery.
+                return null;
+            });
+            assertTrue(speech.isAutoSpeakEnabled());
+            await(() -> desktopBubble() != null && text(desktopBubble().getScene().getRoot()).contains("Tibo"));
+            assertTrue(spoken.isEmpty());
+        } finally {
+            playback.complete(null); release.complete(null);
+            edt(() -> { pet.dispose(); return null; });
+            brief.close(); watch.close(); speech.close();
+        }
+    }
+
+    private ChatSpeechController syntheticSpeech(BlockingQueue<String> spoken,
+            AtomicReference<CompletableFuture<Void>> nextPlayback, AtomicBoolean failNextSpeech) throws Exception {
+        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, new VoiceProfile("synthetic", temp.resolve("unused.wav"), "synthetic", "zh")), text -> {}, true);
+        var constructor = ChatSpeechController.class.getDeclaredConstructor(AssistantSpeechService.class, VoiceProfileRegistry.class, boolean.class, java.util.function.Consumer.class, boolean.class, boolean.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(new AssistantSpeechService() {
+            public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
+                var playback = nextPlayback.getAndSet(null);
+                boolean fail = failNextSpeech.getAndSet(false);
+                spoken.add(text);
+                if (fail) return CompletableFuture.failedFuture(new IllegalStateException("Synthetic speech failure"));
+                return playback == null ? CompletableFuture.completedFuture(null) : playback;
+            }
+            public void stop() { } public void close() { }
+        }, profiles, true, (java.util.function.Consumer<String>) text -> {}, false, true);
     }
 
     @Test void nativeDesktopWorkbenchAndSettingsShareSyntheticResetNotices() throws Exception {
@@ -185,19 +274,7 @@ class ResetWatchWindowTest {
         var registry = new Conversations(temp.resolve("conversations"), () -> null);
         var spoken = new LinkedBlockingQueue<String>(); var failNextSpeech = new AtomicBoolean();
         var nextPlayback = new AtomicReference<CompletableFuture<Void>>();
-        var profiles = new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL, new VoiceProfile("synthetic", temp.resolve("unused.wav"), "synthetic", "zh")), text -> {}, true);
-        var constructor = ChatSpeechController.class.getDeclaredConstructor(AssistantSpeechService.class, VoiceProfileRegistry.class, boolean.class, java.util.function.Consumer.class, boolean.class, boolean.class);
-        constructor.setAccessible(true);
-        var speech = constructor.newInstance(new AssistantSpeechService() {
-            public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
-                var playback = nextPlayback.getAndSet(null);
-                boolean fail = failNextSpeech.getAndSet(false);
-                spoken.add(text);
-                if (fail) return CompletableFuture.failedFuture(new IllegalStateException("Synthetic speech failure"));
-                return playback == null ? CompletableFuture.completedFuture(null) : playback;
-            }
-            public void stop() { } public void close() { }
-        }, profiles, true, (java.util.function.Consumer<String>) text -> {}, false, true);
+        var speech = syntheticSpeech(spoken, nextPlayback, failNextSpeech);
         WorkbenchWindow workbench = edt(() -> new WorkbenchWindow(registry, speech, false, CharacterActivityListener.NONE));
         PetWindow pet = edt(() -> {
             var window = PetWindow.startupSmokeWindow(() -> workbench,

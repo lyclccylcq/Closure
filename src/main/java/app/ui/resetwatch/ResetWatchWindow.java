@@ -32,6 +32,8 @@ public final class ResetWatchWindow {
     private Label status, checked, report;
     private Button check;
     private final GitHubBrief briefing;
+    private GitHubPane github;
+    private volatile Runnable confirmGitHub;
     private VBox cards;
     private ScrollPane scroll;
     private List<Notice> items;
@@ -46,9 +48,24 @@ public final class ResetWatchWindow {
         this.dailyTicket = java.util.Objects.requireNonNull(dailyTicket);
         this.briefing = briefing;
         this.watch = java.util.Objects.requireNonNull(watch);
-        announcements = new ResetAnnouncements(greeting, pause, approval, deliver, error -> {
+        announcements = new ResetAnnouncements(greeting, pause, (topic, allowed) -> {
+            var answer = approval.ask(topic, allowed);
+            if (topic == Topic.GITHUB) {
+                // Both controls resolve the same one-shot question, including concurrent clicks.
+                confirmGitHub = () -> answer.complete(ResetAnnouncements.Mode.SPEAK);
+                updateGitHub();
+                answer.whenComplete((mode, error) -> { confirmGitHub = null; updateGitHub(); });
+            }
+            return answer;
+        }, deliver, error -> {
             voiceStatus = "语音未播出，请检查语音设置。";
             if (initialized) Platform.runLater(() -> { if (!disposed && stage != null) status.setText(voiceStatus); });
+        });
+    }
+
+    private void updateGitHub() {
+        if (initialized) Platform.runLater(() -> {
+            if (!disposed && github != null) github.present(briefing.status(), confirmGitHub);
         });
     }
 
@@ -141,7 +158,8 @@ public final class ResetWatchWindow {
         VBox.setVgrow(resets, Priority.ALWAYS);
         var page = new VBox(15, resets);
         if (briefing != null) {
-            var github = new GitHubPane(briefing);
+            github = new GitHubPane(briefing);
+            briefing.onChange(ignored -> updateGitHub());
             VBox.setVgrow(github, Priority.ALWAYS);
             var newsTab = new Button("GitHub 速报");
             var resetTab = new Button("额度重置");

@@ -20,6 +20,7 @@ final class GitHubPane extends VBox {
     private final Label checked = label("github-checked", "", "#b4a9c9", 12);
     private final VBox cards = new VBox(9);
     private final Button refresh = new Button("刷新"), play = new Button("播报简介");
+    private final Runnable replay;
     private Edition showing;
 
     GitHubPane(GitHubBrief brief) {
@@ -39,18 +40,20 @@ final class GitHubPane extends VBox {
         VBox.setVgrow(scroll, Priority.ALWAYS);
         refresh.setId("github-refresh"); play.setId("github-play");
         refresh.setOnAction(event -> brief.refresh());
-        play.setOnAction(event -> brief.replay());
         String style = "-fx-background-radius: 8; -fx-padding: 8 17; -fx-cursor: hand;";
         refresh.setStyle(style + "-fx-background-color: #383449; -fx-text-fill: #f4efff;");
         play.setStyle(style + "-fx-background-color: #c7b6fa; -fx-text-fill: #24183e; -fx-font-weight: bold;");
         getChildren().addAll(row(title, enabled), preference, scroll, status, row(checked, new HBox(8, refresh, play)));
-        brief.onChange(value -> Platform.runLater(() -> present(value)));
+        replay = brief::replay;
     }
-    private void present(GitHubBrief.Status value) {
+
+    void present(GitHubBrief.Status value, Runnable confirm) {
         enabled.setSelected(value.enabled());
         enabled.setDisable(!value.loaded());
         refresh.setDisable(!value.loaded() || value.busy() || value.queued());
-        play.setDisable(refresh.isDisabled() || value.intro() == null);
+        play.setDisable(!value.loaded() || value.busy() || value.intro() == null || (value.queued() && confirm == null));
+        Runnable action = value.queued() ? confirm : replay;
+        play.setOnAction(event -> { if (action != null) action.run(); });
         refresh.setText(value.busy() ? "更新中…" : "刷新");
         status.setText(value.message());
         checked.setText(value.checkedAt() == null ? "尚未获取榜单"

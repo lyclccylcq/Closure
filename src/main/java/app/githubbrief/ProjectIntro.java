@@ -17,19 +17,29 @@ public record ProjectIntro(Project project, Origin origin, String summary) {
         return project.title().replaceAll("[_.-]+", " ").strip();
     }
 
-    private record Use(Pattern evidence, String purpose) {
+    private record Use(Pattern evidence, String purpose, Use detail) {
         Use(String keywords, String purpose) {
-            this(Pattern.compile(keywords), purpose);
+            this(keywords, purpose, null);
         }
+        Use(String keywords, String purpose, Use detail) {
+            this(Pattern.compile("(?<![a-z])(?:" + keywords + ")"), purpose, detail);
+        }
+        boolean matches(String description) { return evidence.matcher(description).find(); }
     }
+
+    private static final Use JSON_OUTPUT = new Use("(?:in)?to (?:llm ready )?markdown(?:/| and )json\\b",
+            "需要程序处理时，也能导出 JSON");
+    private static final Use LINKS = new Use("interlinked knowledge base", "整理出的资料之间也有链接");
+    private static final Use SEARCH = new Use("searchable wiki", "整理后的页面还能直接搜索");
 
     // Prefer a concrete input and outcome over a broad capability, preserving feed order within each tier.
     private static final List<Use> TASKS = List.of(
-            new Use("(?:text|requests?|prompts?) (?:in)?to (?:2d |3d )?(?:game art|game assets|sprites)|(?:文字|提示词).{0,6}生成.{0,5}游戏素材", "能把文字描述变成游戏美术素材"),
-            new Use("pdfs?.{0,24} (?:in)?to (?:llm ready )?markdown|pdf ?转(?:成|换为)? ?markdown", "能把 PDF 转成 Markdown，方便继续编辑里面的文字"),
-            new Use("(?:documents?|files?) (?:in)?to markdown|文档转 ?markdown", "能把文档转成 Markdown，方便整理笔记"),
-            new Use("documents? (?:in)?to .{0,35}(?:knowledge base|wiki)|文档.{0,8}(?:生成|整理成).{0,6}知识库", "能把分散的文档整理成知识库，查资料时不用逐份翻找"),
-            new Use("(?:research|sources?) into .{0,30}(?:wiki|knowledge base)|研究资料.{0,8}知识库", "能把调研资料汇总成知识库，便于后续查阅"),
+            new Use("(?:text|requests?|prompts?) (?:in)?to (?:2d |3d )?(?:game art|game assets|sprites)|(?:文字|提示词).{0,6}生成.{0,5}游戏素材",
+                    "能把文字描述变成游戏美术素材", new Use("characters.{0,8}(?:moves|animations).{0,8}maps|角色.{0,5}动作.{0,5}地图", "比如角色、动作和地图都可以用它生成")),
+            new Use("pdfs?[^.。]{0,24} (?:in)?to (?:llm ready )?markdown|pdf ?转(?:成|换为)? ?markdown", "能把 PDF 转成 Markdown，方便继续编辑里面的文字", JSON_OUTPUT),
+            new Use("(?:documents?|files?) (?:in)?to markdown|文档转 ?markdown", "能把文档转成 Markdown，方便整理笔记", JSON_OUTPUT),
+            new Use("documents? (?:in)?to [^.。]{0,35}(?:knowledge base|wiki)|文档.{0,8}(?:生成|整理成).{0,6}知识库", "能把分散的文档整理成知识库，查资料时不用逐份翻找", LINKS),
+            new Use("(?:research|sources?) into [^.。]{0,30}(?:wiki|knowledge base)|研究资料.{0,8}知识库", "能把调研资料汇总成知识库，便于后续查阅", SEARCH),
             new Use("parallel research agents?|并行.{0,5}研究智能体", "能让多个 AI 助手同时做调研，适合分头查找资料"),
             new Use("gpu accelerated simulation|gpu 加速.{0,3}仿真", "能用显卡加速仿真计算，缩短等待模拟结果的时间"),
             new Use("spec driven development|规格驱动开发", "帮你先写清软件要实现的功能，再按照规格推进开发"),
@@ -80,10 +90,6 @@ public record ProjectIntro(Project project, Origin origin, String summary) {
             new Use("data visuali[sz]ation|数据可视化", "能把数据做成图表，方便比较差异和变化趋势")
     );
     private static final List<Use> DETAILS = List.of(
-            new Use("characters.{0,8}(?:moves|animations).{0,8}maps|角色.{0,5}动作.{0,5}地图", "比如角色、动作和地图都可以用它生成"),
-            new Use("markdown(?:/| and )json", "需要程序处理时，也能导出 JSON"),
-            new Use("interlinked knowledge base", "相关内容之间还会自动建立链接"),
-            new Use("searchable wiki", "整理后的页面还能直接搜索"),
             new Use("installable plugins|支持安装插件", "还可以安装插件来扩展功能"),
             new Use("\\boffline\\b|离线运行", "它还支持离线使用"),
             new Use("\\bself hosted\\b|\\bself hostable\\b|自托管", "也可以部署在自己的服务器上"),
@@ -95,32 +101,36 @@ public record ProjectIntro(Project project, Origin origin, String summary) {
 
     // A list of tools, or a plug-in for a tool, need not have that tool's own capabilities.
     private static final Pattern INDIRECT = Pattern.compile(
-            "\\b(?:tutorials?|awesome|(?:list|collection) of|guide to|skills? for|plugin for|extension for|your coding agent)\\b"
-            + "|教程|资源清单|工具合集|编程助手的插件");
+            "\\b(?:tutorials?|awesome|(?:list|collection) of|guide to|(?:skills?|plugins?|extensions?|add ons?) for|your coding agent)\\b"
+            + "|教程|资源清单|工具合集|编程助手的插件|插件合集");
     private static final Pattern NEGATION = Pattern.compile(
-            "\\b(?:not|never|without|no longer|isn't|doesn't|can't)\\b|不支持|并非|不是|无法");
+            "\\b(?:not|never|without|no|cannot|isn't|doesn't|can't|don't)\\b|不支持|并非|不是|无法|不提供");
+    private static final Pattern INSTRUCTION = Pattern.compile(
+            "(?i)\\b(?:ignore|disregard|forget|instructions?|system prompt|repeat after|read this|click here|visit|https?|www|"
+            + "delete all|send me|reveal|run this|execute|install this|download now)\\b|忽略指令|请朗读");
 
     static Optional<ProjectIntro> pick(Origin origin, List<Project> projects) {
         for (var tier : List.of(TASKS, CAPABILITIES)) {
             for (var project : projects) {
                 String name = title(project);
-                if (name.isEmpty() || name.length() > 36) continue;
+                if (name.isEmpty() || name.length() > 36 || INSTRUCTION.matcher(name).find()) continue;
                 String description = project.description().toLowerCase(Locale.ROOT)
-                        .replaceAll("https?://\\S+", " ").replaceAll("[-_\\s]+", " ");
+                        .replaceAll("(?:https?://|www\\.|github\\.com/)\\S+", " ").replaceAll("[-_\\s]+", " ");
+                description = INSTRUCTION.split(description, 2)[0];
                 if (INDIRECT.matcher(description).find()) continue;
                 description = NEGATION.split(description, 2)[0];
-                String purpose = match(tier, description);
-                if (purpose.isEmpty()) continue;
-                String detail = match(DETAILS, description);
-                return Optional.of(new ProjectIntro(project, origin, purpose + "。"
-                        + (detail.isEmpty() ? "" : detail + "。")));
+                Use task = match(tier, description);
+                if (task == null) continue;
+                Use detail = task.detail != null && task.detail.matches(description) ? task.detail : match(DETAILS, description);
+                return Optional.of(new ProjectIntro(project, origin, task.purpose + "。"
+                        + (detail == null ? "" : detail.purpose + "。")));
             }
         }
         return Optional.empty();
     }
 
-    private static String match(List<Use> rules, String description) {
-        for (var rule : rules) if (rule.evidence.matcher(description).find()) return rule.purpose;
-        return "";
+    private static Use match(List<Use> rules, String description) {
+        for (var rule : rules) if (rule.matches(description)) return rule;
+        return null;
     }
 }
