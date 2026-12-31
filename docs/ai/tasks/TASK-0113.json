@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0113",
+  "spec_version": 3,
+  "status": "READY",
+  "title": "工作台与 macOS 小蝙蝠图标、桌宠直达内置简历助手",
+  "objective": "用同一套简洁黑白小蝙蝠图形更新可露的消息头像和 macOS 程序图标。用户可在桌宠菜单直接打开随应用交付的简历助手，无需工作台中转和额外安装。",
+  "architecture": [
+    "按现行授权由 Codex 在 origin/main 独立工作副本中实现、复核和交付。保留本机旧工作区和运行数据。",
+    "矢量路径绘制统一的图形，分别为暗色聊天背景、小尺寸和 macOS 应用图标适配。保留桌宠、停靠和用户消息行为。",
+    "在 macOS 本机打包时只内置受检的原生助手程序及必要资源。明确的用户点击触发异步打开，验证包内位置、标识与完整性。取消工作台的外部应用检测页，保留其他组件和返回逻辑。",
+    "打包输入与运行数据分离，使用干净构建与本地签名，验证离线启动。公开仓库中不加入私有助手源码、可执行文件或个人资料。",
+    "用独立的 SwiftUI 入口管理首次置前、最小化恢复和单窗口生命周期，复用私有助手的业务视图和逻辑。打包在系统临时目录中完成，避开同步目录对签名的干扰。"
+  ],
+  "non_goals": [
+    "不修改语音、模型、交互动画、登录和简历业务规则。",
+    "不访问、上传真实文档或登录招聘网站，不发布私有资源，不进行外部分发与公证。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/user-guide.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "scripts/package_macos.py",
+    "scripts/tests/test_package_macos.py",
+    "scripts/macos/BatIcon.java",
+    "scripts/macos/ResumeHost.swift",
+    "src/main/java/app/chat/model/MessageRole.java",
+    "src/main/java/app/platform/ResumeAssistant.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/ResumeMenuItem.java",
+    "src/main/java/app/ui/chat/MessageBubble.java",
+    "src/main/java/app/ui/chat/ComponentPane.java",
+    "src/main/java/app/ui/chat/WorkbenchComponents.java",
+    "src/main/java/app/ui/chat/ResumeAssistantPane.java",
+    "src/main/resources/images/closure-bat.png",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/platform/ResumeAssistantTest.java",
+    "src/test/java/app/ui/ResumeMenuItemTest.java",
+    "src/test/java/app/ui/chat/PlatformPaneTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/ChatTypographyLayoutTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "工作台消息用清晰的小蝙蝠头像，用户气泡无头像。桌宠停靠和聊天布局正常。",
+      "verification": "渲染图形。在不同宽度和实际主题下等待首条异步回复出现，核对头像、消息、布局与桌宠停靠。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "可重复生成 macOS 多尺寸图标并装入可运行的应用。打包只纳入指定的助手组件及运行必需内容。",
+      "verification": "检查打包脚本的自动测试、图标各尺寸、签名、资源以及无用户数据的本机应用启动。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "桌宠右键可直接打开内置助手，首次置前，再次打开复用窗口并恢复最小化状态。防重复请求，失败后能重试。不搜索外部助手或自动提交。",
+      "verification": "测试入口、签名、异常和并发。在改名的隔离应用中实测原生窗口、单实例和最小化后恢复，使用模拟页面测试操作流程。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "移除简历中转页，保留工作台其他组件、草稿、返回和收起行为，说明新入口与打包限制。",
+      "verification": "组件原生回归测试、文档和受影响检查范围核对。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "助手需要 macOS 14 及兼容的本机组件。独立的应用标识意味着首次使用可能需要登录。",
+    "本地临时签名仅面向本机交付。网站登录和实际附件提交不在自动验证范围内。"
+  ],
+  "rollback": "保留上一版应用与桌面安装回退入口，必要时切回上一版并用后续提交撤回本批变更，保留所有用户数据。",
+  "review_budget": {
+    "max_diff_bytes": 155000
+  }
+}
