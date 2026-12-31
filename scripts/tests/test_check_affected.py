@@ -62,6 +62,21 @@ class CoachScopeTests(unittest.TestCase):
 
 
 class PlatformScopeTests(unittest.TestCase):
+    def test_native_helper_and_art_have_checks_without_a_private_build_input(self):
+        menu = checks.select(["src/main/java/app/ui/ResumeMenuItem.java"])
+        self.assertIn("app.ui.ResumeMenuItemTest", menu["java"])
+        self.assertIn("app.platform.ResumeAssistantTest", menu["java"])
+        self.assertIn("PetWorkbenchDockTest", menu["native"])
+        mac = checks.select(["scripts/package_macos.py"])
+        self.assertIn("scripts.tests.test_package_macos", mac["python"])
+        self.assertEqual(mac["python"], checks.select(["scripts/macos/ResumeHost.swift"])["python"])
+        self.assertIn("scripts.tests.test_installed_desktop", mac["python"])
+        self.assertIn("app.platform.ResumeAssistantTest", mac["java"])
+        art = checks.select(["scripts/macos/BatIcon.java"])
+        self.assertIn("scripts.tests.test_package_macos", art["python"])
+        self.assertIn("ChatTypographyLayoutTest", art["native"])
+
+
     def test_connections_and_shared_response_limits(self):
         for path in ("src/main/java/app/platform/Logos.java", "src/main/java/app/platform/ResumeAssistant.java",
                      "src/main/java/app/ui/chat/PlatformPane.java", "src/main/java/app/ui/chat/ComponentPane.java",
@@ -308,7 +323,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_reset_monitor_has_an_explicit_scope_and_fixture_only_retries_stay_local(self):
         scope = checks.select(["src/main/java/app/resetwatch/ResetWatch.java", "src/main/java/app/resetwatch/ResetFeed.java"])
-        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest", "app.resetwatch.TiboDigestTest"])
+        self.assertEqual(scope["java"], ["app.resetwatch.ResetAnnouncementsTest", "app.resetwatch.ResetFeedTest", "app.resetwatch.ResetMessagesTest", "app.resetwatch.ResetPostTimeTest", "app.resetwatch.ResetWatchManualReportTest", "app.resetwatch.ResetWatchPolicyTest", "app.resetwatch.ResetWatchTest", "app.resetwatch.TiboDigestTest"])
         self.assertEqual(scope["native"], ["ResetWatchWindowTest"])
         self.assertFalse(scope["startup"])
         self.assertFalse(any(".billing." in name or ".voice." in name for name in scope["java"]))

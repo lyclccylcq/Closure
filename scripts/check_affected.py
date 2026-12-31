@@ -43,7 +43,7 @@ NATIVE = {
 GROUPS = {
     "coach": (["app/coach/*Test.java"], [], ["CoachWindowTest"]),
     "leetcode-bridge": ([], ["test_leetcode_bridge"], []),
-    "platforms": (["app/platform/*Test.java"], [], ["PlatformPaneTest"]),
+    "platforms": (["app/platform/*Test.java", "app/ui/ResumeMenuItemTest.java"], [], ["PlatformPaneTest"]),
     "bundled-art": (["app/assets/BundledAssetsTest.java", "app/character/animation/sprite/SpriteModelTest.java", "app/ui/chat/WorkbenchAssetsTest.java"], [], ["BundledResourcesWindowTest"]),
     "bundled-voice": (["app/voice/Bundled*Test.java", "app/voice/FishAudioClientTest.java", "app/voice/FishAudioConfigTest.java", "app/service/ChatSpeechControllerTest.java"], [], []),
     "reset-feed": (["app/resetwatch/ResetFeedTest.java"], [], []),
@@ -224,6 +224,10 @@ def groups_for(path, dependency_delta=None):
         return ({"conversation-memory", "build"} if path.endswith("module-info.java") else {"build"}), []
     if path.startswith(".mvn/") or path in {"mvnw", "mvnw.cmd"}:
         return {"build", "launcher"}, []
+    if path in {"scripts/package_macos.py", "scripts/macos/ResumeHost.swift"}:
+        return {"desktop-release", "platforms"}, ["test_package_macos"]
+    if path == "scripts/macos/BatIcon.java":
+        return {"chat-ui"}, ["test_package_macos"]
     if path in {"scripts/install_desktop.py", "scripts/launch_installed.py"}:
         return {"desktop-release", "launcher"}, []
     if path in {"src/main/java/app/ui/PetStartup.java", "src/test/java/app/ui/PetStartupTest.java"}:
@@ -253,6 +257,8 @@ def groups_for(path, dependency_delta=None):
         return {"startup"}, []
     if path == "src/main/java/app/util/JsonReader.java":
         return {"platforms", "reset-feed"}, []
+    if Path(path).name in {"ResumeMenuItem.java", "ResumeMenuItemTest.java"}:
+        return {"platforms", "pet-window"}, []
     if path.startswith(("src/main/java/app/platform/", "src/test/java/app/platform/")) or Path(path).name in {
             "PlatformPane.java", "PlatformPaneTest.java", "WorkbenchComponents.java",
             "ComponentPane.java", "ResumeAssistantPane.java"}:

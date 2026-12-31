@@ -1,6 +1,5 @@
 package app.platform;
 
-import app.platform.ResumeAssistant.Action;
 import app.platform.ResumeAssistant.Result;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -11,75 +10,118 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import static app.platform.ResumeAssistant.perform;
+import static app.platform.ResumeAssistant.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResumeAssistantTest {
     @TempDir Path temp;
     private final List<List<String>> calls = new ArrayList<>();
 
-    private Path bundle(String folder) throws IOException {
-        Path app = temp.resolve(folder).resolve("简历更新助手.app");
-        Path bin = Files.createDirectories(app.resolve("Contents/MacOS"));
-        Files.createFile(app.resolve("Contents/Info.plist"));
-        assertTrue(Files.createFile(bin.resolve("ResumeBatch")).toFile().setExecutable(true));
-        return app;
+    private Path bundle(Path path, String executable) throws IOException {
+        Path bin = Files.createDirectories(path.resolve("Contents/MacOS"));
+        Files.createFile(path.resolve("Contents/Info.plist"));
+        assertTrue(Files.createFile(bin.resolve(executable)).toFile().setExecutable(true));
+        return path;
+    }
+
+    private Path applicationBundle() throws IOException {
+        Path host = bundle(temp.resolve("非默认 路径/Closure 改名.app"), "Closure");
+        Path assistant = bundle(helper(host), "ResumeBatch");
+        assertTrue(Files.createFile(launcher(host)).toFile().setExecutable(true));
+        Files.createFile(Files.createDirectories(assistant.resolve("Contents/Resources")).resolve("Attachment.js"));
+        return host;
+    }
+
+    private Path launcher(Path host) {
+        return host.resolve("Contents/Helpers/ResumeLauncher");
+    }
+
+    private Path helper(Path host) {
+        return host.resolve("Contents/Helpers/ResumeAssistant.app");
     }
 
     private String run(List<String> args) {
         calls.add(args);
-        if (args.getFirst().equals("/usr/bin/open")) return "";
+        if (args.getFirst().endsWith("/ResumeLauncher") || args.getFirst().equals("/usr/bin/codesign")) return "";
         assertEquals("/usr/bin/plutil", args.getFirst());
+        boolean nested = args.getLast().endsWith("ResumeAssistant.app/Contents/Info.plist");
         return switch (args.get(2)) {
-            case "CFBundleIdentifier" -> "local.resumebatch.assistant";
-            case "CFBundleExecutable" -> "ResumeBatch";
+            case "CFBundleIdentifier" -> "local.closure.desktop.preview" + (nested ? ".resume" : "");
+            case "CFBundleExecutable" -> nested ? "ResumeBatch" : "Closure";
             default -> throw new AssertionError(args);
         };
     }
 
-    @Test void inspectionDoesNotLaunchAndEachActionRechecksTheWholeBundle() throws Exception {
-        Path app = bundle("含 空格");
-        var paths = List.of(temp.resolve("missing"), app);
-        assertEquals(Result.READY, perform(Action.INSPECT, true, paths, this::run));
-        assertEquals(2, calls.size());
-        assertTrue(calls.stream().allMatch(args -> args.getFirst().equals("/usr/bin/plutil")
-                && args.getLast().equals(app.resolve("Contents/Info.plist").toString())));
-        assertEquals(Result.OPENED, perform(Action.OPEN, true, paths, this::run));
-        assertEquals(List.of("/usr/bin/open", app.toString()), calls.getLast());
-        assertEquals(Result.REVEALED, perform(Action.REVEAL, true, paths, this::run));
-        assertEquals(List.of("/usr/bin/open", "-R", app.toString()), calls.getLast());
-        assertEquals(8, calls.size());
-        Files.delete(app.resolve("Contents/MacOS/ResumeBatch"));
-        assertEquals(Result.FAILED, perform(Action.OPEN, true, paths, this::run));
-        assertEquals(8, calls.size());
-    }
-
-    @Test void neverOpensAnUnverifiedOrLinkedApplication() throws Exception {
-        Path app = bundle("Desktop");
-        Path link = Files.createSymbolicLink(temp.resolve("shortcut.app"), app);
-        assertEquals(Result.UNSUPPORTED, perform(Action.OPEN, false, List.of(app), this::run));
-        assertEquals(Result.MISSING, perform(Action.REVEAL, true, List.of(temp.resolve("absent")), this::run));
-        assertEquals(Result.FAILED, perform(Action.OPEN, true, List.of(link), this::run));
+    @Test void resolvesTheRunningPackageAndNeverSearchesForAStandaloneAssistant() throws Exception {
+        Path host = applicationBundle();
+        assertTrue(supported("Mac OS X", "14.0"));
+        assertFalse(supported("Mac OS X", "13.7.3"));
+        assertFalse(supported("Linux", "14.1"));
+        assertFalse(supported("Mac OS X", "unknown"));
+        assertEquals(host, application(host.resolve("Contents/MacOS/Closure").toString(), temp));
+        for (String launcher : List.of("", "Contents/MacOS/Closure", "/Contents/MacOS/Closure", "/usr/bin/java"))
+            assertThrows(IllegalArgumentException.class, () -> application(launcher, temp));
+        bundle(temp.resolve("Desktop/简历/简历更新助手.app"), "ResumeBatch");
+        Path local = application(null, temp);
+        assertEquals(temp.resolve("Applications/可露希尔.app"), local);
+        assertEquals(Result.MISSING, open(local, this::run));
         assertTrue(calls.isEmpty());
-        for (String key : List.of("CFBundleIdentifier", "CFBundleExecutable")) {
-            assertEquals(Result.FAILED, perform(Action.OPEN, true, List.of(app), args ->
-                    args.get(2).equals(key) ? "other" : run(args)));
-        }
-        assertTrue(calls.stream().noneMatch(args -> args.getFirst().equals("/usr/bin/open")));
     }
 
-    @Test void skipsBrokenCopyButDoesNotRetryAnOpenFailureOnAnotherApplication() throws Exception {
-        var broken = Files.createDirectory(temp.resolve("broken.app"));
-        var app = bundle("Applications");
-        var paths = List.of(broken, app, bundle("fallback"));
-        assertEquals(Result.READY, perform(Action.INSPECT, true, paths, this::run));
+    @Test void verifiesBothBundlesOnEachClickAndRunsOnlyTheNestedLauncherWithoutArguments() throws Exception {
+        Path host = applicationBundle();
+        assertEquals(Result.OPENED, open(host, this::run));
+        assertEquals(6, calls.size());
+        assertEquals(List.of("/usr/bin/codesign", "--verify", "--deep", "--strict=symlinks", host.toString()), calls.get(4));
+        assertEquals(List.of(launcher(host).toString()), calls.getLast());
         calls.clear();
-        assertEquals(Result.FAILED, perform(Action.OPEN, true, paths, args -> {
+        Files.delete(helper(host).resolve("Contents/Resources/Attachment.js"));
+        assertEquals(Result.FAILED, open(host, this::run));
+        assertEquals(4, calls.size());
+        assertNoLaunch();
+    }
+
+    @Test void rejectsLinksAndUnverifiedCodeAtEitherLevel() throws Exception {
+        Path host = applicationBundle();
+        for (Path file : List.of(host, host.resolve("Contents/Helpers"), launcher(host), helper(host),
+                helper(host).resolve("Contents/MacOS/ResumeBatch"),
+                helper(host).resolve("Contents/Resources/Attachment.js"))) {
+            Path original = Files.move(file, temp.resolve("original"));
+            Files.createSymbolicLink(file, original);
+            assertEquals(Result.FAILED, open(host, this::run));
+            Files.delete(file);
+            Files.move(original, file);
+        }
+        for (int invalid = 1; invalid <= 5; invalid++) {
+            calls.clear();
+            int badCall = invalid;
+            assertEquals(Result.FAILED, open(host, args -> {
+                String output = run(args);
+                if (calls.size() == badCall) {
+                    if (args.getFirst().equals("/usr/bin/codesign")) throw new IOException();
+                    return "other";
+                }
+                return output;
+            }));
+            assertNoLaunch();
+        }
+    }
+
+    @Test void openFailureIsNotRetriedAndInterruptIsPreserved() throws Exception {
+        Path host = applicationBundle();
+        assertEquals(Result.FAILED, open(host, args -> {
             String output = run(args);
-            if (args.getFirst().equals("/usr/bin/open")) throw new IOException();
+            if (args.getFirst().endsWith("/ResumeLauncher")) throw new IOException();
             return output;
         }));
-        assertEquals(3, calls.size());
-        assertEquals(List.of("/usr/bin/open", app.toString()), calls.getLast());
+        assertEquals(1, calls.stream().filter(args -> args.getFirst().endsWith("/ResumeLauncher")).count());
+        calls.clear();
+        assertEquals(Result.FAILED, open(host, args -> { throw new InterruptedException(); }));
+        assertTrue(Thread.interrupted());
+        assertNoLaunch();
+    }
+
+    private void assertNoLaunch() {
+        assertTrue(calls.stream().noneMatch(args -> args.getFirst().endsWith("/ResumeLauncher")));
     }
 }

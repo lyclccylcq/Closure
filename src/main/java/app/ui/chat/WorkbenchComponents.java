@@ -1,6 +1,5 @@
 package app.ui.chat;
 
-import app.platform.ResumeAssistant;
 import app.ui.chat.ComponentPane.Tool;
 import javafx.scene.control.Button;
 import javafx.scene.control.ToggleButton;
@@ -44,10 +43,7 @@ final class WorkbenchComponents extends VBox {
             button.setMaxWidth(Double.MAX_VALUE);
             button.setOnAction(event -> {
                 if (current == button) return;
-                var page = pages.computeIfAbsent(tool, key -> switch (key) {
-                    case LOGOS, EVOLVE -> new PlatformPane(key, back);
-                    case RESUME -> new ResumeAssistantPane(back, ResumeAssistant::perform);
-                });
+                var page = pages.computeIfAbsent(tool, key -> new PlatformPane(key, back));
                 if (!show.test(page)) return;
                 clearSelection();
                 current = button;

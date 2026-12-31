@@ -13,8 +13,7 @@ import javafx.scene.layout.Region;
 abstract class ComponentPane extends BorderPane {
     enum Tool {
         LOGOS("logos", "Logos", "logos", "学习计划与阅读进度"),
-        EVOLVE("evolve", "Evolve 管理", "evolve", "本周训练与单日调整"),
-        RESUME("resume", "简历助手", "file", "打开本机的简历更新助手");
+        EVOLVE("evolve", "Evolve 管理", "evolve", "本周训练与单日调整");
 
         final String key, title, glyph, hint;
 

@@ -13,8 +13,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import java.util.Objects;
 
-import java.net.URL;
-
 final class MessageBubble extends HBox {
     private final Label bubbleLabel;
 
@@ -38,7 +36,7 @@ final class MessageBubble extends HBox {
         if(isUser){
             getChildren().add(contentColumn);
         }else{
-            getChildren().addAll(createAvatarView(message.getRole()),contentColumn);
+            getChildren().addAll(createAvatarView(),contentColumn);
         }
     }
 
@@ -77,23 +75,20 @@ final class MessageBubble extends HBox {
         return label;
     }
 
-    private ImageView createAvatarView(MessageRole role){
-        ImageView avatarView=new ImageView();
-        avatarView.setFitWidth(ChatStyles.AVATAR_SIZE);
-        avatarView.setFitHeight(ChatStyles.AVATAR_SIZE);
-        avatarView.setPreserveRatio(true);
+    // Share one 2x image between rows so Retina screens keep the wing and tail.
+    private static final class AssistantAvatar {
+        private static final int PIXELS = 2 * ChatStyles.AVATAR_SIZE;
+        static final Image IMAGE = new Image(Objects.requireNonNull(
+                MessageBubble.class.getResource(MessageRole.CLOSURE.getAvatarPath())).toExternalForm(),
+                PIXELS, PIXELS, true, true);
+    }
 
-        URL avatarUrl=MessageBubble.class.getResource(role.getAvatarPath());
-        if(avatarUrl!=null){
-            avatarView.setImage(new Image(
-                    avatarUrl.toExternalForm(),
-                    ChatStyles.AVATAR_SIZE,
-                    ChatStyles.AVATAR_SIZE,
-                    true,
-                    true
-            ));
-        }
-
-        return avatarView;
+    private static ImageView createAvatarView() {
+        ImageView avatar = new ImageView(AssistantAvatar.IMAGE);
+        avatar.setFitWidth(ChatStyles.AVATAR_SIZE);
+        avatar.setFitHeight(ChatStyles.AVATAR_SIZE);
+        avatar.setPreserveRatio(true);
+        avatar.setSmooth(true);
+        return avatar;
     }
 }

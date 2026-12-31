@@ -5,6 +5,7 @@ import app.character.CharacterController;
 import app.character.CharacterState;
 import app.character.DesktopRoamingController;
 import app.character.animation.AnimationType;
+import app.platform.ResumeAssistant;
 import app.reminder.AiEventReminderTextGenerator;
 import app.reminder.CourseScheduleEntry;
 import app.reminder.CourseScheduleReminder;
@@ -1428,6 +1429,12 @@ public class PetWindow extends JFrame {
             coach.open();
         });
         popupMenu.add(practice);
+        if (ResumeAssistant.supported()) {
+            var resume = new ResumeMenuItem(ResumeAssistant::open,
+                    text -> showSpeechBubble(text, javafx.util.Duration.seconds(10)));
+            resume.setFont(menuFont);
+            popupMenu.add(resume);
+        }
         muteItem.setName("pet-mute");
         muteItem.setEnabled(startupSmoke);
         muteItem.addActionListener(event -> toggleMute());

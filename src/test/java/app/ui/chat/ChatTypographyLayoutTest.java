@@ -15,6 +15,7 @@ import javafx.scene.control.Labeled;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.Region;
 import javafx.scene.text.Text;
 import org.junit.jupiter.api.Test;
@@ -151,7 +152,20 @@ class ChatTypographyLayoutTest {
             ImageIO.write(SwingFXUtils.fromFXImage(host.snapshot(null,null),null),"png",out.resolve("user-bubble-"+width+".png").toFile());
         }
         for(var row:view().lookupAll(".user-message-row"))assertTrue(row.lookupAll("ImageView").isEmpty());
-        assertFalse(view().lookup(".assistant-message-row").lookupAll("ImageView").isEmpty());
+        var rows = view().lookupAll(".assistant-message-row");
+        assertTrue(rows.size() >= 2);
+        var image = ((ImageView) rows.iterator().next().lookup("ImageView")).getImage();
+        assertTrue(image.getUrl().endsWith("/images/closure-bat.png"));
+        assertFalse(image.isError());
+        assertTrue(image.getWidth() >= 2 * ChatStyles.AVATAR_SIZE);
+        assertEquals(image.getWidth(), image.getHeight());
+        assertEquals(0, image.getPixelReader().getArgb(0, 0) >>> 24);
+        for (var row : rows) {
+            var avatar = (ImageView) row.lookup("ImageView");
+            assertSame(image, avatar.getImage());
+            assertEquals(ChatStyles.AVATAR_SIZE, avatar.getFitWidth());
+            assertEquals(ChatStyles.AVATAR_SIZE, avatar.getFitHeight());
+        }
     }
     private static ConversationHistory.Turn turn(long id, String user, String answer) {
         return new ConversationHistory.Turn(id, user, "", new AssistantReply(answer, "示例", SpeechEmotion.NEUTRAL));
