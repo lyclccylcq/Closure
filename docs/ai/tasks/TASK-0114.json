@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0114",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "让 macOS 小蝙蝠图标在启动后保持可露希尔的应用名",
+  "objective": "交付检查发现带小蝙蝠的应用启动后系统把名称改为 Main。让打包版从访达到程序坞都保持「可露希尔」，沿用原图标和内置助手。",
+  "architecture": [
+    "由 Codex 在主线独立副本实现。为打包版声明固定的 macOS AWT 应用名，和应用清单复用名称。离线启动和最终打包使用同一组基础选项。",
+    "在本机使用临时空目录及 macOS 启动服务核对程序名称和图标。"
+  ],
+  "non_goals": [
+    "不更改 Java 业务代码、桌宠、语音、助手逻辑、用户资料或独立版应用。"
+  ],
+  "allowed_paths": [
+    "scripts/package_macos.py",
+    "scripts/tests/test_package_macos.py"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "运行环境切入 AWT 后系统名称仍为可露希尔，小蝙蝠图标保持一致。",
+      "verification": "检查启动参数和 Info.plist，使用本机打包的离线副本观察运行程序的名称和图标。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "带空格的原运行目录、安装清单、签名和助手入口正常，打包继续拒绝选项注入。",
+      "verification": "执行受影响测试及隔离启动检查，核对模块、签名与内置助手。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "应用名由 macOS 与 JDK 共同处理，需要在实际桌面环境中复核。"
+  ],
+  "rollback": "保留上个可运行应用与原桌面模块，必要时恢复该应用。",
+  "review_budget": {
+    "max_diff_bytes": 35000
+  }
+}
