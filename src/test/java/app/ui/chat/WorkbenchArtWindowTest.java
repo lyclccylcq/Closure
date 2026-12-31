@@ -187,7 +187,12 @@ class WorkbenchArtWindowTest {
             });
             client.take().finish("博士，点一下我就能查账，今天的开销和余额一起报给你。");
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(4);
-            while(!fx(()->((Label)((JFXPanel)window.getContentPane()).getScene().getRoot().lookup(".workbench-assistant-message")).getText().contains("一起报给你"))) {
+            // A completed model response can precede insertion of the first JavaFX message row.
+            while (!fx(() -> {
+                var view = ((JFXPanel) window.getContentPane()).getScene().getRoot();
+                return view.lookup(".workbench-assistant-message") instanceof Label reply
+                        && reply.getText().contains("一起报给你");
+            })) {
                 assertTrue(System.nanoTime()<deadline,"Chat result reached the themed window");Thread.sleep(20);
             }
             // Use the already installed frame, without constructing a second renderer.
@@ -198,6 +203,10 @@ class WorkbenchArtWindowTest {
                 var view=(WorkbenchView)((JFXPanel)window.getContentPane()).getScene().getRoot();
                 view.applyCss();view.layout();
                 assertNull(view.lookup("#workbench-account-summary")); assertNull(view.lookup("#workbench-account-title"));
+                var row = view.lookup(".assistant-message-row");
+                assertNotNull(row);
+                var avatar = assertInstanceOf(ImageView.class, row.lookup("ImageView"));
+                assertTrue(avatar.isVisible() && avatar.getImage().getUrl().endsWith("/images/closure-bat.png"));
                 assertNotNull(((ImageView)view.lookup("#workbench-mascot")).getImage());
                 Path output=Path.of("target/workbench-art");Files.createDirectories(output);
                 ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),"png",output.resolve("workbench-ledger.png").toFile());

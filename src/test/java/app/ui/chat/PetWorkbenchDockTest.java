@@ -365,6 +365,11 @@ class PetWorkbenchDockTest {
             panel.dispatchEvent(new MouseEvent(panel, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0,
                     90, 100, owner.getX() + 90, owner.getY() + 100, 1, true, MouseEvent.BUTTON3));
             JPopupMenu menu = (JPopupMenu) field(owner, "popupMenu"); assertTrue(menu.isShowing());
+            if (app.platform.ResumeAssistant.supported()) {
+                var resume = item(menu, "简历助手…");
+                assertEquals("pet-resume", resume.getName());
+                assertTrue(resume.isEnabled() && resume.isVisible());
+            }
             item(menu, "Lambda").doClick(); menu.setVisible(false); return null;
         });
     }

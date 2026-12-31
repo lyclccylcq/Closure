@@ -2,7 +2,7 @@ package app.chat.model;
 
 public enum MessageRole {
     USER("我","/images/npc_001_doctor.png",true),
-    CLOSURE("可露希尔", "/images/char_4228_closure_2.png",false);
+    CLOSURE("可露希尔", "/images/closure-bat.png",false);
 
     private final String displayName;
     private final String avatarPath;

@@ -2,8 +2,6 @@ package app.ui.chat;
 
 import app.character.CharacterActivityListener;
 import app.memory.Conversations;
-import app.platform.ResumeAssistant.Action;
-import app.platform.ResumeAssistant.Result;
 import com.sun.net.httpserver.HttpServer;
 import javafx.embed.swing.JFXPanel;
 import javafx.embed.swing.SwingFXUtils;
@@ -18,12 +16,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static app.platform.PlatformClientTest.*;
 import static app.ui.chat.ChatWindowLifecycleTest.fx;
@@ -103,9 +99,7 @@ class PlatformPaneTest {
                 checkComponents();
                 return input;
             });
-            await(() -> !((Label) view().lookup("#resume-status")).getText().equals("检测中"));
             fx(() -> {
-                snapshot("components-resume");
                 button("workbench-evolve").fire();
                 snapshot("platform-login");
                 assertEquals(0, calls.get());
@@ -218,7 +212,8 @@ class PlatformPaneTest {
         assertTrue(settings.localToScene(settings.getLayoutBounds()).getMaxY() <= view().getHeight());
         assertTrue(toggle.isSelected() && toggle.isFocusTraversable());
         double bottom = 0;
-        for (String key : List.of("logos", "evolve", "resume")) {
+        assertNull(view().lookup("#workbench-resume"));
+        for (String key : List.of("logos", "evolve")) {
             var item = button("workbench-" + key);
             assertTrue(item.getWidth() > 150 && item.isFocusTraversable());
             assertNotNull(item.getGraphic());
@@ -226,86 +221,22 @@ class PlatformPaneTest {
             assertTrue(item.getLayoutY() >= bottom);
             bottom = item.getLayoutY() + item.getHeight();
         }
-        button("workbench-resume").fire();
-        var page = view().lookup("#resume-pane");
+        button("workbench-logos").fire();
+        var page = view().lookup("#logos-pane");
         assertNotNull(page);
-        assertTrue(button("workbench-resume").getStyleClass().contains("component-current"));
+        assertTrue(button("workbench-logos").getStyleClass().contains("component-current"));
         toggle.fire();
         snapshot("components-folded");
         assertFalse(list.isVisible() || list.isManaged());
-        assertTrue(sessions.getBoundsInParent().getHeight() > height + 60);
+        assertTrue(sessions.getBoundsInParent().getHeight() >= height + bottom - 1);
         assertSame(page, view().getCenter());
         toggle.fire();
         assertTrue(list.isVisible() && list.isManaged());
         button("platform-back").fire();
-        assertFalse(button("workbench-resume").getStyleClass().contains("component-current"));
+        assertFalse(button("workbench-logos").getStyleClass().contains("component-current"));
         assertNotNull(view().lookup("#workbench-editor"));
-        button("workbench-resume").fire();
+        button("workbench-logos").fire();
         assertSame(page, view().getCenter());
-    }
-
-    @Test void assistantOnlyActsOnClickAndIgnoresOldResults() throws Exception {
-        swing(JFXPanel::new);
-        var calls = new CopyOnWriteArrayList<Action>();
-        var first = new AtomicReference<Thread>();
-        var release = new CountDownLatch(1);
-        var response = new AtomicReference<>(Result.MISSING);
-        var pane = fx(() -> {
-            var page = new ResumeAssistantPane(() -> {}, action -> {
-                calls.add(action);
-                if (first.compareAndSet(null, Thread.currentThread())) {
-                    try { release.await(5, TimeUnit.SECONDS); }
-                    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                    return Result.READY;
-                }
-                return response.get();
-            });
-            page.enter();
-            return page;
-        });
-        await(() -> first.get() != null);
-        fx(() -> { pane.leave(); pane.enter(); return null; });
-        var status = fx(() -> (Label) pane.lookup("#resume-status"));
-        await(() -> status.getText().equals("未找到"));
-        release.countDown();
-        first.get().join(3000);
-        assertFalse(first.get().isAlive());
-        var open = fx(() -> (Button) pane.lookup("#platform-resume-open"));
-        var retry = fx(() -> (Button) pane.lookup("#platform-resume-retry"));
-        fx(() -> {
-            assertEquals("未找到", status.getText());
-            assertTrue(retry.isVisible());
-            assertFalse(open.isManaged());
-            response.set(Result.READY);
-            retry.fire();
-            return null;
-        });
-        await(() -> open.isVisible() && !open.isDisabled());
-        fx(() -> {
-            assertEquals(List.of(Action.INSPECT, Action.INSPECT, Action.INSPECT), calls);
-            response.set(Result.REVEALED);
-            ((Button) pane.lookup("#platform-resume-reveal")).fire();
-            assertTrue(open.isDisabled());
-            return null;
-        });
-        await(() -> !open.isDisabled());
-        fx(() -> {
-            assertEquals(Action.REVEAL, calls.getLast());
-            response.set(Result.FAILED);
-            open.fire();
-            open.fire();
-            return null;
-        });
-        await(() -> retry.isVisible() && !retry.isDisabled());
-        fx(() -> {
-            assertEquals(5, calls.size());
-            assertEquals(Action.OPEN, calls.getLast());
-            response.set(Result.UNSUPPORTED);
-            retry.fire();
-            return null;
-        });
-        await(() -> status.getText().equals("仅限 macOS") && !open.isVisible() && !retry.isVisible());
-        fx(() -> { pane.dispose(); return null; });
     }
 
     private void snapshot(String name) throws Exception {

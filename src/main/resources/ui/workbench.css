@@ -477,7 +477,6 @@
 }
 .glyph-evolve { -fx-stroke: #5fe4cc; }
 .glyph-logos { -fx-stroke: #c79bff; }
-.component-entry .glyph-file, #resume-pane .glyph-file { -fx-stroke: #ffc378; }
 #workbench-components-toggle:hover, .component-entry:hover { -fx-background-color: #28223d; }
 .component-entry.component-current {
     -fx-background-color: linear-gradient(to right, #392c58, #2b2340);
@@ -494,20 +493,6 @@
 .workbench-session-list.component-open .list-cell:filled:selected .glyph-chat { -fx-stroke: #b8a5ce; }
 .workbench-session-list.component-open .list-cell:filled:selected:hover,
 .workbench-session-list.component-open:focused .list-cell:filled:selected { -fx-background-color: #28223d; }
-
-.platform-form.resume-card { -fx-padding: 26; }
-.resume-icon {
-    -fx-background-color: #403035;
-    -fx-background-radius: 10;
-    -fx-padding: 10 13;
-}
-.resume-badge {
-    -fx-font-size: 12px;
-    -fx-text-fill: #dbcbfa;
-    -fx-background-color: #34294a;
-    -fx-background-radius: 12;
-    -fx-padding: 4 10;
-}
 
 .platform-pane { -fx-background-color: linear-gradient(to bottom right, #101319, #191926), -closure-lines; }
 .platform-name { -fx-text-fill: #f0e9ff; -fx-font-size: 16px; -fx-font-weight: bold; -fx-graphic-text-gap: 8; }
