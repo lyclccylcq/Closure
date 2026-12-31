@@ -82,6 +82,11 @@ class MacPackageTests(unittest.TestCase):
         with self.assertRaises(mac.ReleaseError):
             mac.voice_settings(self.contents.parent)
 
+    def test_dock_uses_the_bundle_name_even_after_awt_starts(self):
+        self.assertEqual("可露希尔", mac.APP_NAME)
+        self.assertEqual("java-options=-Dapple.awt.application.name=可露希尔\n"
+                         f"java-options=-Duser.dir={self.source}\n", mac.launch_options(self.source))
+
     def test_refuses_overwrite_or_config_injection(self):
         with patch.object(mac.platform, "system", return_value="Darwin"):
             for path in (self.contents.parent, self.root / "dangling.app"):
@@ -89,7 +94,6 @@ class MacPackageTests(unittest.TestCase):
                     path.symlink_to(self.root / "absent")
                 with self.assertRaises(mac.ReleaseError):
                     mac.package(self.root, self.source, path, None)
-        self.assertEqual("java-options=-Duser.dir=" + str(self.source) + "\n", mac.launch_options(self.source))
         for name in ("$APPDIR", "new\njava-options=-Dexample=true"):
             directory = self.root / name
             directory.mkdir()

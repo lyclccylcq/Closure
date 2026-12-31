@@ -18,6 +18,7 @@ from launch_installed import (ReleaseError, digest, read_state, release_director
                               require, verify_release)
 from verify_startup import StartupError, execute, java_home
 
+APP_NAME = "可露希尔"
 IDENTIFIER = "local.closure.desktop.preview"
 ART = Path(__file__).resolve().parent / "macos/BatIcon.java"
 MODULES = ("java.se,jdk.unsupported,jdk.unsupported.desktop,jdk.charsets,jdk.localedata,jdk.crypto.ec,"
@@ -93,7 +94,9 @@ def voice_settings(previous):
 def launch_options(runtime):
     require(runtime.is_absolute() and runtime.is_dir()
             and not any(c in str(runtime) for c in "\r\n$"), "原运行目录无效或含不支持的符号")
-    return "java-options=-Duser.dir=" + str(runtime) + "\n"
+    # Without an AWT name the running Dock item switches to the Java entry class.
+    return (f"java-options=-Dapple.awt.application.name={APP_NAME}\n"
+            f"java-options=-Duser.dir={runtime}\n")
 
 
 def smoke(bundle, work, config, base):
@@ -142,7 +145,7 @@ def package(root, source, destination, previous):
         run("/usr/bin/iconutil", "-c", "icns", work / "Closure.iconset", "-o", icon)
         run(jdk / "jlink", "--add-modules", MODULES, "--no-header-files", "--no-man-pages",
             "--strip-debug", "--output", work / "runtime")
-        run(jdk / "jpackage", "--type", "app-image", "--name", "Closure", "--mac-package-name", "可露希尔",
+        run(jdk / "jpackage", "--type", "app-image", "--name", "Closure", "--mac-package-name", APP_NAME,
             "--mac-package-identifier", IDENTIFIER, "--app-version", version, "--dest", work,
             "--runtime-image", work / "runtime", "--module-path", mods, "--module", "com.example.closure/app.Main",
             "--icon", icon, "--copyright", "Closure · 本机版")
@@ -153,7 +156,7 @@ def package(root, source, destination, previous):
         embed_helper(contents, source, work, icon, version)
         info_path = contents / "Info.plist"
         info = plistlib.loads(info_path.read_bytes())
-        info.update(CFBundleDisplayName="可露希尔", CFBundleName="可露希尔", LSMinimumSystemVersion="14.0",
+        info.update(CFBundleDisplayName=APP_NAME, CFBundleName=APP_NAME, LSMinimumSystemVersion="14.0",
                     NSDesktopFolderUsageDescription="可露希尔在原运行目录中读取配置并保存语音缓存。")
         if voice:
             info["LSEnvironment"] = voice
@@ -172,7 +175,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-root", type=Path, default=installation_root())
     parser.add_argument("--resume-source", type=Path, required=True, help="本地 ResumeBatch 工程目录")
-    parser.add_argument("--output", type=Path, default=Path.home() / "Applications/可露希尔.app")
+    parser.add_argument("--output", type=Path, default=Path.home() / "Applications" / f"{APP_NAME}.app")
     parser.add_argument("--previous-app", type=Path, help="沿用旧版可露希尔.app 中的非敏感语音启动参数")
     args = parser.parse_args()
     try:
