@@ -297,7 +297,8 @@ def groups_for(path, dependency_delta=None):
         return {"chat-ui"}, []
     if path == "src/main/resources/ui/workbench.css":
         return {"workbench-style"}, []
-    if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java"}:
+    if Path(path).name in {"WorkbenchView.java", "WorkbenchWindow.java",
+                           "WorkbenchSessions.java", "WorkbenchSessionCell.java"}:
         return {"workbench-surface", "memory-ui"}, []
     if (path.startswith(("src/main/java/app/service/ChatProject", "src/main/java/app/ui/chat/ProjectReview"))
             or path == "src/main/resources/ui/project-review.css"):

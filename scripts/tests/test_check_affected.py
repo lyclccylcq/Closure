@@ -13,6 +13,16 @@ import check_affected as checks
 
 
 class DesktopComponentScopeTests(unittest.TestCase):
+    def test_session_list_and_cells_cover_memory_and_workbench_windows(self):
+        for name in ("WorkbenchSessions", "WorkbenchSessionCell"):
+            with self.subTest(name=name):
+                scope = checks.select([f"src/main/java/app/ui/chat/{name}.java"])
+                self.assertEqual(scope["groups"], ["memory-ui", "workbench-surface"])
+                self.assertEqual(scope["native"], ["ChatTypographyLayoutTest", "ChatWindowLifecycleTest",
+                                                   "MemoryWindowTest", "PetWorkbenchDockTest", "WorkbenchWindowTest"])
+                self.assertTrue(scope["build"])
+                self.assertEqual(scope["java"], [])
+
     def test_pointer_exercises_drag_click_dock_and_coach_without_account_tests(self):
         scope = checks.select(["src/main/java/app/ui/PetPointer.java"])
         self.assertEqual(scope["java"], ["app.ui.PetPointerTest"])
