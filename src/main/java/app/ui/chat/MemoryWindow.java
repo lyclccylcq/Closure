@@ -89,13 +89,13 @@ final class MemoryWindow extends Stage {
         Button find=button("搜索","memory-search-button",this::search);
         Button remove=button("删除会话","memory-delete-session",()->{
             var selected=sessions.getSelectionModel().getSelectedItem();
-            if (selected!=null && !selected.id().equals("daily") && confirm("删除「"+selected.title()+"」？聊天记录、草稿、来源记忆和相关交接记录都会删除，且无法撤销。"))
+            if (selected!=null && !selected.id().equals("daily") && confirm("删除「"+selected.title()+"」？"+SessionRemoval.CONSEQUENCES))
                 changed(conversations.delete(selected.id()),"会话已删除。");
         });
         remove.setDisable(true);
         Button clearChat=button("清空记录","memory-clear-chat",()->{
             var selected=sessions.getSelectionModel().getSelectedItem();
-            if (selected!=null && confirm("清空「"+selected.title()+"」？聊天记录、草稿、来源记忆和相关交接记录都会删除，且无法撤销。"))
+            if (selected!=null && confirm("清空「"+selected.title()+"」？"+SessionRemoval.CONSEQUENCES))
                 changed(conversations.clearTranscript(selected.id()),"记录已清空。");
         });
         clearChat.disableProperty().bind(sessions.getSelectionModel().selectedItemProperty().isNull());
@@ -133,7 +133,10 @@ final class MemoryWindow extends Stage {
         ++searchRevision;
         results.getItems().clear();
         preview.clear();
-        memories.getSelectionModel().clearSelection();
+        memories.getItems().clear();
+        key.clear();
+        value.clear();
+        source.setText("来源：手动添加");
         refresh();
     }
     private void refresh(){
