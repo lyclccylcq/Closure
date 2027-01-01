@@ -250,7 +250,7 @@ class MemoryWindowTest {
                 clickRemoval(window,"删除会话");
                 fx(() -> {
                     assertEquals("周末的观星计划",((Label)root(window).lookup("#removal-title")).getText());
-                    assertTrue(text(root(window).lookup("#session-removal")).contains("记忆"));
+                    assertEquals("删除后不可恢复。", ((Label)root(window).lookup(".removal-message")).getText());
                     capture(root(window),"sidebar-removal");
                     return null;
                 });
@@ -279,6 +279,12 @@ class MemoryWindowTest {
                         && a.getText().contains("明天见"));
                 assertTrue(fx(()->memory().getScene().lookup("#memory-delete-session").isDisabled()));
                 clickRemoval(window,"清空记录");
+                fx(() -> {
+                    assertEquals("日常通讯", ((Label)root(window).lookup("#removal-title")).getText());
+                    assertEquals("清空后不可恢复。", ((Label)root(window).lookup(".removal-message")).getText());
+                    capture(root(window),"sidebar-clear");
+                    return null;
+                });
                 press(window,"removal-confirm");
                 await(() -> editor(root(window))!=null && editor(root(window)).getText().isEmpty()
                         && !text(root(window)).contains("明天见") &&
@@ -286,6 +292,7 @@ class MemoryWindowTest {
                 fx(() -> { ((Button)memory().getScene().lookup("#memory-temporary")).fire();return null; });
                 await(() -> selectedAction(window)!=null && "关闭临时聊天".equals(selectedAction(window).getAccessibleText()));
                 clickRemoval(window,"关闭临时聊天");
+                assertEquals("关闭后不可恢复。", fx(() -> ((Label)root(window).lookup(".removal-message")).getText()));
                 press(window,"removal-confirm");
                 await(() -> ((ListView<?>)root(window).lookup("#workbench-sessions")).getItems().size()==1);
                 assertTrue(client.calls.isEmpty());
@@ -323,6 +330,7 @@ class MemoryWindowTest {
             return null;
         });
         await(()->available(window,"removal-confirm"));
+        assertEquals(label, fx(() -> ((Button)root(window).lookup("#removal-confirm")).getText()));
     }
 
     private WorkbenchWindow openWorkbench(Conversations registry, int width, int height) throws Exception {

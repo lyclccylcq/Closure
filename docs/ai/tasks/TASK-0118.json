@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0118",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "精简工作台会话删除和清空确认",
+  "objective": "用户要求仅提示操作后不可恢复。保留目标名称、操作和取消，打包并核验新版后清理本机旧应用及旧启动器。",
+  "architecture": [
+    "侧栏与会话管理共用简短的不可恢复提示。保留日常通讯、普通会话和临时聊天的操作差别。",
+    "由 Codex 直接实现。在隔离副本验证原生窗口和确认流程。打包和清理由本机交付步骤执行，仅处理已识别的旧版应用、独立入口与其专用旧程序文件。"
+  ],
+  "non_goals": [
+    "不改变删除或记忆同步逻辑，不删除用户会话。",
+    "不更改语音、头像、简历助手与桌宠，不清理运行目录、源码、配置、用户资料或其他软件。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/ui/chat/SessionRemoval.java",
+    "src/main/java/app/ui/chat/MemoryWindow.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "清空记录、删除会话确认正文各用一句简短的不可恢复提示，目标与按钮仍可识别。",
+      "verification": "核对两个入口的文案，使用原生工作台测试检查可见正文、标题及动作。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "操作的实际行为不变，仍能取消、失败重试、联动删除记忆、清空日常通讯或关闭临时聊天。",
+      "verification": "运行相关隔离会话窗口测试并检查本次差异。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "新版可构建并在本机运行，交付时先验证再移走旧版程序及启动入口。",
+      "verification": "按变更计划验证构建和运行，核查发布前后顺序及独立于旧应用的运行依赖。合并后验证主线、Mac 打包和启动并核对本机交付清单。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "提示精简后，完整的联动删除说明保留在用户指南中。",
+    "旧程序与新版共享的运行数据须保留。"
+  ],
+  "rollback": "代码可通过后续提交恢复旧提示。旧应用与启动器移到废纸篓，保留手动恢复能力。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
