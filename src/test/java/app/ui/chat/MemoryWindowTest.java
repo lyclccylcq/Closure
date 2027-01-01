@@ -304,8 +304,13 @@ class MemoryWindowTest {
     }
 
     private static Button selectedAction(WorkbenchWindow window) {
-        var cell=root(window).lookup("#workbench-sessions .list-cell:filled:selected");
-        return cell==null?null:(Button)cell.lookup(".session-remove");
+        var list=(ListView<?>)root(window).lookup("#workbench-sessions");
+        for (var node:list.lookupAll(".list-cell")) {
+            if (node instanceof ListCell<?> cell && !cell.isEmpty() && cell.isSelected()
+                    && cell.getItem()==list.getSelectionModel().getSelectedItem())
+                return (Button)cell.lookup(".session-remove");
+        }
+        return null;
     }
 
     private static void clickRemoval(WorkbenchWindow window,String label) throws Exception {

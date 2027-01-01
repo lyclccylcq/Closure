@@ -103,7 +103,7 @@ final class MemoryWindow extends Stage {
         sessions.setPrefHeight(110);results.setPrefHeight(140);
         sessions.getSelectionModel().selectedItemProperty().addListener((p,a,b)->{
             remove.setDisable(b==null || b.id().equals("daily"));
-            if(b!=null){search.clear();search();}
+            if(b!=null&&!loading){search.clear();search();}
         });
         results.getSelectionModel().selectedItemProperty().addListener((p,a,e)->{if(e!=null)preview.setText("用户："+e.user()+"\n\n可露："+(e.state().equals("completed")?e.display():state(e.state()))+"\n\n"+(e.state().equals("completed")?"本轮已回复":state(e.state())));});
         Button notes=button("交接记录","memory-handoffs",()->{if(handoffs!=null)handoffs.run();});
@@ -143,9 +143,10 @@ final class MemoryWindow extends Stage {
             String retained=sessions.getSelectionModel().getSelectedItem()==null?"daily":sessions.getSelectionModel().getSelectedItem().id();
             loading=true;sessions.getItems().setAll((List<ConversationStore.Session>)data.get(0));memories.getItems().setAll((List<ConversationStore.Memory>)data.get(1));automatic.setSelected(Boolean.TRUE.equals(data.get(2)));automatic.setDisable(false);
             try{budget.getValueFactory().setValue(Integer.parseInt((String)data.get(3)));}catch(NumberFormatException ignored){}
-            loading=false;
             if(memories.getSelectionModel().getSelectedItem()==null){key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");}
             sessions.getItems().stream().filter(s->s.id().equals(retained)).findFirst().or(()->sessions.getItems().stream().findFirst()).ifPresent(s->sessions.getSelectionModel().select(s));
+            loading=false;
+            search.clear();
             search();
             if(status.getText().equals("正在读取本机会话…"))status.setText("会话和记忆保存在本机，聊天时会选取相关内容发给模型。临时聊天不读写记忆。");
         }));
