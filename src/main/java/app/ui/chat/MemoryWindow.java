@@ -89,13 +89,13 @@ final class MemoryWindow extends Stage {
         Button find=button("搜索","memory-search-button",this::search);
         Button remove=button("删除会话","memory-delete-session",()->{
             var selected=sessions.getSelectionModel().getSelectedItem();
-            if (selected!=null && !selected.id().equals("daily") && confirm("删除「"+selected.title()+"」？"+SessionRemoval.CONSEQUENCES))
+            if (selected!=null && !selected.id().equals("daily") && confirm("删除「"+selected.title()+"」？"+SessionRemoval.DELETE_WARNING))
                 changed(conversations.delete(selected.id()),"会话已删除。");
         });
         remove.setDisable(true);
         Button clearChat=button("清空记录","memory-clear-chat",()->{
             var selected=sessions.getSelectionModel().getSelectedItem();
-            if (selected!=null && confirm("清空「"+selected.title()+"」？"+SessionRemoval.CONSEQUENCES))
+            if (selected!=null && confirm("清空「"+selected.title()+"」？"+SessionRemoval.CLEAR_WARNING))
                 changed(conversations.clearTranscript(selected.id()),"记录已清空。");
         });
         clearChat.disableProperty().bind(sessions.getSelectionModel().selectedItemProperty().isNull());

@@ -11,8 +11,8 @@ import javafx.scene.layout.VBox;
 
 /** Inline confirmation in the existing Swing-hosted workbench, with no second window. */
 final class SessionRemoval extends StackPane {
-    static final String CONSEQUENCES = "聊天记录、草稿、源自本会话的记忆和相关交接记录都会删除，无法撤销。"
-            + "为防止旧记忆写回，已保存会话中正在生成的回复也会停止。";
+    static final String DELETE_WARNING = "删除后不可恢复。";
+    static final String CLEAR_WARNING = "清空后不可恢复。";
     private final Button cancel = new Button("取消");
     private final Button confirm = new Button();
     private final Label error = new Label();
@@ -28,8 +28,7 @@ final class SessionRemoval extends StackPane {
         var name = new Label(title);
         name.setId("removal-title");
         name.setWrapText(true);
-        var message = new Label(temporary ? "这段临时聊天和草稿会消失，不影响已保存的记忆。"
-                : (daily ? "保留「日常通讯」入口。" : "") + CONSEQUENCES);
+        var message = new Label(temporary ? "关闭后不可恢复。" : daily ? CLEAR_WARNING : DELETE_WARNING);
         message.setWrapText(true);
         message.getStyleClass().add("removal-message");
         error.getStyleClass().add("removal-error");
