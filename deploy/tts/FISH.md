@@ -30,7 +30,15 @@ bash deploy/tts/start-fish-preview.sh
 
 预览入口仅为这次进程设置 `CLOSURE_VOICE_BACKEND=fish`，默认显式设置 `CLOSURE_FISH_MODEL=s3-pro-free`，并关闭本地 Qwen/GPT-SoVITS 自动启动；它不会修改原启动入口或现有语音配置。需要 Java 21；脚本优先使用已选中的 Java 21，macOS 上也可自动查找已安装版本。
 
-启动和就绪检查不合成云端预热语音。启动问候使用时段与天气短报；Tibo 自动提醒和手动播报走正式朗读通道，普通后台闲聊和日程提醒仍保持文字策略。主动聊天会发送文字到 Fish；点击桌宠的固定触碰台词仅在缓存未命中时合成。默认使用免费型号，明确选择 Drama3 时按 API 计费。每次新合成固定一个音源、一次请求，不自动重试或换模型，免费接口报错也不会转到付费型号。本版先完整接收 WAV 再播放，不承诺首音延迟。
+启动和就绪检查不合成云端预热语音。启动问候使用时段与天气短报。Tibo 自动提醒和手动播报走正式朗读通道，普通后台闲聊和日程提醒仍保持文字策略。主动聊天会发送朗读文本到 Fish。固定触碰台词仅在缓存未命中时合成。每次新合成固定一个音源、一次请求，不自动重试或换模型。免费接口报错也不会转到付费型号。
+
+### 对照试听
+
+免费版动态朗读默认用 [HTTP 流式输出](https://docs.fish.audio/features/text-to-speech/realtime)。请求仍走 `POST /v1/tts`，选择 `balanced`、44.1 kHz 单声道 PCM16 和原语速。接收和播放并行，通常先缓冲约 240 毫秒的声音，再从同一条输出线连续播放。短句不满缓冲量时在收齐后播放。网络中断可能已经播出一部分，程序会停止本轮并保留文字。
+
+想对比原效果，退出应用，再用 `CLOSURE_FISH_STREAMING=false bash deploy/tts/start-fish-preview.sh` 启动。使用同一句简短对白比较声线、重音和停顿。原模式先收完整的 `normal` WAV 再播放，固定台词、Drama3 和仅支持文件的播放器也沿用这个路径。不要用已有录音的触碰台词对比。流式播放能省去等待音频尾部的时间，实际首音仍受聊天模型、网络和服务响应影响。
+
+还可以手动运行 `FishVoiceSmoke --listen` 试听同一句公开短文。它只允许官方端点、默认音源和免费型号。每次运行按 `CLOSURE_FISH_STREAMING` 选择一种模式，发起一次真实免费合成，使用应用的播放路径，不调用聊天模型，不保存试听录音。两次独立合成可能有自然差异。
 
 先用几条短句检查音色相似、整段声线稳定、语气自然和响应时间。停止朗读会终止播放；普通聊天取消本地网络请求，固定台词可以继续完成首次缓存，详见下文。停止不能撤销服务端已经完成的计费。账号、额度或音源权限错误会显示提示，文字聊天继续可用。
 
@@ -57,6 +65,7 @@ bash deploy/tts/start-fish-preview.sh
 | `CLOSURE_VOICE_AUTO_SPEAK` | `voice.autoSpeak` | `true` |
 | `CLOSURE_FISH_CONNECT_TIMEOUT_SECONDS` | `fish.connectTimeoutSeconds` | `10` |
 | `CLOSURE_FISH_REQUEST_TIMEOUT_SECONDS` | `fish.requestTimeoutSeconds` | `60` |
+| `CLOSURE_FISH_STREAMING` | `fish.streaming` | `true`，仅免费版动态朗读 |
 
 客户端始终明确发送完整的 `model` 值。由于[官方接口](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)可能将拼写错误或省略的型号按付费 `s3-pro` 计费，应用会在本机拒绝未知型号及付费 `s2.1-pro`、`s3-pro`。通用 `fish` 后端默认免费。仅在明确指定 `drama-3` 或旧 `fish-drama3` 后端时使用付费 Drama3。模型环境变量优先于配置文件，配置文件优先于后端默认值。
 
@@ -68,7 +77,7 @@ bash deploy/tts/start-fish-preview.sh
 
 其他声线的派生缓存保留第一次成功生成的读法，听感仍由用户验收。需要重新生成这些缓存时，退出应用后仅删除上述派生缓存目录；下次触碰将重新合成，不要删除私有配置或其他运行目录。默认身份的六条内置录音仍优先播放，删除派生缓存不会使它们重新合成。固定台词验证证据保存在 `.ai-workflow/fish-fixed-local/`。
 
-离线检查只验证请求、WAV、错误、取消和播放生命周期，使用回环假服务与合成测试音频；不证明账号已认证、音源可调用或听感已验收。
+离线检查用回环服务、合成测试数据和模拟声卡验证请求、PCM、WAV、错误、取消及播放生命周期。账号、音源可用性、真实延迟和听感需要在线确认。
 
 Fish 的[兼容性说明](https://docs.fish.audio/developer-guide/compat/capabilities#audio-formats)列出了常见的 RIFF 和 data 占位长度。附加区块会改变 data 起点。完整接收 HTTP 响应后，客户端按区块长度和偶数字节对齐规则找到 data，校验 PCM 格式与样本完整性。对于 Fish 特有的占位头，仅在 data 长度为 `4294967040` 且 RIFF 长度等于它加上 data 标记偏移时回填实际长度。参见[报错登记 ERR-0001](../../docs/error-log.md)。
 

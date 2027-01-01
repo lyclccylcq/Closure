@@ -16,7 +16,21 @@ public interface VoiceSynthesisClient {
 
     CompletableFuture<TtsAudioResult> synthesize(TtsRequest request);
 
+    /** Streaming WAV fragments and raw PCM are distinct playback contracts. */
     default boolean supportsStreaming() { return false; }
+
+    @FunctionalInterface
+    interface PcmSink {
+        /** Takes ownership of complete mono PCM16 little-endian frames, in order. */
+        CompletableFuture<Void> append(byte[] samples, int sampleRate);
+    }
+
+    default boolean supportsPcmStreaming() { return false; }
+
+    /** Completes at validated network EOF. The player drains separately. */
+    default CompletableFuture<Void> synthesizePcm(TtsRequest request, PcmSink sink) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("PCM streaming unavailable"));
+    }
 
     /** Only a local whole-file backend may opt into multiple sequential requests. */
     default boolean supportsSentenceSynthesis() { return false; }

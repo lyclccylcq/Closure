@@ -8,6 +8,7 @@ import app.chat.model.MessageRole;
 import app.service.AssistantDisplayTextStreamExtractor;
 import app.service.ChatService;
 import app.service.ChatSpeechController;
+import app.service.ChatSpeechTiming;
 import app.service.ChatStreamListener;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -192,6 +193,7 @@ final class ChatView extends BorderPane {
                 }
 
                 @Override public void onComplete(AssistantReply reply){
+                    renderer.timing.replyReady();
                     ChatActivity.Request request=activity.get();
                     if(request!=null){
                         if(isCurrent(epoch)) request.complete(reply.getDominantEmotion());
@@ -261,6 +263,7 @@ final class ChatView extends BorderPane {
     }
 
     private final class StreamingContentRenderer {
+        private final ChatSpeechTiming timing = ChatSpeechTiming.fromEnvironment();
         private final MessageBubble bubble;
         private final long epoch;
         private final Timeline timeline;
@@ -330,6 +333,7 @@ final class ChatView extends BorderPane {
             renderedCodePoints++;
             renderedText=targetText.substring(0,targetText.offsetByCodePoints(0,renderedCodePoints));
             bubble.setContent(renderedText);
+            if (renderedCodePoints == 1) timing.firstText();
             scrollToLatestMessage();
             completeIfFinalTextRendered();
         }

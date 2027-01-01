@@ -32,6 +32,22 @@ class FishAudioConfigTest {
     }
 
     @Test
+    void onlyFreeDynamicAudioStreamsByDefaultAndCanBeComparedToNormalWav() {
+        var settings = required();
+        assertTrue(FishAudioConfig.fromProperties(settings).isStreaming());
+        settings.setProperty("fish.model", "s2.1-pro-free");
+        assertTrue(FishAudioConfig.fromProperties(settings).isStreaming());
+        settings.setProperty("fish.streaming", "false");
+        assertFalse(FishAudioConfig.fromProperties(settings).isStreaming());
+        var enable = Map.of("CLOSURE_FISH_STREAMING", "true");
+        assertTrue(FishAudioConfig.from(enable, settings).isStreaming());
+        settings.setProperty("fish.model", "drama-3");
+        assertFalse(FishAudioConfig.from(enable, settings).isStreaming());
+        settings.setProperty("fish.streaming", "bad flag");
+        assertThrows(VoiceSynthesisException.class, () -> FishAudioConfig.fromProperties(settings));
+    }
+
+    @Test
     void genericBackendDefaultsFreeAndLegacyDramaAliasStaysExplicitlyPaid() {
         assertEquals("s3-pro-free", FishAudioConfig.from(
                 Map.of("CLOSURE_VOICE_BACKEND", "fish"), required()).getModel());

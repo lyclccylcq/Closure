@@ -9,11 +9,17 @@ final class SpeechTiming {
     enum Output { NONE, FILE, PCM }
     enum Outcome { DONE, FAILED, STOPPED, STOP_FAILED }
     record Sample(Outcome result, Output output, int fragments, long firstAudioMs, long firstPlayMs,
-                  int gaps, long longestGapMs, long stopMs, long totalMs) {
+                  int gaps, long longestGapMs, long stopMs, long totalMs, long requestMs, long downloadEndMs) {
+        Sample(Outcome result, Output output, int fragments, long firstAudioMs, long firstPlayMs,
+               int gaps, long longestGapMs, long stopMs, long totalMs) {
+            this(result, output, fragments, firstAudioMs, firstPlayMs, gaps, longestGapMs, stopMs, totalMs, -1, -1);
+        }
+
         String line() {
             return "CLOSURE_SPEECH_TIMING result=" + result + " output=" + output
                     + " fragments=" + fragments + " firstAudioMs=" + firstAudioMs + " firstPlayMs=" + firstPlayMs
-                    + " gaps=" + gaps + " longestGapMs=" + longestGapMs + " stopMs=" + stopMs + " totalMs=" + totalMs;
+                    + " gaps=" + gaps + " longestGapMs=" + longestGapMs + " stopMs=" + stopMs + " totalMs=" + totalMs
+                    + (requestMs < 0 ? "" : " requestMs=" + requestMs + " downloadEndMs=" + downloadEndMs);
         }
     }
 
@@ -44,10 +50,19 @@ final class SpeechTiming {
         private Output output = Output.NONE;
         private int fragments, gaps;
         private long firstAudio = -1, firstPlay = -1, longestGap = -1;
+        private long request = -1, downloadEnd = -1;
         private long pause, stop;
         private boolean paused, stopping, done;
 
         private boolean active() { return sink != null && !done && !stopping; }
+
+        synchronized void requesting() {
+            if (active()) request = ms(start, now());
+        }
+
+        synchronized void downloaded() {
+            if (active()) downloadEnd = ms(start, now());
+        }
 
         synchronized void received() {
             if (!active()) return;
@@ -93,7 +108,7 @@ final class SpeechTiming {
             done = true;
             long end = now();
             var sample = new Sample(result, output, fragments, firstAudio, firstPlay, gaps, longestGap,
-                    result == Outcome.STOPPED ? ms(stop, end) : -1, ms(start, end));
+                    result == Outcome.STOPPED ? ms(stop, end) : -1, ms(start, end), request, downloadEnd);
             try { sink.accept(sample); }
             catch (RuntimeException ignored) { /* Optional diagnostics cannot fail playback. */ }
         }

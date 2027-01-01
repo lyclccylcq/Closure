@@ -10,8 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Decode WAV containers and feed their PCM into a single continuous, buffered output line. */
-public final class PcmAudioStream implements VoiceAudioStream {
+/** Play WAV fragments or raw PCM on one continuous, buffered output line. */
+public final class PcmAudioStream implements VoiceAudioStream.Pcm {
     @FunctionalInterface
     interface LineFactory {
         SourceDataLine create(AudioFormat format) throws LineUnavailableException;
@@ -60,6 +60,18 @@ public final class PcmAudioStream implements VoiceAudioStream {
     public synchronized CompletableFuture<Void> append(Path wav){
         if(finished!=null) return CompletableFuture.failedFuture(new IllegalStateException("Speech stream already ended"));
         return enqueue(()->write(wav));
+    }
+
+    @Override
+    public synchronized CompletableFuture<Void> appendPcm(byte[] samples, int sampleRate) {
+        if (finished != null) return CompletableFuture.failedFuture(new IllegalStateException("Speech stream already ended"));
+        if (samples.length == 0 || samples.length % 2 != 0 || sampleRate <= 0) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Expected complete PCM16 frames"));
+        }
+        return enqueue(() -> {
+            prepareLine(new AudioFormat(sampleRate, 16, 1, true, false));
+            writeSamples(samples, samples.length);
+        });
     }
 
     @Override
@@ -127,29 +139,36 @@ public final class PcmAudioStream implements VoiceAudioStream {
                     || incoming.getFrameSize()<=0 || incoming.getSampleRate()<=0){
                 throw new IOException("Expected little-endian PCM16 speech audio");
             }
-            if(format==null) openLine(incoming);
-            else if(!format.matches(incoming)) throw new IOException("Speech fragment format changed mid-stream");
-            SourceDataLine current=line;
-            checkCancelled();
-            if(current==null) throw new CancellationException("Audio output closed");
-            int frameSize=format.getFrameSize();
-            int block=Math.max(frameSize,Math.min(frameSize*1024,current.getBufferSize()/2/frameSize*frameSize));
-            byte[] bytes=new byte[block];
+            prepareLine(incoming);
+            byte[] bytes=new byte[incoming.getFrameSize()*1024];
             int count;
-            while((count=input.read(bytes))!=-1){
-                checkCancelled();
-                int offset=0;
-                while(offset<count){
-                    checkCancelled();
-                    int copied=current.write(bytes,offset,count-offset);
-                    if(copied<=0){checkCancelled();throw new IOException("Audio output stopped accepting samples");}
-                    offset+=copied;
-                    framesWritten+=copied/frameSize;
-                    if(!started && framesWritten*frameSize>=prebufferBytes){
-                        current.start();
-                        started=true;
-                    }
-                }
+            while((count=input.read(bytes))!=-1) writeSamples(bytes, count);
+        }
+    }
+
+    private void prepareLine(AudioFormat incoming) throws IOException, LineUnavailableException {
+        if (format == null) openLine(incoming);
+        else if (!format.matches(incoming)) throw new IOException("Speech fragment format changed mid-stream");
+    }
+
+    private void writeSamples(byte[] bytes, int count) throws IOException {
+        SourceDataLine current = line;
+        checkCancelled();
+        if (current == null) throw new CancellationException("Audio output closed");
+        int frameSize = format.getFrameSize();
+        // A write must fit even before start(), while the device cannot consume its buffer.
+        int block = Math.max(frameSize, Math.min(frameSize * 1024, current.getBufferSize() / 2 / frameSize * frameSize));
+        int offset = 0;
+        while (offset < count) {
+            checkCancelled();
+            int copied = current.write(bytes, offset, Math.min(block, count - offset));
+            checkCancelled();
+            if (copied <= 0) throw new IOException("Audio output stopped accepting samples");
+            offset += copied;
+            framesWritten += copied / frameSize;
+            if (!started && framesWritten * frameSize >= prebufferBytes) {
+                current.start();
+                started = true;
             }
         }
     }
