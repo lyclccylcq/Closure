@@ -82,6 +82,10 @@ GROUPS = {
     "pet-window": (["app/character/CharacterControllerTest.java", "app/character/DesktopRoamingControllerTest.java",
                     "app/ui/HolidayGreetingsTest.java"], [],
                    ["MainStartupWindowTest", "PetWorkbenchDockTest", "AccountMenuWindowTest"]),
+    "pet-pointer": (["app/ui/PetPointerTest.java"], [],
+                    ["MainStartupWindowTest", "NewModelWindowTest", "PetWorkbenchDockTest", "CoachWindowTest"]),
+    "idle-chatter": (["app/ui/IdleChatterTest.java"], [], []),
+    "desktop-schedule": (["app/ui/DesktopScheduleTest.java"], [], ["StartupGreetingWindowTest"]),
     "holiday-touch": (["app/ui/HolidayGreetingsTest.java", "app/service/ChatSpeechControllerTest.java",
                        "app/voice/BundledFixedPhrasesTest.java"], [], ["MainStartupWindowTest"]),
     "speech-bubble": ([], [], ["PetSpeechBubbleWindowTest"]),
@@ -232,6 +236,14 @@ def groups_for(path, dependency_delta=None):
         return {"desktop-release", "launcher"}, []
     if path in {"src/main/java/app/ui/PetStartup.java", "src/test/java/app/ui/PetStartupTest.java"}:
         return {"pet-startup", "startup"}, []
+    if path in {"src/main/java/app/ui/PetPointer.java", "src/test/java/app/ui/PetPointerTest.java"}:
+        return {"pet-pointer"}, []
+    if path in {"src/main/java/app/ui/IdleChatter.java", "src/test/java/app/ui/IdleChatterTest.java"}:
+        return {"idle-chatter"}, []
+    if path in {"src/main/java/app/ui/DesktopSchedule.java", "src/test/java/app/ui/DesktopScheduleTest.java"}:
+        return {"desktop-schedule", "reminder"}, []
+    if path == "src/test/java/app/ui/PetScheduleFixture.java":
+        return {"greeting-window"}, []
     if path in {"scripts/launch_desktop.py", "scripts/launch-desktop.command", "scripts/verify_startup.py"}:
         return {"launcher"}, []
     if path in {"scripts/import_pet_model.py", "scripts/pet_smoke_assets.py"}:
@@ -417,7 +429,8 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     return {"groups": sorted(groups), "paths": sorted(set(paths)), "reasons": reasons,
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
-            "build": bool(direct_tests or groups & {"coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai", "holiday-touch",
+            "build": bool(direct_tests or groups & {"pet-pointer", "idle-chatter", "desktop-schedule",
+                                    "coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai", "holiday-touch",
                                     "chat", "dialogue", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "project-review", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),
             "clean_build": any((path.endswith(".java") or path.startswith("src/main/resources/")) and not (root / path).exists()
@@ -431,7 +444,7 @@ def pet_notification_regions(before, after):
     patterns = {
         "reset-watch-window": (r"(?m)^    private void initResetWatch\(\) \{", "    private void openResetWatchSettings() {",
                                {"initResetWatch", "showResetWatchMessage"}),
-        "greeting-window": (r"(?m)^    private (?:void|CompletableFuture<String>) showStartupWeatherGreeting\(", "    private String safeErrorMessage(",
+        "greeting-window": (r"(?m)^    private (?:void|CompletableFuture<String>) showStartupWeatherGreeting\(", "    private void initPopupMenu() {",
                             {"showStartupWeatherGreeting", "showStartupWeatherGreetingAfterSpeechReady"}),
     }
     if before == after:

@@ -134,7 +134,8 @@ class PetWorkbenchDockTest {
             await(() -> fx(() -> view().lookup("#workbench-pet-dock") != null));
             assertSame(player, panel.animationPlayer()); assertEquals(1, factories.get());
             assertEquals(observers + 1, swing(() -> label.getPropertyChangeListeners("icon").length));
-            assertFalse(swing(() -> (boolean) field(owner, "petMousePressed")), "Docking ends the originating menu gesture");
+            assertFalse(swing(() -> (boolean) field(field(owner, "pointer"), "pressed")),
+                    "Docking ends the originating menu gesture");
             CountDownLatch fxBlocked = new CountDownLatch(1), resumeFx = new CountDownLatch(1);
             Platform.runLater(() -> {
                 fxBlocked.countDown();

@@ -12,6 +12,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_affected as checks
 
 
+class DesktopComponentScopeTests(unittest.TestCase):
+    def test_pointer_exercises_drag_click_dock_and_coach_without_account_tests(self):
+        scope = checks.select(["src/main/java/app/ui/PetPointer.java"])
+        self.assertEqual(scope["java"], ["app.ui.PetPointerTest"])
+        self.assertEqual(scope["native"], ["CoachWindowTest", "MainStartupWindowTest",
+                                           "NewModelWindowTest", "PetWorkbenchDockTest"])
+        self.assertTrue(scope["build"])
+        self.assertFalse(scope["startup"])
+
+    def test_chatter_timer_is_offline_and_schedule_checks_include_wake_and_storage(self):
+        idle = checks.select(["src/main/java/app/ui/IdleChatter.java"])
+        self.assertEqual(idle["java"], ["app.ui.IdleChatterTest"])
+        self.assertEqual(idle["native"], [])
+        self.assertTrue(idle["build"])
+        schedule = checks.select(["src/main/java/app/ui/DesktopSchedule.java"])
+        self.assertIn("app.ui.DesktopScheduleTest", schedule["java"])
+        self.assertIn("app.reminder.EventReminderRepositoryTest", schedule["java"])
+        self.assertEqual(schedule["native"], ["StartupGreetingWindowTest"])
+        helper = checks.select(["src/test/java/app/ui/PetScheduleFixture.java"])
+        self.assertEqual(helper["native"], schedule["native"])
+        self.assertEqual(helper["java"], [])
+
+    def test_greeting_scope_ends_before_the_real_menu(self):
+        original = (checks.ROOT / checks.PET).read_text()
+        changed = original.replace("finished.complete(message)", "finished.complete(message.strip())")
+        self.assertEqual(checks.pet_notification_regions(original, changed), {"greeting-window"})
+        mixed = changed.replace("new JPopupMenu()", "new JPopupMenu(\"test\")")
+        self.assertNotEqual(mixed, changed)
+        self.assertFalse(checks.pet_notification_regions(original, mixed))
+
+
 class ProjectReviewScopeTests(unittest.TestCase):
     def test_selected_project_files_use_the_dedicated_analysis_and_workbench(self):
         for path in ("src/main/java/app/service/ChatProjectProposal.java",
