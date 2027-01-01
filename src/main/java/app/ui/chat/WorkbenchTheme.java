@@ -101,6 +101,7 @@ final class WorkbenchTheme {
             case "changes" -> "M2 3 H2.3 M6 3 H15 M2 8 H2.3 M6 8 H15 M2 13 H2.3 M6 13 H15";
             case "sidebar" -> "M2 1.5 H14 Q15 1.5 15 2.5 V13.5 Q15 14.5 14 14.5 H2 Q1 14.5 1 13.5 V2.5 Q1 1.5 2 1.5 Z M5 2 V14";
             case "chat" -> "M3 2 H13 Q15 2 15 4 V10 Q15 12 13 12 H7 L3 15 V12 Q1 12 1 10 V4 Q1 2 3 2 Z";
+            case "trash" -> "M2 4 H14 M6 4 V2 H10 V4 M3.5 4 L4.5 14 H11.5 L12.5 4 M6.5 7 V11 M9.5 7 V11";
             case "stop" -> "M3 3 H13 V13 H3 Z";
             case "keyboard" -> "M0 3 H16 V13 H0 Z M3 6 H3.2 M6 6 H6.2 M9 6 H9.2 M12 6 H12.2 M5 10 H11";
             case "file" -> "M3 1 H9 L13 5 V15 H3 Z M9 1 V5 H13 M6 9 H10 M6 12 H9";

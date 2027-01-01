@@ -206,7 +206,7 @@ class WorkbenchArtWindowTest {
                 var row = view.lookup(".assistant-message-row");
                 assertNotNull(row);
                 var avatar = assertInstanceOf(ImageView.class, row.lookup("ImageView"));
-                assertTrue(avatar.isVisible() && avatar.getImage().getUrl().endsWith("/images/closure-bat.png"));
+                assertTrue(avatar.isVisible() && avatar.getImage().getUrl().endsWith("/images/closure-chibi.png"));
                 assertNotNull(((ImageView)view.lookup("#workbench-mascot")).getImage());
                 Path output=Path.of("target/workbench-art");Files.createDirectories(output);
                 ImageIO.write(SwingFXUtils.fromFXImage(view.snapshot(null,null),null),"png",output.resolve("workbench-ledger.png").toFile());

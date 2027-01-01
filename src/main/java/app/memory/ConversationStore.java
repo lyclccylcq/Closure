@@ -138,6 +138,12 @@ public final class ConversationStore implements AutoCloseable {
         return read(() -> { try(PreparedStatement p=db.prepareStatement("SELECT value FROM settings WHERE key=?")) { bind(p,key);try(ResultSet r=p.executeQuery()) { return r.next()?r.getString(1):fallback; } } });
     }
     public synchronized void putSetting(String key,String value) { read(() -> update("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",key,value)); }
+    synchronized void selectSession(String id) {
+        read(() -> update("""
+                INSERT INTO settings(key,value) SELECT 'active-session',id FROM sessions WHERE id=?
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+                """, id));
+    }
     public synchronized long version() { return Long.parseLong(setting("memory-version","0")); }
     private void invalidate() throws SQLException { update("UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='memory-version'");update("DELETE FROM summaries"); }
     public synchronized void begin(String session,String id,String user) {
@@ -160,6 +166,23 @@ public final class ConversationStore implements AutoCloseable {
         }));
     }
     public synchronized void terminal(String id,String state) { read(() -> update("UPDATE exchanges SET state=?,eligible=0 WHERE id=? AND state='pending'",state,id)); }
+    /** A queued command must still have its source. Hold the store lock until the command finishes. */
+    public synchronized String executeCommand(String session, String input, String source) {
+        return read(() -> {
+            try (var p = db.prepareStatement("""
+                    SELECT s.project FROM exchanges e JOIN sessions s ON s.id=e.session
+                    WHERE e.id=? AND e.session=? AND e.state='pending'
+                    """)) {
+                bind(p, source, session);
+                String project;
+                try (var row = p.executeQuery()) {
+                    if (!row.next()) throw new java.util.concurrent.CancellationException("原会话记录已移除");
+                    project = row.getString(1);
+                }
+                return MemoryRules.execute(this, project, input, source);
+            }
+        });
+    }
     private static Exchange exchange(ResultSet r) throws SQLException {
         return new Exchange(r.getLong("seq"),r.getString("id"),r.getString("session"),r.getString("user"),r.getString("json"),r.getString("display"),r.getString("speech"),r.getString("emotion"),r.getString("state"),r.getBoolean("eligible"));
     }
@@ -334,6 +357,11 @@ public final class ConversationStore implements AutoCloseable {
             String id=old==null?UUID.randomUUID().toString():old.id();update("INSERT INTO memories VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value,source=excluded.source,updated=excluded.updated,expires=excluded.expires",id,scope,key,value,source,now(),expires);invalidate();return new Memory(id,scope,key,value,source,now(),expires,old==null?"":old.kind());
         }));
     }
+    public synchronized void editMemory(Memory selected, String value) {
+        if (!read(() -> queryMemories(" WHERE m.id=?", selected.id())).contains(selected))
+            throw new IllegalArgumentException("记忆已变更或删除，请刷新后再编辑。");
+        remember(selected.scope(), selected.key(), value, selected.source(), selected.expires());
+    }
     public synchronized void forget(String id) {
         read(() -> transaction(() -> {
             var current = queryMemories(" WHERE m.id=?",id);
@@ -344,14 +372,42 @@ public final class ConversationStore implements AutoCloseable {
     }
     public synchronized void clearMemories() { read(() -> transaction(() -> { for(Memory m:allMemories()) exclude(m);update("DELETE FROM memories");update("DELETE FROM uses");invalidate();return null; })); }
     public synchronized List<Memory> allMemories() { return read(() -> queryMemories("")); }
-    private boolean sourceInSession(Memory memory,String session) throws SQLException {
-        try(PreparedStatement p=db.prepareStatement("SELECT 1 FROM exchanges WHERE id=? AND session=?")){bind(p,memory.source(),session);try(ResultSet r=p.executeQuery()){return r.next();}}
-    }
+    // A fact belongs to its current source, even when it was selected by other conversations.
+    private static final String SOURCED = """
+            SELECT m.id FROM memories m JOIN exchanges e ON e.id=m.source WHERE e.session=?
+            """;
+
     public synchronized void delete(String id) {
         if(id.equals("daily"))throw new IllegalArgumentException("日常通讯请使用清空记录，保留入口。");
-        read(() -> transaction(() -> { for(Memory m:allMemories())if(sourceInSession(m,id)) forget(m.id());update("DELETE FROM sessions WHERE id=?",id);invalidate();return null; }));
+        removeHistory(id, true, 0);
     }
-    public synchronized void clearTranscript(String id) { read(() -> transaction(() -> { for(Memory m:allMemories())if(sourceInSession(m,id)) forget(m.id());update("DELETE FROM exchanges WHERE session=?",id);update("DELETE FROM summaries WHERE session=?",id);update("UPDATE sessions SET draft='' WHERE id=?",id);invalidate();return null; })); }
+    public synchronized void clearTranscript(String id) { clearTranscript(id, now()); }
+    synchronized void clearTranscript(String id, long clearedAt) { removeHistory(id, false, clearedAt); }
+
+    private void removeHistory(String id, boolean removeSession, long clearedAt) {
+        read(() -> transaction(() -> {
+            // Invalidate dependent replies and their handoffs, never unrelated turns with similar text.
+            update("UPDATE exchanges SET eligible=0 WHERE id IN (SELECT exchange FROM uses WHERE memory IN ("
+                    + SOURCED + "))", id);
+            update("DELETE FROM uses WHERE memory IN (" + SOURCED + ")", id);
+            update("DELETE FROM memories WHERE id IN (" + SOURCED + ")", id);
+            // Foreign keys remove the target's turns, uses, learned metadata and handwritten handoffs.
+            if (removeSession) {
+                update("UPDATE settings SET value='daily' WHERE key='active-session' AND value=?", id);
+                if (update("DELETE FROM sessions WHERE id=?", id) != 1)
+                    throw new IllegalArgumentException("会话已不存在，请刷新列表。");
+            } else {
+                update("DELETE FROM exchanges WHERE session=?", id);
+                if (update("""
+                        UPDATE sessions SET draft='',draft_time=max(draft_time,?),
+                            title=CASE WHEN id='daily' THEN '日常通讯' ELSE '新会话' END WHERE id=?
+                        """, clearedAt, id) != 1)
+                    throw new IllegalArgumentException("会话已不存在，请刷新列表。");
+            }
+            invalidate();
+            return null;
+        }));
+    }
     public synchronized void archive(String id) { read(() -> transaction(() -> {
         Session old=session(id);List<Exchange> turns=transcript(id,false);
         if(!turns.isEmpty()) { String archive=UUID.randomUUID().toString();ensure(archive,shortText(turns.getFirst().user(),30),old.project());update("UPDATE exchanges SET session=? WHERE session=?",archive,id);update("UPDATE summaries SET session=? WHERE session=?",archive,id); }

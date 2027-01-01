@@ -370,7 +370,14 @@ class PetWorkbenchDockTest {
                 assertEquals("pet-resume", resume.getName());
                 assertTrue(resume.isEnabled() && resume.isVisible());
             }
-            item(menu, "Lambda").doClick(); menu.setVisible(false); return null;
+            var lambda = item(menu, "Lambda");
+            var icon = assertInstanceOf(javax.swing.ImageIcon.class, lambda.getIcon());
+            assertEquals("Lambda · 小蝙蝠", icon.getDescription());
+            assertEquals(18, icon.getIconWidth());
+            assertEquals(18, icon.getIconHeight());
+            var retina = assertInstanceOf(java.awt.image.MultiResolutionImage.class, icon.getImage());
+            assertEquals(36, retina.getResolutionVariant(36, 36).getWidth(null));
+            lambda.doClick(); menu.setVisible(false); return null;
         });
     }
     private static JMenuItem item(JPopupMenu menu, String text) {

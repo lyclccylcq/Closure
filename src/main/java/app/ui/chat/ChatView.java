@@ -99,6 +99,7 @@ final class ChatView extends BorderPane {
     }
 
     private void restoreStored(boolean draft){
+        long clearedThrough=chatService.draftsClearedThrough();
         long ticket=++restoreRevision;composer.setDisable(true);
         chatService.snapshot().whenComplete((snapshot,error)->Platform.runLater(()->{
             if(disposed||ticket!=restoreRevision)return;
@@ -107,7 +108,11 @@ final class ChatView extends BorderPane {
             viewEpoch++;for(var renderer:List.copyOf(renderers))renderer.dispose();
             messageBox.getChildren().clear();shownReferences.clear();storedBubbles.clear();
             for(var exchange:snapshot.exchanges())showStored(exchange);
-            if(draft){restoringDraft=true;composer.text(snapshot.session().draft());restoringDraft=false;}
+            if(draft || draftStamp < clearedThrough){
+                if (!draft && speechSession != null) speechSession.stop();
+                draftStamp = clearedThrough;
+                restoringDraft=true;composer.text(snapshot.session().draft());restoringDraft=false;
+            }
             if(snapshot.exchanges().isEmpty()){
                 showEmptyWorkbench();
             }else{setCenter(scrollPane);showComposer();}

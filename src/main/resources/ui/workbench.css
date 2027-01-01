@@ -277,6 +277,33 @@
 }
 .workbench-session-list .list-cell:filled:selected .glyph-chat { -fx-stroke: #c3ffff; }
 .workbench-session-list:focused .list-cell:filled:selected .glyph-chat { -fx-stroke-width: 1.7; }
+#workbench-sessions .list-cell { -fx-padding: 4 7 4 9; }
+.session-remove {
+    -fx-padding: 5;
+    -fx-cursor: hand;
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+}
+.list-cell:selected .glyph-trash { -fx-stroke: #daedff; }
+.session-remove:hover { -fx-background-color: #542e49; }
+.session-remove:hover .glyph-trash { -fx-stroke: #ffb1bb; }
+#session-removal { -fx-background-color: #060610a8; }
+.removal-card {
+    -fx-background-color: #1e1b31;
+    -fx-background-radius: 14;
+    -fx-border-radius: 14;
+    -fx-border-color: #624c80;
+    -fx-padding: 22 24;
+    -fx-effect: dropshadow(gaussian, #00000066, 26, .2, 0, 8);
+}
+.removal-card .label { -fx-text-fill: #efeaff; -fx-font-size: 14px; }
+.removal-card .removal-heading { -fx-font-size: 18px; -fx-font-weight: bold; }
+.removal-card .removal-message { -fx-text-fill: #c6bddc; -fx-line-spacing: 3; }
+.removal-card .removal-error { -fx-text-fill: #ffadbb; }
+.removal-card .button { -fx-padding: 7 15; }
+#removal-cancel:focused, #removal-confirm:focused { -fx-border-color: #89e7dc; }
+#removal-confirm { -fx-background-color: #88374e; -fx-border-color: #d66785; -fx-text-fill: white; }
+#removal-confirm:hover { -fx-background-color: #ab3e59; }
 
 .workbench-path, .workbench-shortcut {
     -fx-text-fill: #aaa2c4;

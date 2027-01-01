@@ -155,7 +155,7 @@ class ChatTypographyLayoutTest {
         var rows = view().lookupAll(".assistant-message-row");
         assertTrue(rows.size() >= 2);
         var image = ((ImageView) rows.iterator().next().lookup("ImageView")).getImage();
-        assertTrue(image.getUrl().endsWith("/images/closure-bat.png"));
+        assertTrue(image.getUrl().endsWith("/images/closure-chibi.png"));
         assertFalse(image.isError());
         assertTrue(image.getWidth() >= 2 * ChatStyles.AVATAR_SIZE);
         assertEquals(image.getWidth(), image.getHeight());

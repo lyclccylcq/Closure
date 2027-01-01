@@ -138,8 +138,11 @@ public final class PetMenuTheme {
     }
 
     public static Icon workbenchIcon() {
-        var resource = Objects.requireNonNull(PetMenuTheme.class.getResource("/ui/workbench/folder-open-glow.png"));
-        return new ImageIcon(new ImageIcon(resource).getImage().getScaledInstance(17, 16, Image.SCALE_SMOOTH));
+        var resource = Objects.requireNonNull(PetMenuTheme.class.getResource("/images/closure-bat.png"));
+        Image bat = new ImageIcon(resource).getImage();
+        return new ImageIcon(new java.awt.image.BaseMultiResolutionImage(
+                bat.getScaledInstance(18, 18, Image.SCALE_SMOOTH),
+                bat.getScaledInstance(36, 36, Image.SCALE_SMOOTH)), "Lambda · 小蝙蝠");
     }
 
     private record MenuSymbol(boolean checkbox) implements Icon {

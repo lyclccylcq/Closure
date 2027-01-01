@@ -34,6 +34,7 @@ import java.util.function.Supplier;
 final class WorkbenchView extends BorderPane {
     private final app.memory.Conversations conversations;
     private MemoryWindow memoryWindow;
+    private SessionRemoval removal;
     private HandoffPane handoff;
     private final ProjectReviewHistory projectHistory = new ProjectReviewHistory();
     private ProjectReviewPane projectReview;
@@ -118,26 +119,49 @@ final class WorkbenchView extends BorderPane {
         });
         sessions.setOnKeyPressed(event -> {
             if (event.getCode() == javafx.scene.input.KeyCode.ENTER) returnToChat();
+            if (event.getCode() == javafx.scene.input.KeyCode.DELETE
+                    || event.getCode() == javafx.scene.input.KeyCode.BACK_SPACE) {
+                askToRemove(sessions.getSelectionModel().getSelectedItem());
+                event.consume();
+            }
         });
         sessions.setAccessibleText(WorkbenchWindow.DISPLAY_NAME + " 会话");
         sessions.getStyleClass().add("workbench-session-list");
         sessions.setCellFactory(list -> new ListCell<>() {
+            private final Label name = new Label();
+            private final Button remove = new Button("", WorkbenchTheme.glyph("trash"));
+            private final HBox row = new HBox(8, WorkbenchTheme.glyph("chat"), name, remove);
             {
                 setMinWidth(0);
                 prefWidthProperty().bind(list.widthProperty().subtract(12));
-                setTextOverrun(OverrunStyle.ELLIPSIS);
-                setGraphic(WorkbenchTheme.glyph("chat"));
+                setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                name.textProperty().bind(textProperty());
+                name.textFillProperty().bind(textFillProperty());
+                name.setTextOverrun(OverrunStyle.ELLIPSIS);
+                name.setMinWidth(0);
+                name.setMaxWidth(Double.MAX_VALUE);
+                HBox.setHgrow(name, Priority.ALWAYS);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.prefWidthProperty().bind(widthProperty().subtract(22));
+                remove.getStyleClass().add("session-remove");
+                remove.setFocusTraversable(false);
+                remove.setTooltip(new Tooltip());
+                remove.setOnAction(event -> askToRemove(getItem()));
+                remove.visibleProperty().bind(selectedProperty().or(hoverProperty()));
             }
 
             @Override
             protected void updateItem(Session item, boolean empty) {
                 textProperty().unbind();
                 super.updateItem(item, empty);
-                getGraphic().setVisible(!empty && item != null);
                 if (empty || item == null) {
                     setText(null);
+                    setGraphic(null);
                 } else {
                     textProperty().bind(item.title);
+                    remove.setAccessibleText(item.action());
+                    remove.getTooltip().setText(item.action());
+                    setGraphic(row);
                 }
             }
         });
@@ -166,6 +190,7 @@ final class WorkbenchView extends BorderPane {
                 else destination.leave();
             }
             if (!visible) settingsMenu.hide();
+            if (!visible && removal != null) removal.dismissIfIdle();
             if(!visible&&memoryWindow!=null)memoryWindow.close();
             if (visible && conversations != null && handoff == null) refreshSessions();
         });
@@ -313,10 +338,67 @@ final class WorkbenchView extends BorderPane {
         }));
     }
 
+    @Override protected void layoutChildren() {
+        super.layoutChildren();
+        if (removal != null) removal.resizeRelocate(0, 0, getWidth(), getHeight());
+    }
+
+    private void askToRemove(Session target) {
+        if (closed || removal != null || target == null || !sessions.getItems().contains(target)) return;
+        returnToChat();
+        settingsMenu.hide();
+        removal = new SessionRemoval(target.title.get(), target.action(), !target.service.persistent(),
+                target.daily(), this::dismissRemoval, () -> removeSession(target));
+        getLeft().setDisable(true);
+        content.setDisable(true);
+        getChildren().add(removal);
+        requestLayout();
+        removal.focusCancel();
+    }
+
+    private void dismissRemoval() {
+        getChildren().remove(removal);
+        removal = null;
+        getLeft().setDisable(false);
+        content.setDisable(false);
+        sessions.requestFocus();
+    }
+
+    private void removeSession(Session target) {
+        String id = target.service.conversationId();
+        if (!target.service.persistent()) {
+            target.service.close();
+            finishRemoval(target);
+            return;
+        }
+        var operation = target.daily() ? conversations.clearTranscript(id) : conversations.delete(id);
+        operation.whenComplete((unused, failure) -> javafx.application.Platform.runLater(() -> {
+            if (closed) return;
+            if (failure != null) { removal.failed(failure); return; }
+            finishRemoval(target);
+            if (memoryWindow != null && memoryWindow.isShowing()) memoryWindow.historyChanged();
+        }));
+    }
+
+    private void finishRemoval(Session target) {
+        ++sessionRevision;
+        if (!target.daily()) {
+            target.chat.dispose();
+            if (sessions.getSelectionModel().getSelectedItem() == target) {
+                sessions.getItems().stream().filter(Session::daily).findFirst()
+                        .ifPresent(sessions.getSelectionModel()::select);
+            }
+            sessions.getItems().remove(target);
+        }
+        dismissRemoval();
+        if (conversations != null) refreshSessions();
+        else if (sessions.getItems().isEmpty()) newSession();
+    }
+
     private void addSession(Session session){sessions.getItems().addFirst(session);sessions.getSelectionModel().select(session);}
     void openMemory(){
         returnToChat();
-        if(conversations==null||closed)return;
+        if(conversations==null||closed||removal!=null)return;
         if(memoryWindow!=null)memoryWindow.close();
         Session selected=sessions.getSelectionModel().getSelectedItem();String scope=selected==null?"":selected.service.project();
         memoryWindow = new MemoryWindow(conversations,scope,this::refreshSessions,
@@ -327,7 +409,7 @@ final class WorkbenchView extends BorderPane {
     private void openHandoffs(Session origin) {
         if (origin != sessions.getSelectionModel().getSelectedItem()) { openMemory(); return; }
         var navigation = getLeft();
-        if (closed || handoff != null || origin == null || !origin.service.persistent()) return;
+        if (closed || removal != null || handoff != null || origin == null || !origin.service.persistent()) return;
         ++sessionRevision;
         settingsMenu.hide();
         if (memoryWindow != null) memoryWindow.close();
@@ -363,12 +445,17 @@ final class WorkbenchView extends BorderPane {
             Session before=sessions.getSelectionModel().getSelectedItem();String retained=before==null?(String)data[1]:before.service.conversationId();
             var items=new java.util.ArrayList<Session>();
             for(var row:(java.util.List<app.memory.ConversationStore.Session>)data[0]){
-                Session item=old.remove(row.id());if(item==null)item=new Session(conversations.service(row),speech,activity,row.title());else item.title.set(row.title());items.add(item);
+                Session item=old.remove(row.id());
+                if(item==null)item=new Session(conversations.service(row),speech,activity,row.title());
+                else { item.title.set(row.title()); item.named=!row.title().equals("新会话"); }
+                items.add(item);
             }
             for(Session item:sessions.getItems())if(!item.service.persistent())items.add(item);
             old.values().forEach(item->item.chat.dispose());
             if (!sessions.getItems().equals(items)) sessions.getItems().setAll(items);
-            items.stream().filter(item->item.service.conversationId().equals(retained)).findFirst().or(()->items.stream().findFirst()).ifPresent(item->sessions.getSelectionModel().select(item));
+            items.stream().filter(item->item.service.conversationId().equals(retained)).findFirst()
+                    .or(() -> items.stream().filter(Session::daily).findFirst())
+                    .or(()->items.stream().findFirst()).ifPresent(item->sessions.getSelectionModel().select(item));
         }));
     }
 
@@ -481,6 +568,11 @@ final class WorkbenchView extends BorderPane {
         private final ChatView chat;
         private final StringProperty title = new SimpleStringProperty("新会话");
         private boolean named;
+
+        private boolean daily() { return "daily".equals(service.conversationId()); }
+        private String action() {
+            return !service.persistent() ? "关闭临时聊天" : daily() ? "清空记录" : "删除会话";
+        }
 
         private Session(ChatService service, ChatSpeechController speech, CharacterActivityListener activity) {
             this(service,speech,activity,"新会话");
