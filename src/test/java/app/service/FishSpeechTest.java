@@ -169,8 +169,14 @@ class FishSpeechTest {
 
     @Test void manualComparisonKeepsTheNormalWavPath() throws Exception {
         var config = start(false);
-        var service = SpeechService.forHostedVoice(new FishAudioClient(config), player);
+        var log = new CopyOnWriteArrayList<SpeechTiming.Sample>();
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        player.onFile = () -> clock.addAndGet(700);
+        var service = SpeechService.forHostedVoice(new FishAudioClient(config), player,
+                SpeechTiming.configured("true", () -> TimeUnit.MILLISECONDS.toNanos(clock.get()), log::add));
         service.speak("原来的读法。", config.getVoiceProfile()).get(4, TimeUnit.SECONDS);
+        assertEquals(700, log.getFirst().totalMs());
+        assertEquals(0, log.getFirst().downloadEndMs(), "file player startup counted as network wait");
         assertEquals(1, requests.get());
         assertTrue(bodies.getFirst().contains("\"format\":\"wav\",\"sample_rate\":44100,\"latency\":\"normal\""));
         assertTrue(player.devices.isEmpty());
@@ -181,6 +187,7 @@ class FishSpeechTest {
     private static final class Player implements VoiceAudioPlayer {
         final List<PcmAudioStreamTest.FakeLine> devices = new CopyOnWriteArrayList<>();
         final List<Path> files = new CopyOnWriteArrayList<>();
+        Runnable onFile = () -> {};
         volatile PcmAudioStream current;
 
         @Override public VoiceAudioStream openStream(Events events) {
@@ -192,6 +199,7 @@ class FishSpeechTest {
         @Override public void play(Path path) { fail("use playAndWait"); }
         @Override public CompletableFuture<Void> playAndWait(Path path) {
             assertTrue(Files.isRegularFile(path));
+            onFile.run();
             files.add(path);
             return CompletableFuture.completedFuture(null);
         }

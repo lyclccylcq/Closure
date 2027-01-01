@@ -249,10 +249,14 @@ public final class SpeechService implements AssistantSpeechService {
                     CompletableFuture<Void> synthesis;
                     if (pcm) synthesis = ttsClient.synthesizePcm(request, playback::acceptPcm);
                     else if (fixedPhrase) synthesis = ttsClient.synthesizeFixedPhraseStream(request, playback::accept);
-                    else synthesis = ttsClient.synthesizeStream(request, playback::accept);
+                    else synthesis = ttsClient.synthesizeStream(request, audio -> {
+                        // The hosted WAV is complete before opening JavaFX, which can block on first use.
+                        if (hostedVoice) turn.downloaded();
+                        playback.accept(audio);
+                    });
                     if (pcm || ttsClient.supportsStreaming() || hostedVoice) rememberSynthesis(generation, synthesis);
                     return synthesis.thenCompose(done -> {
-                        if (hostedVoice && !fixedPhrase) turn.downloaded();
+                        if (hostedVoice && pcm) turn.downloaded();
                         return playback.finished();
                     });
                 }).whenComplete((done, error) -> {
