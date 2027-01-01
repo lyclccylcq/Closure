@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0115",
+  "spec_version": 2,
+  "status": "READY",
+  "title": "让 Fish 免费版动态朗读边接收边播放并分段计时",
+  "objective": "可露在语音服务返回足量声音后即可开口，保留原音色、音源、模型和语速，并可选回原整段方式对照试听。以离线回环和模拟声卡验证首播早于网络结束，在线效果由用户试听。",
+  "architecture": [
+    "Codex direct implementation，在 origin/main 的独立副本执行。复用 Fish 单次 HTTP 请求、超时、认证和取消。免费版动态语音用 balanced 和 44100 Hz 单声道有符号小端 PCM16，沿用连续输出、预缓冲和播放生命周期。",
+    "保留原文件合成、固定台词、非免费档和其他后端的路径。增加可关闭的流式选项，保持语音计时默认关闭并补齐文字到朗读、请求到音频及播放的阶段观测。",
+    "为手动试听提供固定公开文本，复用实际语音播放代码。一次手动选择只请求一种模式，免费版、默认音源及官方端点限制保留。"
+  ],
+  "non_goals": [
+    "不切换模型、参考身份、语速、音高或音量，不引入预合成、重试、分句多请求和付费回退。不提前朗读未经校验的模型文本，不修改私人配置或运行真实 AI/TTS。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/voice/FishAudioClient.java",
+    "src/main/java/app/voice/FishAudioConfig.java",
+    "src/main/java/app/voice/VoiceSynthesisClient.java",
+    "src/main/java/app/service/VoiceAudioStream.java",
+    "src/main/java/app/service/VoiceAudioPlayer.java",
+    "src/main/java/app/service/AudioPlayerService.java",
+    "src/main/java/app/service/PcmAudioStream.java",
+    "src/main/java/app/service/SpeechTiming.java",
+    "src/main/java/app/service/ChatSpeechTiming.java",
+    "src/main/java/app/service/SpeechService.java",
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/test/java/app/voice/FishAudioClientTest.java",
+    "src/test/java/app/voice/FishAudioConfigTest.java",
+    "src/test/java/app/service/SpeechTimingTest.java",
+    "src/test/java/app/service/ChatSpeechTimingTest.java",
+    "src/test/java/app/service/SpeechServiceTest.java",
+    "src/test/java/app/service/FishSpeechTest.java",
+    "src/test/java/app/service/ChatSpeechControllerTest.java",
+    "src/test/java/app/service/PcmAudioStreamTest.java",
+    "config/fish-voice.example.properties",
+    "docs/user-guide.md",
+    "deploy/tts/FISH.md",
+    "docs/error-log.md",
+    "deploy/tts/FishVoiceSmoke.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "免费版动态朗读默认在同一次请求内流式播放，参数保留音源、模型、采样率与语速。单条语音只开一条输出线，首播不必等响应结束。",
+      "verification": "回环服务器暂扣响应尾部，确认模拟声卡先启动且样本无损、无重复、无中间文件。验证短句和跨块半帧。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "停止、静音、替换、中断、超时和无效响应不串音、不重试。读取量有上限，不泄露正文或凭据。",
+      "verification": "回环错误和取消、模拟设备阻塞与失败、语音控制器和窗口生命周期测试。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "可切回原始整段 normal WAV 比较听感。固定台词缓存、完整 WAV 校验、其他模型与本地语音逻辑兼容。 单独提供相同短句的手动试听，避免聊天模型改写影响对比。",
+      "verification": "核对配置优先级、旧型号迁移、原文件路径、固定缓存、未开启与付费档，以及相关语音回归。 离线编译试听入口并确认不接受付费档，真实试听留给用户。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "可选计时区分聊天首字与完整回复、请求、首段音频、播放和接收完成；默认关闭。交付有试听及回退说明。",
+      "verification": "用模拟时钟核对毫秒字段、无敏感内容及关闭状态，检查指南和离线启动，真实延迟与听感由用户验收。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "免费服务首包等待不受客户端控制。流式播放中途传输错误可能留下已经播放的前缀。balanced 的实际音色、流畅度需用户试听。"
+  ],
+  "rollback": "设 CLOSURE_FISH_STREAMING=false 后重启以恢复整段 WAV。亦可退出试听版并启动原打包版。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
