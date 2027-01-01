@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0116",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Lambda 侧栏删除会话及来源记忆，更新可露头像与入口图标",
+  "objective": "在工作台直接删除一条会话并同步遗忘相关记忆。用专绘的 Q 版可露头像显示助手消息，桌宠右键菜单的 Lambda 换成黑白小蝙蝠。",
+  "architecture": [
+    "Codex direct implementation，以包含 Fish 流式语音的已合并主线为基线。头像作为独立透明资源打包，复用消息头像缓存。仅更换桌宠菜单中 Lambda 的图标。",
+    "在 JavaFX 侧栏提供可发现的删除入口和先确认后执行的交互。普通会话按唯一 ID 删除，保留桌宠共享的日常通讯入口并允许清空，临时聊天仅在内存中关闭。存储在后台执行。",
+    "按 SQLite 来源关系与使用记录在同一事务处理消息、草稿、长期记忆、历史摘录和交接，防止迟到的请求与过期视图重新写入。保留其它会话及独立记忆，刷新当前选择，失败可重试。"
+  ],
+  "non_goals": [
+    "不修改简历助手入口、项目文件夹图标、桌宠模型或 Fish 设置，不增加改名、文本编辑或批量删除。不在用户实际记录上试删，不运行在线模型或访问私有配置。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/chat/model/MessageRole.java",
+    "src/main/java/app/ui/pet/PetMenuTheme.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchTheme.java",
+    "src/main/java/app/ui/chat/SessionRemoval.java",
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/main/java/app/ui/chat/MemoryWindow.java",
+    "src/main/java/app/memory/ConversationStore.java",
+    "src/main/java/app/memory/Conversations.java",
+    "src/main/java/app/service/ChatService.java",
+    "src/main/java/app/memory/MemoryRules.java",
+    "src/main/resources/images/closure-chibi.png",
+    "src/main/resources/ui/workbench.css",
+    "src/test/java/app/memory/ConversationStoreTest.java",
+    "src/test/java/app/memory/MemoryServiceTest.java",
+    "src/test/java/app/ui/chat/ChatTypographyLayoutTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/pet/PetMenuThemeTest.java",
+    "docs/user-guide.md",
+    "docs/art/README.md",
+    "docs/error-log.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "可露消息使用专绘透明 Q 版大头照，适合 40px 显示。Lambda 桌宠菜单以现有黑白小蝙蝠代替黄色文件夹，项目、简历助手与其他入口保持原样。",
+      "verification": "核对资源与窗口截图，检查助手头像复用、透明度与用户气泡无头像，桌宠菜单图标和原有入口行为。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "可从侧栏选择目标并确认或取消删除。删除普通会话后可继续聊天，日常通讯清空内容并保留入口，临时会话可关闭。失败保留界面数据并提示。",
+      "verification": "用虚构数据在实际工作台验证取消、删除、选中项和草稿、共享入口及临时聊天生命周期，核对管理页。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "删除同时清理该会话来源的自动或显式记忆、历史、草稿、依赖上下文和交接。保留其它来源与手动独立记忆，阻止过期回调重建已删除数据，重启后不再召回。",
+      "verification": "临时 SQLite 检查跨会话依赖、重启、手动修改、来源边界、回滚和请求竞态，运行聊天与记忆相关回归。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "合并版本可在 Mac 启动且延续已选的 Fish 流式版本及独立简历助手。",
+      "verification": "精确范围 CI、交付构建和相关离线窗口验证，核对独立打包资源、签名和离线启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "确认删除或清空不可撤销，仅涉及本地会话数据，已发送给外部服务的内容无法撤回。日常通讯为共享入口。"
+  ],
+  "rollback": "可回到上一个本机 Fish 版。版本回退不会恢复已确认删除的数据。",
+  "review_budget": {
+    "max_diff_bytes": 180000
+  }
+}

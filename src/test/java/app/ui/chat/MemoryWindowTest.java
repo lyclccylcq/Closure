@@ -227,6 +227,104 @@ class MemoryWindowTest {
         }
     }
 
+    @Test void sidebarRemovalIsConfirmedRecoversFromFailureAndRefreshesHistory() throws Exception {
+        Path data = temp.resolve("removal");
+        var client = new Client();
+        try (var registry = new Conversations(data, () -> client)) {
+            registry.read(store -> {
+                store.ensure("origin","周末的观星计划","");
+                store.begin("origin","one","周末去山上看星星");
+                store.finish("one","{}","好呀，记得带上望远镜！","","NEUTRAL",store.version(),true,List.of());
+                store.remember("","出行","周末去山上看星星","one",0);
+                store.draft("origin","观星草稿");
+                store.begin("daily","two","明天出发");
+                store.finish("two","{}","明天见。","","NEUTRAL",store.version(),true,List.of());
+                store.draft("daily","日常草稿");
+                store.putSetting("active-session","origin");
+                return null;
+            }).get();
+            var window = openWorkbench(registry, 900, 560);
+            try {
+                await(() -> editor(root(window)).getText().equals("观星草稿") && selectedAction(window)!=null);
+                fx(() -> {capture(root(window),"sidebar-portrait");return null;});
+                clickRemoval(window,"删除会话");
+                fx(() -> {
+                    assertEquals("周末的观星计划",((Label)root(window).lookup("#removal-title")).getText());
+                    assertTrue(text(root(window).lookup("#session-removal")).contains("记忆"));
+                    capture(root(window),"sidebar-removal");
+                    return null;
+                });
+                press(window,"removal-cancel");
+                assertEquals(2,registry.sessions().get().size());
+                assertEquals(1,registry.read(s->s.allMemories().size()).get());
+                assertEquals("观星草稿",fx(()->editor(root(window)).getText()));
+                try (var db=java.sql.DriverManager.getConnection("jdbc:sqlite:"+data.resolve("conversations.sqlite"));
+                     var sql=db.createStatement()) {
+                    sql.execute("CREATE TRIGGER reject BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'test'); END");
+                    clickRemoval(window,"删除会话");
+                    press(window,"removal-confirm");
+                    await(() -> available(window,"removal-confirm") && root(window).lookup(".removal-error").isVisible());
+                    assertEquals(2,registry.sessions().get().size());
+                    sql.execute("DROP TRIGGER reject");
+                }
+                press(window,"removal-confirm");
+                await(() -> root(window).lookup("#session-removal")==null && editor(root(window))!=null
+                        && "日常草稿".equals(editor(root(window)).getText()) && selectedAction(window)!=null);
+                assertEquals("daily",registry.active().get());
+                assertEquals(1,registry.sessions().get().size());
+                assertTrue(registry.read(s->s.allMemories().isEmpty()).get());
+                assertFalse(fx(()->text(root(window))).contains("望远镜"));
+                press(window,"workbench-memory");
+                await(() -> memory()!=null && memory().getScene().lookup("#memory-history-preview") instanceof TextArea a
+                        && a.getText().contains("明天见"));
+                assertTrue(fx(()->memory().getScene().lookup("#memory-delete-session").isDisabled()));
+                clickRemoval(window,"清空记录");
+                press(window,"removal-confirm");
+                await(() -> editor(root(window))!=null && editor(root(window)).getText().isEmpty()
+                        && !text(root(window)).contains("明天见") &&
+                        ((TextArea)memory().getScene().lookup("#memory-history-preview")).getText().isEmpty());
+                fx(() -> { ((Button)memory().getScene().lookup("#memory-temporary")).fire();return null; });
+                await(() -> selectedAction(window)!=null && "关闭临时聊天".equals(selectedAction(window).getAccessibleText()));
+                clickRemoval(window,"关闭临时聊天");
+                press(window,"removal-confirm");
+                await(() -> ((ListView<?>)root(window).lookup("#workbench-sessions")).getItems().size()==1);
+                assertTrue(client.calls.isEmpty());
+                System.out.println("CLOSURE_SIDEBAR_DELETE_PASS cancel=true retry=true daily=true temporary=true");
+            } finally {
+                fx(()->{if(memory()!=null)memory().close();return null;});
+                edt(()->{window.dispose();return null;});
+            }
+        }
+        try(var store=new ConversationStore(data)){
+            assertEquals(1,store.sessions().size());
+            assertTrue(store.transcript("daily",false).isEmpty());
+            assertTrue(store.session("daily").draft().isEmpty());
+            assertTrue(store.allMemories().isEmpty());
+        }
+    }
+
+    private static Button selectedAction(WorkbenchWindow window) {
+        var list=(ListView<?>)root(window).lookup("#workbench-sessions");
+        for (var node:list.lookupAll(".list-cell")) {
+            if (node instanceof ListCell<?> cell && !cell.isEmpty() && cell.isSelected()
+                    && cell.getItem()==list.getSelectionModel().getSelectedItem())
+                return (Button)cell.lookup(".session-remove");
+        }
+        return null;
+    }
+
+    private static void clickRemoval(WorkbenchWindow window,String label) throws Exception {
+        fx(()->{
+            var button=selectedAction(window);
+            assertNotNull(button);
+            assertTrue(button.isVisible() && !button.isDisabled());
+            assertEquals(label,button.getAccessibleText());
+            button.fire();
+            return null;
+        });
+        await(()->available(window,"removal-confirm"));
+    }
+
     private WorkbenchWindow openWorkbench(Conversations registry, int width, int height) throws Exception {
         var window = edt(() -> {
             var w = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);

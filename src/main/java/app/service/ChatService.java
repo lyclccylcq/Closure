@@ -80,7 +80,8 @@ public class ChatService implements AutoCloseable {
                 + loadPrompt("/prompts/closure-system-prompt.txt");
         System.out.println(LOCAL_DIALOGUE_MARKER + " role=reviewed context=12-pairs memory="+(session==null?"process-local":"local-sqlite"));
         if(session!=null) post(() -> {
-            try { store=storageFactory.get();store.ensure(session.id(),session.title(),session.project());loadHistory(); }
+            // Only the store creates sessions. A delayed view must never recreate a deleted row.
+            try { store=storageFactory.get();store.session(session.id());loadHistory(); }
             catch(RuntimeException failure) { storageFailure=failure; }
         });
     }
@@ -191,7 +192,7 @@ public class ChatService implements AutoCloseable {
             notifySafely(next.listener::onStarted);
             if(store!=null){
                 try {
-                    String local=MemoryRules.execute(store,session.project(),next.input,next.reference);
+                    String local=store.executeCommand(session.id(),next.input,next.reference);
                     if(local!=null){next.local=true;next.memoryVersion=store.version();next.raw.append(localJson(local));complete(next);continue;}
                 }catch(RuntimeException failure){fail(next,failure);return;}
             }
@@ -379,6 +380,9 @@ public class ChatService implements AutoCloseable {
         return result;
     }
     private static final AtomicLong draftClock=new AtomicLong();
+    private volatile long clearedThrough;
+    public void draftsCleared(long stamp) { clearedThrough=stamp; }
+    public long draftsClearedThrough() { return clearedThrough; }
     public static long draftStamp(){return draftClock.updateAndGet(old->Math.max(old+1,System.currentTimeMillis()));}
     public void saveDraft(String value){saveDraft(value,draftStamp());}
     public void saveDraft(String value,long stamp){if(session!=null)post(()->{try{if(store!=null)store.draft(session.id(),value,stamp);}catch(RuntimeException failure){storageFailure=failure;}});}

@@ -49,7 +49,10 @@ final class MemoryWindow extends Stage {
         Button save=button("保存记忆","memory-save",()->{
             var selected=memories.getSelectionModel().getSelectedItem();String k=key.getText().strip(),v=value.getText().strip();
             String selectedScope=selected!=null?selected.scope():scope.getSelectionModel().getSelectedIndex()==1?ConversationStore.localScope(project):"";
-            changed(conversations.change(s->s.remember(selectedScope,k,v,selected==null?"manual:"+UUID.randomUUID():selected.source(),selected==null?0:selected.expires())),"记忆已保存。");
+            changed(conversations.change(s -> {
+                if (selected == null) s.remember(selectedScope,k,v,"manual:"+UUID.randomUUID(),0);
+                else s.editMemory(selected, v);
+            }), "记忆已保存。");
         });
         Button fresh=button("新增","memory-new",()->{memories.getSelectionModel().clearSelection();key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");});
         Button forget=button("忘掉此条","memory-forget",()->{var selected=memories.getSelectionModel().getSelectedItem();if(selected!=null)changed(conversations.change(s->s.forget(selected.id())),"已经遗忘，后续上下文不会再召回相关内容。");});
@@ -84,11 +87,24 @@ final class MemoryWindow extends Stage {
         HBox.setHgrow(key,Priority.ALWAYS);memories.setPrefHeight(150);VBox.setVgrow(memories,Priority.ALWAYS);memoryPage.setPadding(new Insets(12));
         search.setId("memory-search");search.setPromptText("搜索选中会话所属范围的历史原文");search.setOnAction(e->search());
         Button find=button("搜索","memory-search-button",this::search);
-        Button remove=button("删除会话","memory-delete-session",()->{var selected=sessions.getSelectionModel().getSelectedItem();if(selected!=null&&!selected.id().equals("daily")&&confirm("删除此会话及其原始聊天记录？关联的记忆和交接记录也会移除。"))changed(conversations.delete(selected.id()),"会话已删除。");});
-        Button clearChat=button("清空记录","memory-clear-chat",()->{var selected=sessions.getSelectionModel().getSelectedItem();if(selected!=null&&confirm("清空选中会话的聊天记录、来源记忆和关联交接记录？"))changed(conversations.change(s->s.clearTranscript(selected.id())),"记录已清空。");});
+        Button remove=button("删除会话","memory-delete-session",()->{
+            var selected=sessions.getSelectionModel().getSelectedItem();
+            if (selected!=null && !selected.id().equals("daily") && confirm("删除「"+selected.title()+"」？"+SessionRemoval.CONSEQUENCES))
+                changed(conversations.delete(selected.id()),"会话已删除。");
+        });
+        remove.setDisable(true);
+        Button clearChat=button("清空记录","memory-clear-chat",()->{
+            var selected=sessions.getSelectionModel().getSelectedItem();
+            if (selected!=null && confirm("清空「"+selected.title()+"」？"+SessionRemoval.CONSEQUENCES))
+                changed(conversations.clearTranscript(selected.id()),"记录已清空。");
+        });
+        clearChat.disableProperty().bind(sessions.getSelectionModel().selectedItemProperty().isNull());
         Button temp=button("临时聊天","memory-temporary",()->{temporary.run();close();});
         sessions.setPrefHeight(110);results.setPrefHeight(140);
-        sessions.getSelectionModel().selectedItemProperty().addListener((p,a,b)->{if(b!=null){search.clear();search();}});
+        sessions.getSelectionModel().selectedItemProperty().addListener((p,a,b)->{
+            remove.setDisable(b==null || b.id().equals("daily"));
+            if(b!=null&&!loading){search.clear();search();}
+        });
         results.getSelectionModel().selectedItemProperty().addListener((p,a,e)->{if(e!=null)preview.setText("用户："+e.user()+"\n\n可露："+(e.state().equals("completed")?e.display():state(e.state()))+"\n\n"+(e.state().equals("completed")?"本轮已回复":state(e.state())));});
         Button notes=button("交接记录","memory-handoffs",()->{if(handoffs!=null)handoffs.run();});
         notes.setGraphic(WorkbenchTheme.glyph("handoff"));
@@ -103,7 +119,26 @@ final class MemoryWindow extends Stage {
     private static String localTime(long millis){return java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));}
     private Button button(String text,String id,Runnable action){Button button=new Button(text);button.setId(id);button.getStyleClass().add("workbench-action");button.setOnAction(e->action.run());return button;}
     private boolean confirm(String message){Alert alert=new Alert(Alert.AlertType.CONFIRMATION,message,ButtonType.OK,ButtonType.CANCEL);alert.initOwner(this);return alert.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK;}
-    private void changed(CompletableFuture<?> future,String message){status.setText("正在保存…");future.whenComplete((v,error)->Platform.runLater(()->{if(closed)return;if(error!=null){status.setText(explain(error));return;}status.setText(message);sessionsChanged.run();refresh();}));}
+    private void changed(CompletableFuture<?> future,String message){
+        status.setText("正在保存…");
+        future.whenComplete((v,error)->Platform.runLater(()->{
+            if (error==null) sessionsChanged.run();
+            if (closed) return;
+            if(error!=null){status.setText(explain(error));return;}
+            status.setText(message);
+            historyChanged();
+        }));
+    }
+    void historyChanged() {
+        ++searchRevision;
+        results.getItems().clear();
+        preview.clear();
+        memories.getItems().clear();
+        key.clear();
+        value.clear();
+        source.setText("来源：手动添加");
+        refresh();
+    }
     private void refresh(){
         long ticket=++revision;
         conversations.read(s->List.of(s.sessions(),s.memories(project),AutomaticMemory.enabled(s),s.setting("context-window","32000"))).whenComplete((data,error)->Platform.runLater(()->{
@@ -111,9 +146,11 @@ final class MemoryWindow extends Stage {
             String retained=sessions.getSelectionModel().getSelectedItem()==null?"daily":sessions.getSelectionModel().getSelectedItem().id();
             loading=true;sessions.getItems().setAll((List<ConversationStore.Session>)data.get(0));memories.getItems().setAll((List<ConversationStore.Memory>)data.get(1));automatic.setSelected(Boolean.TRUE.equals(data.get(2)));automatic.setDisable(false);
             try{budget.getValueFactory().setValue(Integer.parseInt((String)data.get(3)));}catch(NumberFormatException ignored){}
-            loading=false;
             if(memories.getSelectionModel().getSelectedItem()==null){key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");}
             sessions.getItems().stream().filter(s->s.id().equals(retained)).findFirst().or(()->sessions.getItems().stream().findFirst()).ifPresent(s->sessions.getSelectionModel().select(s));
+            loading=false;
+            search.clear();
+            search();
             if(status.getText().equals("正在读取本机会话…"))status.setText("会话和记忆保存在本机，聊天时会选取相关内容发给模型。临时聊天不读写记忆。");
         }));
     }

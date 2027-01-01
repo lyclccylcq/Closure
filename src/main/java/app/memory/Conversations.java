@@ -56,12 +56,26 @@ public final class Conversations implements AutoCloseable {
     }
     public CompletableFuture<List<ConversationStore.Session>> sessions() { return read(ConversationStore::sessions); }
     public CompletableFuture<String> active() { return read(s->s.setting("active-session","daily")); }
-    public void active(String id) { read(s->{s.putSetting("active-session",id);return null;}); }
+    public void active(String id) { read(s->{s.selectSession(id);return null;}); }
     public void invalidateViews() { services.values().forEach(ChatService::refreshFromStore); }
     public CompletableFuture<Void> change(java.util.function.Consumer<ConversationStore> action) {
         return read(s->{action.accept(s);return (Void)null;}).thenRun(this::invalidateViews);
     }
-    public CompletableFuture<Void> delete(String id) { return change(s->s.delete(id)).thenRun(()->{ChatService old=services.remove(id);if(old!=null)old.close();}); }
+    public CompletableFuture<Void> delete(String id) {
+        return change(store -> {
+            store.delete(id);
+            ChatService removed = services.remove(id);
+            if (removed != null) removed.close();
+        });
+    }
+    public CompletableFuture<Void> clearTranscript(String id) {
+        return change(store -> {
+            long stamp = ChatService.draftStamp();
+            store.clearTranscript(id, stamp);
+            var service = services.get(id);
+            if (service != null) service.draftsCleared(stamp);
+        });
+    }
     @Override public void close() {
         synchronized(this){if(closed||closing)return;closing=true;}
         io.shutdown();

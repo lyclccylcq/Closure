@@ -10,6 +10,41 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 class MemoryServiceTest {
     @TempDir Path temp;
+    @Test void removalStopsQueuedAndLateRepliesAndStaleViewsCannotRecreateChat() throws Exception {
+        var client = new Client();
+        try (var registry = new Conversations(temp,()->client)) {
+            var service = registry.create("").get();
+            String id = service.conversationId();
+            send(service,"记住：颜色=琥珀").get();
+            var pending = send(service,"这轮不要提交");
+            var response = client.take();
+            var queued = send(service,"记住：颜色=晚霞");
+            var stale = service.snapshot().get().session();
+            registry.delete(id).get(5,TimeUnit.SECONDS);
+            response.complete();
+            assertThrows(CancellationException.class,pending::get);
+            assertThrows(CancellationException.class,queued::get);
+            assertThrows(ExecutionException.class,()->registry.service(stale).snapshot().get());
+            assertTrue(registry.sessions().get().stream().noneMatch(s -> s.id().equals(id)));
+            assertTrue(registry.read(s->s.allMemories().isEmpty()).get());
+
+            var daily = registry.daily();
+            send(daily,"记住：颜色=深蓝").get();
+            long stamp = ChatService.draftStamp();
+            daily.saveDraft("原草稿",stamp);
+            registry.clearTranscript("daily").get();
+            daily.saveDraft("迟到的保存",stamp);
+            var snapshot = daily.snapshot().get();
+            assertTrue(snapshot.exchanges().isEmpty());
+            assertEquals("",snapshot.session().draft());
+            assertSame(daily,registry.daily());
+            var reply=send(daily,"继续聊天");
+            var next=client.take();
+            assertTrue(next.request().getMessages().stream().noneMatch(m->m.getContent().contains("深蓝")));
+            next.complete();
+            reply.get();
+        }
+    }
     static class Client implements AiModelClient{
         record Call(AiChatRequest request,AiStreamListener listener){void complete(){listener.onToken("{\"displayText\":\"合成回答\",\"speechText\":\"合成回答\",\"dominantEmotion\":\"NEUTRAL\"}");listener.onComplete();}}
         final BlockingQueue<Call> calls=new LinkedBlockingQueue<>();
