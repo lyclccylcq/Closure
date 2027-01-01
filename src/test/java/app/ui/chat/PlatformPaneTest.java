@@ -2,6 +2,7 @@ package app.ui.chat;
 
 import app.character.CharacterActivityListener;
 import app.memory.Conversations;
+import app.platform.PlatformSessionsTest;
 import com.sun.net.httpserver.HttpServer;
 import javafx.embed.swing.JFXPanel;
 import javafx.embed.swing.SwingFXUtils;
@@ -15,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +33,101 @@ class PlatformPaneTest {
     @TempDir Path temporary;
     private WorkbenchWindow window;
     private String origin;
+
+    @Test void rememberedLoginsSurviveClosingAndOnlyExplicitLogoutRevokes() throws Exception {
+        swing(JFXPanel::new);
+        UUID id = UUID.randomUUID();
+        var logins = new AtomicInteger();
+        var logouts = new AtomicInteger();
+        var invalid = new AtomicBoolean();
+        var status = new AtomicInteger(200);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        origin = "http://127.0.0.1:" + server.getAddress().getPort();
+        server.createContext("/api/", exchange -> {
+            try (exchange) {
+                String path = exchange.getRequestURI().getPath();
+                String auth = exchange.getRequestHeaders().getFirst("Authorization");
+                String expected = path.endsWith("/login") ? null : "Bearer " +
+                        (path.endsWith("/today") ? "synthetic-training" : TOKEN);
+                if (!java.util.Objects.equals(auth, expected)) invalid.set(true);
+                String reply = switch (path) {
+                    case "/api/auth/login" -> { logins.incrementAndGet(); yield LOGIN; }
+                    case "/api/auth/logout" -> { logouts.incrementAndGet(); yield "{\"signedOut\":true}"; }
+                    case "/api/today" -> week(false);
+                    case "/api/study" -> study(false);
+                    default -> { invalid.set(true); yield "{}"; }
+                };
+                byte[] bytes = reply.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(path.endsWith("/logout") ? 200 : status.get(), bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        try {
+            for (boolean training : List.of(true, false)) {
+                var page = openFixture(training, id);
+                await(() -> idleForm(page));
+                fx(() -> {
+                    assertTrue(((CheckBox) page.lookup("#platform-remember")).isSelected());
+                    page.applyCss(); page.layout();
+                    ImageIO.write(SwingFXUtils.fromFXImage(page.snapshot(null, null), null), "png",
+                            Path.of("target", training ? "remember-evolve.png" : "remember-logos.png").toFile());
+                    ((TextField) page.lookup("#platform-server")).setText(origin);
+                    if (!training) ((TextField) page.lookup("#platform-username")).setText("learner");
+                    ((TextField) page.lookup("#platform-secret")).setText(training ? "synthetic-training" : "test-password");
+                    ((Button) page.lookup("#platform-connect")).fire();
+                    return null;
+                });
+                await(() -> page.lookup("#platform-list") != null);
+                fx(() -> { page.dispose(); return null; });
+            }
+            assertEquals(1, logins.get());
+            assertEquals(0, logouts.get());
+            status.set(503);
+            var offline = openFixture(false, id);
+            await(() -> ((Label) offline.lookup("#platform-status")).getText().contains("503"));
+            fx(() -> { offline.dispose(); return null; });
+            status.set(200);
+            var study = openFixture(false, id);
+            await(() -> study.lookup("#platform-progress") != null);
+            assertEquals(1, logins.get());
+            assertEquals(0, logouts.get());
+            fx(() -> { ((Button) study.lookup("#platform-disconnect")).fire(); return null; });
+            await(() -> idleForm(study));
+            assertEquals(1, logouts.get());
+            assertNull(PlatformSessionsTest.nativeFixture(temporary, false, id).restore());
+            var training = openFixture(true, id);
+            await(() -> training.lookup("#platform-list") != null);
+            status.set(401);
+            fx(() -> { ((Button) training.lookup("#platform-refresh")).fire(); return null; });
+            await(() -> idleForm(training));
+            assertNull(PlatformSessionsTest.nativeFixture(temporary, true, id).restore());
+            assertFalse(invalid.get());
+            fx(() -> { study.dispose(); training.dispose(); return null; });
+            System.out.println("CLOSURE_PLATFORM_RESTORE_PASS nativeKeychain=true restart=true singleLogin=true offline=true logout=true expired=true");
+        } finally {
+            server.stop(0);
+            try { PlatformSessionsTest.nativeFixture(temporary, true, id).clear(); }
+            finally { PlatformSessionsTest.nativeFixture(temporary, false, id).clear(); }
+        }
+    }
+
+    private boolean idleForm(PlatformPane page) {
+        return page.lookup("#platform-connect") instanceof Button button && !button.isDisabled();
+    }
+
+    private PlatformPane openFixture(boolean training, UUID id) throws Exception {
+        return fx(() -> {
+            var kind = training ? ComponentPane.Tool.EVOLVE : ComponentPane.Tool.LOGOS;
+            var page = new PlatformPane(kind, () -> {}, PlatformSessionsTest.nativeFixture(temporary, training, id));
+            var scene = new javafx.scene.Scene(page, 700, 520);
+            scene.getStylesheets().add(getClass().getResource("/ui/workbench.css").toExternalForm());
+            page.getStyleClass().add("workbench");
+            page.enter();
+            return page;
+        });
+    }
 
     @Test void switchManageRefreshExpireAndReturnToDraft() throws Exception {
         var calls = new AtomicInteger();

@@ -14,6 +14,7 @@ public final class ResumeAssistant {
     public enum Result { OPENED, MISSING, UNSUPPORTED, FAILED }
 
     private static final String IDENTIFIER = "local.closure.desktop.preview";
+    private static final String RESUME_IDENTIFIER = "local.closure.desktop.preview.resume";
     private static final String HELPER = "ResumeAssistant.app";
 
     private ResumeAssistant() {}
@@ -64,7 +65,7 @@ public final class ResumeAssistant {
             if (!matches(application, IDENTIFIER, "Closure", command)
                     || !Files.isDirectory(helpers, NOFOLLOW_LINKS)
                     || !Files.isRegularFile(launcher, NOFOLLOW_LINKS) || !Files.isExecutable(launcher)
-                    || !matches(bundle, IDENTIFIER + ".resume", "ResumeBatch", command)
+                    || !matches(bundle, RESUME_IDENTIFIER, "ResumeBatch", command)
                     || !Files.isDirectory(bundle.resolve("Contents/Resources"), NOFOLLOW_LINKS)
                     || !Files.isRegularFile(bundle.resolve("Contents/Resources/Attachment.js"), NOFOLLOW_LINKS))
                 return Result.FAILED;

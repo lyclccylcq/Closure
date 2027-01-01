@@ -20,6 +20,8 @@ from verify_startup import StartupError, execute, java_home
 
 APP_NAME = "可露希尔"
 IDENTIFIER = "local.closure.desktop.preview"
+# This is the existing WebKit profile. Keep it stable across host renames and upgrades.
+RESUME_IDENTIFIER = "local.closure.desktop.preview.resume"
 ART = Path(__file__).resolve().parent / "macos/BatIcon.java"
 MODULES = ("java.se,jdk.unsupported,jdk.unsupported.desktop,jdk.charsets,jdk.localedata,jdk.crypto.ec,"
            "jdk.crypto.cryptoki,jdk.zipfs,jdk.httpserver,jdk.naming.dns,jdk.security.auth,jdk.management,jdk.jfr")
@@ -69,7 +71,7 @@ def embed_helper(contents, source, work, icon, version):
     shutil.copyfile(work / "Attachment.js", inner / "Resources/Attachment.js")
     shutil.copyfile(icon, inner / "Resources/Closure.icns")
     info = dict(CFBundleName="简历助手", CFBundleDisplayName="简历助手", CFBundleExecutable="ResumeBatch",
-                CFBundleIdentifier=IDENTIFIER + ".resume", CFBundlePackageType="APPL", CFBundleVersion=version,
+                CFBundleIdentifier=RESUME_IDENTIFIER, CFBundlePackageType="APPL", CFBundleVersion=version,
                 CFBundleShortVersionString=version, CFBundleIconFile="Closure.icns", LSMinimumSystemVersion="14.0",
                 CFBundleDevelopmentRegion="zh_CN", CFBundleLocalizations=["zh_CN"], NSPrincipalClass="NSApplication",
                 NSHighResolutionCapable=True, LSUIElement=True)
