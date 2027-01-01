@@ -298,6 +298,81 @@ class CourseScheduleParserTest {
     }
 
     @Test
+    void calendarWinsOverPreambleAndKeepsQuotedParametersAndExceptionOrder() {
+        var entries = parser.parseLines(List.of(
+                "title,start", "ignored,not a date", "\uFEFFBEGIN:VCALENDAR",
+                "BEGIN:VEVENT", "STATUS:cancelled", "END:VEVENT",
+                "BEGIN:VEVENT", "SUMMARY;ALTREP=\"cid:part;1\":Lab\\; A",
+                "DTSTART:20260901T090000", "DURATION:PT45M",
+                "RRULE:FREQ=DAILY;UNTIL=20260903T090000",
+                "RDATE:20260902T090000,20260907T090000/20260907T094500",
+                "RDATE:20260905T090000", "EXDATE:20260902T090000,20260905T090000",
+                "END:VEVENT", "END:VCALENDAR"));
+
+        var first = LocalDateTime.of(2026, 9, 1, 9, 0);
+        assertEquals(List.of(first, first.plusDays(2), first.plusDays(6)),
+                entries.stream().map(CourseScheduleEntry::startsAt).toList());
+        for (var entry : entries) {
+            assertEquals("Lab; A", entry.title());
+            assertEquals(entry.startsAt().plusMinutes(45), entry.endsAt());
+        }
+    }
+
+    @Test
+    void offsetsAndNamedZonesRepresentTheSameInstant() {
+        var entries = parser.parseLines(List.of(
+                "BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;TZID=\"Asia/Shanghai\":20260805T090000",
+                "RDATE:20260805T010000Z,20260805T090000+0800,20260805T030000+0200",
+                "END:VEVENT", "END:VCALENDAR"));
+        assertEquals(1, entries.size());
+        assertEquals(LocalDateTime.ofInstant(java.time.Instant.parse("2026-08-05T01:00:00Z"),
+                ZoneId.systemDefault()), entries.getFirst().startsAt());
+    }
+
+    @Test
+    void recurrenceLimitsAreAppliedBeforeExplicitAdditions() {
+        var start = LocalDateTime.of(2026, 1, 1, 12, 0);
+        assertEquals(0, repeated("DAILY;COUNT=0").size());
+        var daily = repeated("DAILY");
+        assertEquals(366, daily.size());
+        assertEquals(start.plusYears(1), daily.getLast().startsAt());
+        var frequent = repeated("MINUTELY;COUNT=502");
+        assertEquals(500, frequent.size());
+        assertEquals(start.plusMinutes(499), frequent.getLast().startsAt());
+        var extra = parser.parseLines(List.of("BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART:20260101T120000",
+                "RRULE:FREQ=MINUTELY;COUNT=502", "RDATE:20260102T120000", "END:VEVENT", "END:VCALENDAR"));
+        assertEquals(501, extra.size());
+        assertEquals(start.plusDays(1), extra.getLast().startsAt());
+        assertEquals(500, repeated("WEEKLY;BYDAY=MO,TH;WKST=SU;COUNT=600").size());
+    }
+
+    private List<CourseScheduleEntry> repeated(String rule) {
+        return parser.parseLines(List.of("BEGIN:VCALENDAR", "BEGIN:VEVENT",
+                "DTSTART:20260101T120000", "RRULE:FREQ=" + rule, "END:VEVENT", "END:VCALENDAR"));
+    }
+
+    @Test
+    void invalidFieldsKeepTheirOriginalTableLineOrCalendarEventNumber() {
+        var calendar = assertThrows(IllegalArgumentException.class, () -> parser.parseLines(List.of(
+                "BEGIN:VCALENDAR", "BEGIN:VEVENT", "STATUS:CANCELLED", "END:VEVENT",
+                "BEGIN:VEVENT", "SUMMARY:Missing", "END:VEVENT", "END:VCALENDAR")));
+        assertEquals("第 2 个日历事件缺少 DTSTART", calendar.getMessage());
+        var table = assertThrows(IllegalArgumentException.class, () -> parser.parseLines(List.of(
+                "sep=,", "# comment", "title,start", "ok,2026-12-01 09:30", "bad,?")));
+        assertEquals("第 3 行时间格式无法识别：?", table.getMessage());
+    }
+
+    @Test
+    void preservesEscapedQuotesRangeSuffixAndEmptyTrailingColumn() {
+        var rows = parser.parseLines(List.of("# comment", "sep=;", "title;start;location;notes",
+                "\"Lab; \"\"A\"\"\";2/9/2026 1:20–2:15 PM;\"B;2\";"));
+        assertEquals(1, rows.size());
+        assertEquals(new CourseScheduleEntry("Lab; \"A\"", LocalDateTime.of(2026, 9, 2, 13, 20),
+                LocalDateTime.of(2026, 9, 2, 14, 15), CourseReminderType.CLASS, Duration.ofMinutes(15),
+                "B;2", ""), rows.getFirst());
+    }
+
+    @Test
     void readsGb18030CsvFiles(@TempDir Path tempDir) throws IOException {
         Path csv = tempDir.resolve("schedule.csv");
         String text = String.join(System.lineSeparator(),

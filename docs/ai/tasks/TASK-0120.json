@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0120",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "拆分课表解析、桌宠交互与 Lambda 会话管理，补齐边界回归",
+  "objective": "按用户要求评估主线，先提交重构计划，再分步降低日程、桌宠和工作台的耦合，验证合并版可运行并按项目规则回收可再生文件。",
+  "architecture": [
+    "Codex direct implementation。独立副本以已核对的 origin/main 为准，保留原开发目录的未提交工作。先记录规模、修改频率和行为边界，再按计划实施。",
+    "保留 CourseScheduleParser 的公开入口。表格日期、分隔行、日历属性和重复规则各自处理，事件仓库与表格解析共享行读取。",
+    "将桌面手势、闲聊定时与课表和一次性事件的生命周期移出 PetWindow。Swing 负责界面更新和免打扰呈现，文件读写及生成不占用界面线程。",
+    "Lambda 将会话列表的异步刷新、选择及资源所有权与工作台导航分离。使用类型明确的快照，保留临时聊天、持久会话和交接行为。",
+    "为新类明确映射已有受影响检查和新增的针对性测试。使用精确 base/head，检查真实窗口和离线启动，保留合并、交付及清理证据。"
+  ],
+  "non_goals": [
+    "不改交互文案、存储格式、提醒优先级、模型协议或资源，不迁移真实数据，不访问真实账户和付费服务。",
+    "不更换技术栈、改写稳定模块、发布到外部环境或覆盖本机正在使用的安装。保留用户素材、运行目录、源码副本和审查证据。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/refactoring-plan.md",
+    "docs/ai/test-scope.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "src/main/java/app/reminder/CourseScheduleParser.java",
+    "src/main/java/app/reminder/EventReminderRepository.java",
+    "src/main/java/app/reminder/ScheduleText.java",
+    "src/main/java/app/reminder/ScheduleTimes.java",
+    "src/main/java/app/reminder/IcsScheduleParser.java",
+    "src/main/java/app/reminder/IcsProperty.java",
+    "src/main/java/app/reminder/IcsRecurrence.java",
+    "src/main/java/app/ui/PetWindow.java",
+    "src/main/java/app/ui/PetPointer.java",
+    "src/main/java/app/ui/IdleChatter.java",
+    "src/main/java/app/ui/DesktopSchedule.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchSessions.java",
+    "src/main/java/app/ui/chat/WorkbenchSessionCell.java",
+    "src/test/java/app/reminder/CourseScheduleParserTest.java",
+    "src/test/java/app/reminder/EventReminderRepositoryTest.java",
+    "src/test/java/app/reminder/ScheduleTextTest.java",
+    "src/test/java/app/ui/PetPointerTest.java",
+    "src/test/java/app/ui/IdleChatterTest.java",
+    "src/test/java/app/ui/DesktopScheduleTest.java",
+    "src/test/java/app/ui/PetScheduleFixture.java",
+    "src/test/java/app/ui/chat/StartupGreetingWindowTest.java",
+    "src/test/java/app/ui/chat/PetWorkbenchDockTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchWindowTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "以可复核的数据说明优先级、边界、实施顺序、回退与清理标准。计划先于业务改动入库。",
+      "verification": "核对基线统计、文档链接和提交顺序。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "课表和事件共用分隔行读取。CSV、自由文本、XLSX 和 ICS 保留解析优先级、日期、时区、重复和异常行为。",
+      "verification": "运行受影响日程测试，增加引号、取消事件、例外日期、次数上限和错误定位等合成用例，对照基线输出。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "桌宠将指针状态、闲聊调度和日程所有权移交独立组件。保持拖拽与单击区分、停靠释放、免打扰和醒后补检顺序，关闭后不重启定时器或回填过期界面。",
+      "verification": "用可控输入和临时文件验证边界与资源释放，核查启动、拖动、停靠、问候与暂离窗口。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "工作台使用类型明确的会话快照和统一的会话生命周期。重排复用视图，保留草稿、选中项和临时聊天，过期刷新不覆盖当前状态，清空及删除仍分别确认。",
+      "verification": "检查 Lambda 会话、记忆、临时聊天、交接和删除场景，用真实窗口和隔离存储验证。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "新文件的测试范围可说明且覆盖对应行为。精确受审提交通过受影响工程检查并可离线启动。",
+      "verification": "复核影响计划、契约日志、单测、打包、实际窗口和启动日志。主线 CI、合并树一致性、交付和清理在合并后按冻结策略单独核验。"
+    }
+  ],
+  "risks": [
+    "本地日历格式和时区会影响解析，维持当前解释规则。",
+    "Swing、JavaFX 与后台任务的回调顺序敏感。隔离验证不代表真实休眠、在线模型、语音或用户产品验收。"
+  ],
+  "rollback": "按需要回退本任务的界面或日程提交及相应测试映射，或整体回退合并提交。重新执行受影响检查与交付，无需转换数据或清理用户目录。",
+  "review_budget": {
+    "max_diff_bytes": 245000
+  },
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ]
+}

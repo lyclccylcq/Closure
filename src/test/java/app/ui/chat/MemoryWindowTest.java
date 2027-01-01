@@ -89,6 +89,68 @@ class MemoryWindowTest {
         }
     }
 
+    @Test void refreshKeepsLiveEditorsAndRejectsInvalidatedResults() throws Exception {
+        var client = new Client();
+        try (var registry = new Conversations(temp.resolve("refresh"), () -> client)) {
+            registry.read(store -> {
+                store.ensure("focus", "进行中", "");
+                store.draft("focus", "保留这份草稿");
+                store.putSetting("active-session", "focus");
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+            var window = openWorkbench(registry, 900, 560);
+            try {
+                var list = fx(() -> (WorkbenchSessions) root(window).lookup("#workbench-sessions"));
+                await(() -> "保留这份草稿".equals(editor(root(window)).getText()));
+                var selected = fx(list::current);
+                var draft = fx(() -> editor(root(window)));
+                var changes = new ArrayList<WorkbenchSessions.Session>();
+                int start = fx(() -> list.getSelectionModel().getSelectedIndex());
+                registry.read(store -> store.ensure("added", "后来加入", "")).get(5, TimeUnit.SECONDS);
+                fx(() -> {
+                    list.currentProperty().addListener((p, before, after) -> changes.add(after));
+                    list.reload();
+                    return null;
+                });
+                await(() -> list.getItems().size() == 3);
+                assertNotEquals(start, fx(() -> list.getSelectionModel().getSelectedIndex()));
+                assertTrue(fx(changes::isEmpty));
+                assertSame(selected, fx(list::current));
+                assertSame(draft, fx(() -> editor(root(window))));
+                assertEquals("保留这份草稿", fx(draft::getText));
+
+                var temporary = fx(() -> {
+                    list.addTemporary();
+                    editor(root(window)).setText("只留在临时聊天");
+                    changes.clear();
+                    return list.current();
+                });
+                registry.read(store -> store.ensure("another", "再增加一项", "")).get(5, TimeUnit.SECONDS);
+                fx(() -> {
+                    list.reload();
+                    list.invalidateReload();
+                    return null;
+                });
+                // The registry's single I/O queue and then FX have both passed the stale result.
+                assertEquals("focus", registry.active().get(5, TimeUnit.SECONDS));
+                assertEquals(4, fx(() -> list.getItems().size()));
+                fx(() -> { list.reload(); return null; });
+                await(() -> list.getItems().size() == 5);
+                assertTrue(fx(changes::isEmpty));
+                assertSame(temporary, fx(list::current));
+                assertEquals("只留在临时聊天", fx(() -> editor(root(window)).getText()));
+                assertEquals("focus", registry.active().get(5, TimeUnit.SECONDS));
+                fx(() -> { list.reload(); list.close(); return null; });
+                registry.active().get(5, TimeUnit.SECONDS);
+                assertNull(fx(list::current));
+                assertTrue(fx(() -> list.getItems().isEmpty()));
+                assertTrue(client.calls.isEmpty());
+            } finally {
+                edt(() -> { window.dispose(); return null; });
+            }
+        }
+    }
+
     @Test void handoffsPersistInTheirProjectAndResumeWithoutReplacingDrafts() throws Exception {
         Client client = new Client();
         Path data = temp.resolve("handoff-db");

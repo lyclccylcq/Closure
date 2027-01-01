@@ -18,6 +18,10 @@
 
 项目分析的 `ChatProject*`、`ProjectReview*` 和专属样式使用 `project-review` 组，覆盖材料选择、差异、结构、回答和修改建议，以及工作台窗口。对话记录、声音和启动流程各自独立选测。
 
+桌宠的 `PetPointer` 选中坐标与手势单测和实际点击、拖动、停靠、陪练窗口。`IdleChatter` 的时间与可用性由离线计时测试覆盖。`DesktopSchedule` 选中日程模块、桌面日程单测以及免打扰和暂离窗口。单独改动该窗口的测试辅助类只选中对应窗口。课表与日历解析沿用 `reminder` 组。
+
+`WorkbenchSessions` 和 `WorkbenchSessionCell` 与工作台视图共用 `workbench-surface`、`memory-ui` 两组，覆盖列表重排、输入草稿、会话移除与恢复、记忆、排版和停靠。窗口测试使用临时存储和模拟客户端。
+
 角色卡、对话提示与 `ChatCadence` 使用 `dialogue` 组，验证请求、回复协议、朗读文本与对话窗口。项目分析有独立入口和请求，改对话措辞无需读取项目文件。涉及 `ChatService` 或记忆层时叠加会话与记忆检查。
 
 改动 `deploy/tts/qwen_runtime.py` 时运行 `test_qwen_voice_consistency`，使用合成模块验证分句、参考音色参数和音频分帧。无需下载模型或启动真实合成。
