@@ -40,6 +40,20 @@ class EventReminderRepositoryTest {
     }
 
     @Test
+    void loadsQuotedLegacyRowsWithAndWithoutAHeader() throws Exception {
+        var path = tempDir.resolve("events.csv");
+        var repository = new EventReminderRepository(path);
+        var entry = new EventReminderEntry("Lab \"集中\", A", LocalDateTime.of(2026, 8, 5, 13, 30), "请带上 A；B");
+        String line = "\"Lab \"\"集中\"\", A\";2026-08-05 13:30;请带上 A；B";
+        Files.writeString(path, line);
+        assertEquals(List.of(entry), repository.load());
+        Files.writeString(path, "event;remindAt;reminderText\n" + line);
+        assertEquals(List.of(entry), repository.load());
+        repository.save(List.of(entry));
+        assertEquals(List.of(entry), repository.load());
+    }
+
+    @Test
     void addsAndRemovesOneShotEventReminder() throws Exception {
         EventReminderRepository repository = new EventReminderRepository(tempDir.resolve("event-reminders.csv"));
         EventReminderEntry entry = new EventReminderEntry(
