@@ -61,6 +61,18 @@ class MacPackageTests(unittest.TestCase):
         self.assertIn("--sign", sign)
         self.assertEqual(("/usr/bin/codesign", "--verify", "--deep", "--strict", helper), verify)
 
+    def test_embedded_resume_keeps_its_existing_web_profile_across_host_changes(self):
+        with patch.object(mac, "run"), patch.object(mac, "IDENTIFIER", "another.host"):
+            mac.embed_helper(self.contents, self.source, self.work, self.source / "Resources/Attachment.js", "2.0")
+        helper = self.contents / "Helpers/ResumeAssistant.app/Contents"
+        identifier = plistlib.loads((helper / "Info.plist").read_bytes())["CFBundleIdentifier"]
+        self.assertEqual("local.closure.desktop.preview.resume", identifier)
+        native = mac.HOST.read_text(encoding="utf-8")
+        self.assertIn('app.bundleIdentifier == "' + identifier + '"', native)
+        self.assertIn("let profile = WKWebsiteDataStore.default()", native)
+        self.assertIn("Portals(batch: empty, dataStore: profile)", native)
+        self.assertNotIn("removeData(", native)
+
     def test_missing_or_linked_inputs_do_not_compile(self):
         file = self.source / "Resources/Attachment.js"
         file.unlink()

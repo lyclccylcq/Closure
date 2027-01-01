@@ -48,6 +48,10 @@ public final class PlatformClient {
         this.token = token;
     }
 
+    // Only the platform session store can pair this credential with its original endpoint.
+    String server() { return origin.toASCIIString(); }
+    String credential() { return token; }
+
     Map<String,Object> request(String method, String path, String json) {
         var builder = HttpRequest.newBuilder(origin.resolve("/api/" + path))
                 .timeout(Duration.ofSeconds(12)).header("Accept", "application/json");

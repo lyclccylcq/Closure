@@ -58,7 +58,9 @@ struct ClosureResumeHost: App {
     init() {
         let empty = Batch()
         batch = empty
-        portals = Portals(batch: empty, dataStore: .default())
+        // Reuse the embedded assistant's existing profile, including logins made before this upgrade.
+        let profile = WKWebsiteDataStore.default()
+        portals = Portals(batch: empty, dataStore: profile)
     }
 
     var body: some Scene {

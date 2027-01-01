@@ -3,6 +3,7 @@ package app.ui.chat;
 import app.platform.Evolve;
 import app.platform.Logos;
 import app.platform.PlatformClient;
+import app.platform.PlatformSessions;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Pos;
@@ -22,6 +23,8 @@ import java.util.function.Supplier;
 final class PlatformPane extends ComponentPane {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M/d  E", Locale.CHINA);
     private final boolean training;
+    private final PlatformSessions sessions;
+    private final CheckBox remember = new CheckBox("在这台 Mac 上记住登录");
     private final TextField server = new TextField();
     private final TextField username = new TextField();
     private final PasswordField secret = new PasswordField();
@@ -31,13 +34,18 @@ final class PlatformPane extends ComponentPane {
     private final VBox form;
     private Evolve evolve;
     private Logos logos;
-    private boolean busy, closed;
+    private boolean busy, closed, checked, saved;
     private boolean allLessons;
     private String query = "";
 
     PlatformPane(Tool tool, Runnable back) {
+        this(tool, back, PlatformSessions.local(tool == Tool.EVOLVE));
+    }
+
+    PlatformPane(Tool tool, Runnable back, PlatformSessions sessions) {
         super(tool, back);
         training = tool == Tool.EVOLVE;
+        this.sessions = sessions;
         if (!training) header.getChildren().add(button("website", "打开 Logos 网站 ↗", this::browse));
         header.getChildren().add(account);
         status.setId("platform-status");
@@ -66,15 +74,40 @@ final class PlatformPane extends ComponentPane {
         form = new VBox(10, label(training ? "训练计划" : "学习进度", "platform-title"), intro,
                 field("服务器地址", server));
         if (!training) form.getChildren().add(field("账号", username));
-        form.getChildren().addAll(field(training ? "访问口令" : "密码", secret), submit, hint,
-                label("仅在本次运行期间保持连接", "platform-quiet"));
+        form.getChildren().add(field(training ? "访问口令" : "密码", secret));
+        remember.setId("platform-remember");
+        remember.getStyleClass().add("platform-quiet");
+        remember.setSelected(sessions != null);
+        remember.setTooltip(new Tooltip(training ? "访问口令存入本机钥匙串，断开时移除。"
+                : "只保存有效会话，不保存密码。退出登录时移除。"));
+        if (sessions != null) form.getChildren().add(remember);
+        form.getChildren().addAll(submit, hint);
+        if (sessions == null) form.getChildren().add(label("仅在本次运行期间保持连接", "platform-quiet"));
         form.getStyleClass().add("platform-form");
         form.setMaxSize(420, Region.USE_PREF_SIZE);
         signIn("");
     }
 
     @Override void enter() {
-        if (!busy && connected()) refresh();
+        if (busy || closed) return;
+        if (connected()) { refresh(); return; }
+        if (!checked && sessions != null) {
+            checked = true;
+            run("正在恢复登录…", sessions::restore, restored -> {
+                if (restored == null) return;
+                server.setText(restored.server());
+                if (restored.expired()) {
+                    signIn("Logos 会话已到期，请重新登录。");
+                    return;
+                }
+                evolve = restored.evolve();
+                logos = restored.logos();
+                if (logos != null) username.setText(logos.username());
+                saved = true;
+                showAccount(false);
+                refresh();
+            });
+        }
     }
 
     @Override void leave() {
@@ -85,7 +118,7 @@ final class PlatformPane extends ComponentPane {
     @Override void dispose() {
         closed = true;
         leave();
-        if (logos != null) revoke(logos);
+        if (logos != null && !saved) revoke(logos);
         logos = null;
         evolve = null;
         body.getChildren().clear();
@@ -101,6 +134,7 @@ final class PlatformPane extends ComponentPane {
     private boolean connected() { return evolve != null || logos != null; }
 
     private void signIn(String message) {
+        saved = false;
         evolve = null;
         logos = null;
         query = "";
@@ -123,42 +157,60 @@ final class PlatformPane extends ComponentPane {
             return;
         }
         secret.clear();
-        if (training) {
-            record Connection(Evolve session, Evolve.Week week) {}
-            run("正在读取本周训练…", () -> {
-                var session = new Evolve(address, password);
-                return new Connection(session, session.week());
-            }, connection -> {
-                evolve = connection.session();
-                showAccount();
-                training(connection.week());
-            });
-        } else {
-            run("正在登录 Logos…", () -> Logos.login(address, user, password), session -> {
-                logos = session;
-                showAccount();
-                refresh();
-            });
-        }
+        boolean keep = sessions != null && remember.isSelected();
+        run(training ? "正在读取本周训练…" : "正在登录 Logos…", () -> {
+            Evolve plan = training ? new Evolve(address, password) : null;
+            Evolve.Week week = training ? plan.week() : null;
+            Logos study = training ? null : Logos.login(address, user, password);
+            boolean stored = false;
+            if (keep) {
+                try {
+                    if (training) sessions.remember(plan);
+                    else sessions.remember(study);
+                    stored = true;
+                } catch (PlatformSessions.Unavailable unavailable) {
+                    // The connection itself is valid. Keep it usable in this process.
+                }
+            }
+            return new Connection(plan, week, study, stored);
+        }, connection -> {
+            evolve = connection.evolve();
+            logos = connection.logos();
+            saved = connection.saved();
+            showAccount(keep && !saved);
+            if (training) training(connection.week());
+            else refresh();
+        });
     }
 
-    private void showAccount() {
+    private record Connection(Evolve evolve, Evolve.Week week, Logos logos, boolean saved) {}
+
+    private void showAccount(boolean saveFailed) {
         account.getChildren().setAll(button("refresh", "刷新", this::refresh),
                 button("disconnect", training ? "断开" : "退出登录", this::disconnect));
+        if (saveFailed) account.getChildren().add(0, label("未能保存，仅本次有效", "platform-note"));
     }
 
     private void disconnect() {
         var session = logos;
+        boolean forget = saved;
         signIn("");
         username.clear();
-        if (session != null) run("正在退出…", () -> {
-            try {
-                session.logout();
-                return "已退出 Logos。";
-            } catch (RuntimeException unavailable) {
-                return "本机已退出，暂时无法确认服务器是否撤销了会话。";
+        run("正在退出…", () -> {
+            String warning = forget ? forgetLogin() : "";
+            if (session != null) {
+                try { session.logout(); }
+                catch (RuntimeException unavailable) {
+                    return "暂时无法确认服务器是否撤销了会话。" + warning;
+                }
             }
+            return (training ? "已断开 Evolve。" : "已退出 Logos。") + warning;
         }, status::setText);
+    }
+
+    private String forgetLogin() {
+        try { sessions.clear(); return ""; }
+        catch (PlatformSessions.Unavailable unavailable) { return "未能完整移除本机登录记录，请检查钥匙串与目录权限。"; }
     }
 
     private void refresh() {
@@ -174,25 +226,31 @@ final class PlatformPane extends ComponentPane {
         account.setDisable(true);
         form.setDisable(true);
         status.setText(progress);
+        boolean hadSavedLogin = saved;
         Thread.startVirtualThread(() -> {
             try {
                 T value = job.get();
                 Platform.runLater(() -> {
                     if (closed) {
-                        if (value instanceof Logos session) revoke(session);
+                        if (value instanceof Connection c && c.logos() != null && !c.saved()) revoke(c.logos());
                         return;
                     }
                     ready();
                     success.accept(value);
                 });
             } catch (RuntimeException e) {
+                boolean rejected = e instanceof PlatformClient.Problem p && p.needsLogin();
+                String warning = rejected && hadSavedLogin ? forgetLogin() : "";
                 Platform.runLater(() -> {
                     if (closed) return;
                     ready();
-                    String message = e instanceof PlatformClient.Problem p ? p.getMessage() : "无法读取平台数据，请检查服务版本。";
-                    if (e instanceof PlatformClient.Problem p && p.needsLogin()) {
-                        if (logos != null) revoke(logos);
-                        signIn(message);
+                    String message = e instanceof PlatformClient.Problem || e instanceof PlatformSessions.Unavailable
+                            ? e.getMessage() : "无法读取平台数据，请检查服务版本。";
+                    if (rejected) {
+                        signIn(message + warning);
+                    } else if (e instanceof PlatformSessions.Unavailable) {
+                        checked = false;
+                        status.setText(message + " 返回会话后再进入可重试。");
                     } else if (connected()) {
                         body.getChildren().setAll(status);
                         status.setText(message + " 请刷新核对最新状态。");

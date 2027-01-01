@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0119",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "在本机保留 Evolve 和 Logos 登录，沿用内置简历助手的网页登录",
+  "objective": "按用户确认的方案，Evolve 与 Logos 在本机重新启动或升级后自动恢复有效连接，账号信息不进入仓库。升级继续使用现有内置简历助手的浏览器数据。",
+  "architecture": [
+    "Codex 在独立副本实现。macOS 钥匙串分开保存 Evolve 口令和 Logos 会话，不保存 Logos 密码。普通配置放在用户主目录的 .closure/accounts 下。保存内容绑定平台与原始服务器。",
+    "只有主动进入组件才异步尝试恢复。普通关闭不撤销保留的会话，主动退出或凭据失效时移除对应登录。网络波动和存储故障应可区分。",
+    "保持内置简历助手当前的应用标识与持久 WebKit 存储，不读取或复制旧网页凭据。保留单一 Mac 应用交付和离线验证。"
+  ],
+  "non_goals": [
+    "不改变服务端授权与登录有效期，不保存 Logos 密码，不同步到云端、仓库、聊天和记忆。",
+    "不迁移旧的独立简历应用数据，不操作真实账号、招聘网站、简历或线上模型，不修改语音与聊天业务。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/platform/PlatformSessions.java",
+    "src/main/java/app/platform/PlatformKeychain.java",
+    "src/main/java/app/platform/PlatformClient.java",
+    "src/main/java/app/platform/Logos.java",
+    "src/main/java/app/platform/Evolve.java",
+    "src/main/java/app/platform/ResumeAssistant.java",
+    "src/main/java/app/ui/chat/PlatformPane.java",
+    "src/main/java/app/ui/chat/WorkbenchComponents.java",
+    "src/test/java/app/platform/PlatformSessionsTest.java",
+    "src/test/java/app/platform/PlatformClientTest.java",
+    "src/test/java/app/platform/ResumeAssistantTest.java",
+    "src/test/java/app/ui/chat/PlatformPaneTest.java",
+    "scripts/macos/ResumeHost.swift",
+    "scripts/package_macos.py",
+    "scripts/tests/test_package_macos.py",
+    "docs/user-guide.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "在本机记住首次成功的登录并在后续进入相应组件时恢复。普通退出不会注销已记住的 Logos 会话。",
+      "verification": "使用模拟服务重建页面核对两个平台的会话和自动读取，不重发密码、登录或执行写操作。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "口令与会话按平台和服务器隔离。普通文件、进程参数及诊断不含凭据。主动退出删除对应本地登录，过期要求重新登录，暂时网络故障可重试。",
+      "verification": "用隔离测试数据检查钥匙串读写、普通文件权限与内容、篡改地址、过期、退出、服务错误和存储不可用。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "升级保持内置简历助手原应用身份和默认持久存储。当前登录与独立旧助手互不覆盖。",
+      "verification": "打包测试和本机实际交付对照助手标识、浏览器存储和包内容，不触碰真实账号。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "说明首次登录、主动退出、离线和过期行为，合并后交付可运行的单一 Mac 应用。",
+      "verification": "核查指南、影响计划、构建与窗口证据。合并后验证主线、签名和启动。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "之前仅保留在内存里的凭据无法找回。网站和服务可自行使登录失效。钥匙串不可用时仅保留本次连接。"
+  ],
+  "rollback": "主动断开或退出后清理相应平台登录。如需回退界面，可恢复旧版本程序，保留用户目录与网页登录资料。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}

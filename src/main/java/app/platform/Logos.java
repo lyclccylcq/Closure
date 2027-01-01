@@ -17,19 +17,25 @@ public final class Logos {
     public static final String WEBSITE = "https://lyclccylcq.github.io/Logos/";
     private final PlatformClient client;
     private final String username;
+    private final long expiresAt;
 
-    private Logos(PlatformClient client, String username) {
-        this.client = client;
-        this.username = username;
+    Logos(String origin, String token, String username, long expiresAt) {
+        if (!token.matches("[A-Za-z0-9_-]{43}") || expiresAt <= System.currentTimeMillis())
+            throw JsonReader.invalid();
+        this.client = new PlatformClient(origin, token);
+        this.username = text(username);
+        this.expiresAt = expiresAt;
     }
+
+    PlatformClient client() { return client; }
+    long expiresAt() { return expiresAt; }
 
     public static Logos login(String origin, String username, String password) {
         var response = new PlatformClient(origin, null).request("POST", "auth/login",
                 "{\"username\":" + quote(username.strip()) + ",\"password\":" + quote(password) + "}");
         String token = text(response.get("token"));
-        if (!token.matches("[A-Za-z0-9_-]{43}") || !(response.get("expiresAt") instanceof BigDecimal expiry)
-                || expiry.longValueExact() <= System.currentTimeMillis()) throw JsonReader.invalid();
-        return new Logos(new PlatformClient(origin, token), text(response.get("username")));
+        if (!(response.get("expiresAt") instanceof BigDecimal expiry)) throw JsonReader.invalid();
+        return new Logos(origin, token, text(response.get("username")), expiry.longValueExact());
     }
 
     public String username() { return username; }

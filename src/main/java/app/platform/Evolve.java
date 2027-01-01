@@ -16,6 +16,8 @@ public final class Evolve {
         client = new PlatformClient(origin, token.strip());
     }
 
+    PlatformClient client() { return client; }
+
     public record Day(LocalDate date, String name, String focus, String type, boolean today,
                       boolean past, boolean cancelled, boolean active, boolean done) {
         public boolean editable() {
