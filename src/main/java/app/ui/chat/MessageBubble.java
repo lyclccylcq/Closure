@@ -4,6 +4,7 @@ import app.chat.model.ChatMessage;
 import app.chat.model.MessageRole;
 import app.ui.UiFonts;
 import javafx.beans.binding.Bindings;
+import javafx.embed.swing.SwingFXUtils;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
@@ -11,6 +12,7 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Circle;
 import java.util.Objects;
 
 final class MessageBubble extends HBox {
@@ -75,18 +77,22 @@ final class MessageBubble extends HBox {
         return label;
     }
 
-    // Share one 2x image between rows so Retina screens keep the wing and tail.
+    // Share one decoded portrait across messages. Each view needs its own clip node.
     private static final class AssistantAvatar {
         private static final int PIXELS = 2 * ChatStyles.AVATAR_SIZE;
-        static final Image IMAGE = new Image(Objects.requireNonNull(
-                MessageBubble.class.getResource(MessageRole.CLOSURE.getAvatarPath())).toExternalForm(),
-                PIXELS, PIXELS, true, true);
+        static final Image IMAGE = WorkbenchAssets.portraits().avatar()
+                .<Image>map(source -> SwingFXUtils.toFXImage(source, null))
+                .orElseGet(() -> new Image(Objects.requireNonNull(
+                        MessageBubble.class.getResource(MessageRole.CLOSURE.getAvatarPath())).toExternalForm(),
+                        PIXELS, PIXELS, true, true));
     }
 
     private static ImageView createAvatarView() {
         ImageView avatar = new ImageView(AssistantAvatar.IMAGE);
         avatar.setFitWidth(ChatStyles.AVATAR_SIZE);
         avatar.setFitHeight(ChatStyles.AVATAR_SIZE);
+        double radius = ChatStyles.AVATAR_SIZE / 2.0;
+        avatar.setClip(new Circle(radius, radius, radius));
         avatar.setPreserveRatio(true);
         avatar.setSmooth(true);
         return avatar;

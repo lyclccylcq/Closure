@@ -1,5 +1,9 @@
 package app.ui.chat;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,7 +18,7 @@ import java.util.Set;
 /** Only curated local UI data is read; plugin scripts, fonts and voice clips are never loaded. */
 final class WorkbenchAssets {
     private static final Set<String> KEYS = Set.of("new-session", "folder-open", "folder-closed", "brand", "refresh", "more", "settings-bat",
-            "memory", "reset-watch", "add-project", "read-only");
+            "memory", "reset-watch", "add-project", "read-only", "avatar");
     private final Path root;
     private final Properties manifest = new Properties();
     private final Map<String, Optional<Path>> verified = new HashMap<>();
@@ -33,6 +37,38 @@ final class WorkbenchAssets {
         String override = System.getProperty("closure.workbenchThemeDirectory");
         return new WorkbenchAssets(override == null || override.isBlank()
                 ? Path.of(System.getProperty("user.home"), ".closure/assets/workbench/accents") : Path.of(override));
+    }
+
+    static WorkbenchAssets portraits() {
+        String override = System.getProperty("closure.workbenchAvatarDirectory");
+        return new WorkbenchAssets(override == null || override.isBlank()
+                ? Path.of(System.getProperty("user.home"), ".closure/assets/workbench/avatar") : Path.of(override));
+    }
+
+    // Only the explicitly selected square should reach the chat, even for a larger source PNG.
+    Optional<BufferedImage> avatar() {
+        return path("avatar").flatMap(file -> {
+            try (var stream = Files.newInputStream(file);
+                 var input = new MemoryCacheImageInputStream(stream)) {
+                int x = Integer.parseInt(manifest.getProperty("avatar.x"));
+                int y = Integer.parseInt(manifest.getProperty("avatar.y"));
+                int size = Integer.parseInt(manifest.getProperty("avatar.size"));
+                if (x < 0 || y < 0 || size < ChatStyles.AVATAR_SIZE || size > 512) return Optional.empty();
+                var reader = ImageIO.getImageReadersByFormatName("png").next();
+                try {
+                    reader.setInput(input, true, true);
+                    int width = reader.getWidth(0), height = reader.getHeight(0);
+                    if (width > 4096 || height > 4096 || x > width - size || y > height - size) return Optional.empty();
+                    var params = reader.getDefaultReadParam();
+                    params.setSourceRegion(new Rectangle(x, y, size, size));
+                    return Optional.of(reader.read(0, params));
+                } finally {
+                    reader.dispose();
+                }
+            } catch (java.io.IOException | RuntimeException invalid) {
+                return Optional.empty();
+            }
+        });
     }
 
     synchronized Optional<Path> path(String key) {

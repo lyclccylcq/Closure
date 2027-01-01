@@ -1,6 +1,18 @@
 # Lambda 主题素材
 
-助手消息使用独立的透明 [Q 版头像](../../src/main/resources/images/closure-chibi.png)，由 ImageGen 参考仓库中的 `char_4228_closure_2.png` 重绘，按 160 × 160 导出，用于 40 像素的聊天头像。桌宠右键菜单的 Lambda 与应用图标沿用[黑白小蝙蝠](../../src/main/resources/images/closure-bat.png)。
+助手消息使用 40 像素的圆形头像，默认显示[可露希尔立绘](../../src/main/resources/images/char_4228_closure_2.png)。桌宠右键菜单的 Lambda 与应用图标沿用[黑白小蝙蝠](../../src/main/resources/images/closure-bat.png)。
+
+可以在 `~/.closure/assets/workbench/avatar` 放置个人头像 `avatar.png` 和 `theme.properties`。也可通过 `-Dclosure.workbenchAvatarDirectory` 指定独立目录。下面的示例选取原图左上角的 100 像素见方区域。将哈希替换为原图的 SHA-256 小写十六进制值，保存后重启应用。
+
+```properties
+asset.avatar.file=avatar.png
+asset.avatar.sha256=<sha256>
+avatar.x=0
+avatar.y=0
+avatar.size=100
+```
+
+坐标从左上角开始，以像素计。PNG 文件上限为 1 MiB，宽高均不超过 4096 像素，选区边长为 40 至 512 像素。聊天只加载指定区域，原图保存在本机。素材缺失、校验失败或选区越界时使用随包立绘。
 
 Lambda 沿用简中字体，采用紫色切角按钮、蓝青会话选中态和轻量扫描线。未选项目时显示灰色文件夹，打开后变黄。收起侧栏时可用标题栏的圆形加号新建会话。图标来自固定公开版本 [dsh-closure-skin · e26d58d](https://github.com/fengshiyangrouguan/dsh-closure-skin/tree/e26d58d2042b88efdb2a66b93a8edb30a68a524a)。设置按钮采用其中的 `src/icons/perm-full.png` 小蝙蝠。
 
