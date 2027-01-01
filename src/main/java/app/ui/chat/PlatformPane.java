@@ -96,6 +96,10 @@ final class PlatformPane extends ComponentPane {
             run("正在恢复登录…", sessions::restore, restored -> {
                 if (restored == null) return;
                 server.setText(restored.server());
+                if (restored.expired()) {
+                    signIn("Logos 会话已到期，请重新登录。");
+                    return;
+                }
                 evolve = restored.evolve();
                 logos = restored.logos();
                 if (logos != null) username.setText(logos.username());
@@ -244,6 +248,9 @@ final class PlatformPane extends ComponentPane {
                             ? e.getMessage() : "无法读取平台数据，请检查服务版本。";
                     if (rejected) {
                         signIn(message + warning);
+                    } else if (e instanceof PlatformSessions.Unavailable) {
+                        checked = false;
+                        status.setText(message + " 返回会话后再进入可重试。");
                     } else if (connected()) {
                         body.getChildren().setAll(status);
                         status.setText(message + " 请刷新核对最新状态。");

@@ -72,7 +72,10 @@ public class PlatformSessionsTest {
         assertEquals(PlatformClientTest.TOKEN, logos.logos().client().credential());
         assertNull(logos.evolve());
         assertFalse(evolve.toString().contains(ACCESS));
-        assertNull(study.restore(EXPIRY));
+        var expired = study.restore(EXPIRY);
+        assertTrue(expired.expired());
+        assertEquals(SERVER, expired.server());
+        assertNull(study.restore());
         assertNull(second.value);
         assertFalse(Files.exists(dir.resolve("logos.properties")));
         assertNotNull(training.restore());

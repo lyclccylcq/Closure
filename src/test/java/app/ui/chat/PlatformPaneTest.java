@@ -90,7 +90,15 @@ class PlatformPaneTest {
             fx(() -> { offline.dispose(); return null; });
             status.set(200);
             var study = openFixture(false, id);
-            await(() -> study.lookup("#platform-progress") != null);
+            await(() -> study.lookup("#platform-list") != null);
+            fx(() -> {
+                // This isolated scene has no Stage to trigger the virtualized list's first layout.
+                study.applyCss();
+                study.layout();
+                assertNotNull(study.lookup("#platform-progress"));
+                assertEquals(3, ((ListView<?>) study.lookup("#platform-list")).getItems().size());
+                return null;
+            });
             assertEquals(1, logins.get());
             assertEquals(0, logouts.get());
             fx(() -> { ((Button) study.lookup("#platform-disconnect")).fire(); return null; });

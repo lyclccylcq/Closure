@@ -27,6 +27,7 @@ public final class PlatformSessions {
     }
 
     public record Restored(String server, Evolve evolve, Logos logos) {
+        public boolean expired() { return evolve == null && logos == null; }
         @Override public String toString() { return "Restored[redacted]"; }
     }
 
@@ -128,9 +129,9 @@ public final class PlatformSessions {
                 properties.load(new ByteArrayInputStream(settings));
                 String server = properties.getProperty("server");
                 long expiresAt = Long.parseLong(properties.getProperty("expiresAt"));
-                if (!training && expiresAt <= now) {
+                if (!training && expiresAt <= Math.max(now, System.currentTimeMillis())) {
                     clear();
-                    return null;
+                    return new Restored(server, null, null);
                 }
                 String token = new String(Base64.getUrlDecoder().decode(parts[1]), UTF_8);
                 if (training) return new Restored(server, new Evolve(server, token), null);
