@@ -47,7 +47,7 @@ python3 -I "$HOME/Library/Application Support/Closure/Desktop/launch_installed.p
 
 ### 打包 macOS 应用
 
-已打包的「可露希尔.app」自带 Java 运行环境和简历助手，双击就能启动。应用图标和桌宠右键菜单中的 Lambda 使用黑白小蝙蝠。Lambda 聊天里的可露使用眨眼的 Q 版头像。
+已打包的「可露希尔.app」自带 Java 运行环境和简历助手，双击就能启动。应用图标和桌宠右键菜单中的 Lambda 使用黑白小蝙蝠。Lambda 聊天里的可露使用圆形头像，优先显示[本机头像](art/README.md)，未设置时显示随包立绘。
 
 自行打包需要 macOS 14 或更高版本、JDK 21、Xcode 命令行工具和本机可信的 ResumeBatch 源工程。该工程未随公开仓库分发。先按上节安装当前版本，再运行以下命令。
 

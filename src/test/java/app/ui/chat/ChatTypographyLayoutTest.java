@@ -155,18 +155,35 @@ class ChatTypographyLayoutTest {
         var rows = view().lookupAll(".assistant-message-row");
         assertTrue(rows.size() >= 2);
         var image = ((ImageView) rows.iterator().next().lookup("ImageView")).getImage();
-        assertTrue(image.getUrl().endsWith("/images/closure-chibi.png"));
-        assertFalse(image.isError());
-        assertTrue(image.getWidth() >= 2 * ChatStyles.AVATAR_SIZE);
-        assertEquals(image.getWidth(), image.getHeight());
-        assertEquals(0, image.getPixelReader().getArgb(0, 0) >>> 24);
         for (var row : rows) {
             var avatar = (ImageView) row.lookup("ImageView");
             assertSame(image, avatar.getImage());
-            assertEquals(ChatStyles.AVATAR_SIZE, avatar.getFitWidth());
-            assertEquals(ChatStyles.AVATAR_SIZE, avatar.getFitHeight());
+            assertPortrait(avatar);
         }
     }
+
+    static void assertPortrait(ImageView avatar) {
+        assertTrue(avatar.isVisible());
+        assertEquals(ChatStyles.AVATAR_SIZE, avatar.getFitWidth());
+        assertEquals(ChatStyles.AVATAR_SIZE, avatar.getFitHeight());
+        var clip = assertInstanceOf(javafx.scene.shape.Circle.class, avatar.getClip());
+        assertEquals(ChatStyles.AVATAR_SIZE / 2.0, clip.getRadius());
+        assertEquals(clip.getRadius(), clip.getCenterX());
+        assertEquals(clip.getRadius(), clip.getCenterY());
+        var image = avatar.getImage();
+        assertFalse(image.isError());
+        assertEquals(image.getWidth(), image.getHeight());
+        WorkbenchAssets.portraits().avatar().ifPresentOrElse(source -> {
+            assertEquals(source.getWidth(), image.getWidth());
+            int mid = source.getWidth() / 2;
+            assertEquals(source.getRGB(mid, mid), image.getPixelReader().getArgb(mid, mid));
+        }, () -> {
+            assertTrue(image.getUrl().endsWith("/images/char_4228_closure_2.png"));
+            assertTrue(image.getWidth() >= 2 * ChatStyles.AVATAR_SIZE);
+            assertEquals(0, image.getPixelReader().getArgb(0, 0) >>> 24);
+        });
+    }
+
     private static ConversationHistory.Turn turn(long id, String user, String answer) {
         return new ConversationHistory.Turn(id, user, "", new AssistantReply(answer, "示例", SpeechEmotion.NEUTRAL));
     }

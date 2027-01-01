@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0117",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "Lambda 聊天使用本机圆形头像与常规角色立绘",
+  "objective": "按用户指定使用本机头像中的黑色涂鸦与白色圆底，在聊天消息中替换夸张的 Q 版大头。仅处理工作台的助手头像。",
+  "architecture": [
+    "复用 WorkbenchAssets 的本地 PNG 校验和聊天行间共享图像机制。仅解码指定的正方形头像区域，在 JavaFX 中显示圆形头像。",
+    "原始素材留在本地，未配置或校验失败时使用已有常规立绘。由 Codex 直接实现和复核，在独立副本构建并离线检查 Mac 窗口。"
+  ],
+  "non_goals": [
+    "保持小蝙蝠、桌宠、用户消息、会话与记忆、语音、简历助手入口不变。",
+    "不生成新画作，不公开用户提供的原始素材，不连接真实模型。"
+  ],
+  "allowed_paths": [
+    "src/main/java/app/chat/model/MessageRole.java",
+    "src/main/java/app/ui/chat/MessageBubble.java",
+    "src/main/java/app/ui/chat/WorkbenchAssets.java",
+    "src/test/java/app/ui/chat/ChatTypographyLayoutTest.java",
+    "src/test/java/app/ui/chat/WorkbenchArtWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchAssetsTest.java",
+    "docs/user-guide.md",
+    "docs/art/README.md"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "仅显示指定的圆形本地头像，不显示源图的其他内容。保留 40 像素布局、清晰度和多行共享读取。",
+      "verification": "用合成素材核对选区与圆形显示，并在隔离工作台用本地素材核对真实显示。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "素材缺失、格式损坏、校验失败或选区越界时安全回退到常规角色图，不使用原有 Q 版大头。",
+      "verification": "素材单测、原生窗口的回退与消息行断言、核查打包资源。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "不公开本机图像，不改动其他入口及业务流程，可构建启动。",
+      "verification": "审查变动文件与文档，执行相关构建和 Mac 窗口测试。合并后核实主线 CI 和可运行应用。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "本地素材只在配置了头像的用户目录中生效，其他用户看到随包常规立绘。"
+  ],
+  "rollback": "停用本机头像目录后重启即可使用随包立绘。要恢复上一版界面可运行原版应用。",
+  "review_budget": {
+    "max_diff_bytes": 100000
+  }
+}
