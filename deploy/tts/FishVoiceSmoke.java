@@ -1,6 +1,7 @@
 package app.voice;
 
 import app.service.AudioPlayerService;
+import app.service.SpeechService;
 import app.voice.model.FileTtsAudioResult;
 import app.voice.model.TtsRequest;
 import javafx.application.Platform;
@@ -27,6 +28,8 @@ public final class FishVoiceSmoke {
                 FishAudioConfig config = checkedConfig();
                 System.out.println("{\"status\":\"CONFIGURED\",\"model_requested\":\"" + config.getModel()
                         + "\",\"scope\":\"local format only; authentication unverified\",\"cloud_requests\":0}");
+            } else if (args.length == 1 && args[0].equals("--listen")) {
+                listen();
             } else if (args.length == 2 && args[0].equals("--render")) {
                 render(Path.of(args[1]).toAbsolutePath());
             } else if (args.length == 2 && args[0].equals("--fixed-replay")) {
@@ -34,7 +37,7 @@ public final class FishVoiceSmoke {
             } else if (args.length == 2 && args[0].equals("--playback")) {
                 playback(Path.of(args[1]).toAbsolutePath());
             } else {
-                throw new IllegalArgumentException("Use --check, --render output.wav, --fixed-replay output.wav, or --playback generated.wav");
+                throw new IllegalArgumentException("Use --check, --listen, --render output.wav, --fixed-replay output.wav, or --playback generated.wav");
             }
         } catch (Exception failure) {
             Throwable cause = failure;
@@ -49,6 +52,22 @@ public final class FishVoiceSmoke {
             if (args.length > 0 && args[0].equals("--playback")) Platform.exit();
         }
         System.exit(exit);
+    }
+
+    /** Explicit one-shot listening test. No chat request, history, fixed cache or exported recording. */
+    private static void listen() throws Exception {
+        var config = checkedConfig();
+        if (!FishAudioConfig.FREE_MODEL.equals(config.getModel())) {
+            throw new VoiceSynthesisException("试听仅允许免费版 " + FishAudioConfig.FREE_MODEL + "。");
+        }
+        System.out.println((config.isStreaming() ? "优化版 · balanced" : "原版 · normal") + "  " + TEXT);
+        var service = SpeechService.forFish(config);
+        try {
+            service.speak(TEXT, config.getVoiceProfile()).get(config.getRequestTimeout().toSeconds() + 60, TimeUnit.SECONDS);
+        } finally {
+            service.stop();
+            if (!config.isStreaming()) Platform.exit();
+        }
     }
 
     private static FishAudioConfig checkedConfig() {

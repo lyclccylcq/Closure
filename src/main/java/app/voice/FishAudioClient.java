@@ -13,6 +13,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -20,9 +23,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** One complete hosted WAV per utterance; no synthesis on readiness and no automatic retries. */
+/** One hosted request per utterance. Fixed phrases always keep their original WAV identity. */
 public final class FishAudioClient implements VoiceSynthesisClient {
     static final int MAX_WAV_BYTES = 32 * 1024 * 1024;
+    private static final int SAMPLE_RATE = 44_100;
+    private static final int PCM_BLOCK_BYTES = 16 * 1024;
+    private static final int MAX_PENDING_BLOCKS = 256;
     private static final long FISH_STREAM_DATA_SIZE = 0xffff_ff00L;
     private final FishAudioConfig config;
     private final HttpClient httpClient;
@@ -79,6 +85,25 @@ public final class FishAudioClient implements VoiceSynthesisClient {
 
     @Override
     public CompletableFuture<TtsAudioResult> synthesize(TtsRequest request) {
+        return send(request, false, this::receiveWav);
+    }
+
+    @Override
+    public boolean supportsPcmStreaming() { return config.isStreaming(); }
+
+    @Override
+    public CompletableFuture<Void> synthesizePcm(TtsRequest request, PcmSink sink) {
+        Objects.requireNonNull(sink, "sink");
+        if (!supportsPcmStreaming()) return VoiceSynthesisClient.super.synthesizePcm(request, sink);
+        return send(request, true, (response, length, completion) -> receivePcm(response, length, completion, sink));
+    }
+
+    @FunctionalInterface
+    private interface Receiver<T> {
+        void read(HttpResponse<InputStream> response, long length, CompletableFuture<T> completion) throws IOException;
+    }
+
+    private <T> CompletableFuture<T> send(TtsRequest request, boolean pcm, Receiver<T> receiver) {
         Objects.requireNonNull(request, "request");
         if (request.getText().codePointCount(0, request.getText().length()) > 2000) {
             return CompletableFuture.failedFuture(new VoiceSynthesisException("Fish 单次朗读不能超过 2000 字。"));
@@ -88,10 +113,11 @@ public final class FishAudioClient implements VoiceSynthesisClient {
                 .header("Authorization", "Bearer " + config.getApiKey())
                 .header("model", config.getModel())
                 .header("Content-Type", "application/json; charset=utf-8")
-                .header("Accept", "audio/wav")
-                .POST(HttpRequest.BodyPublishers.ofString(requestJson(request.getText()), StandardCharsets.UTF_8))
+                .header("Accept", pcm ? "audio/pcm, application/octet-stream" : "audio/wav")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        requestJson(request.getText(), config.getReferenceId(), pcm), StandardCharsets.UTF_8))
                 .build();
-        CompletableFuture<TtsAudioResult> completion = new CompletableFuture<>();
+        CompletableFuture<T> completion = new CompletableFuture<>();
         AtomicReference<InputStream> body = new AtomicReference<>();
         System.out.println("CLOSURE_FISH_SYNTHESIS_REQUEST");
         CompletableFuture<HttpResponse<InputStream>> headers = httpClient.sendAsync(httpRequest,
@@ -117,28 +143,11 @@ public final class FishAudioClient implements VoiceSynthesisClient {
                 return;
             }
             Thread.ofVirtual().name("fish-audio-response").start(() -> {
-                Path temporary = null;
                 try (stream) {
                     if (response.statusCode() != 200) throw statusError(response.statusCode());
                     long declaredLength = response.headers().firstValueAsLong("Content-Length").orElse(-1);
                     if (declaredLength > MAX_WAV_BYTES) throw invalidAudio("音频超过大小上限");
-                    byte[] wav = readBounded(stream, completion);
-                    if (declaredLength >= 0 && declaredLength != wav.length) throw invalidAudio("HTTP 音频长度不完整");
-                    WavHeader header = new WavHeader(wav);
-                    try {
-                        validateWav(wav, header);
-                    } catch (VoiceSynthesisException invalid) {
-                        System.out.println("CLOSURE_FISH_WAV_REJECTED bytes=" + wav.length + header.diagnostics());
-                        throw invalid;
-                    }
-                    if (header.dataSize == FISH_STREAM_DATA_SIZE) {
-                        System.out.println("CLOSURE_FISH_WAV_PLACEHOLDER_NORMALIZED bytes=" + wav.length + header.diagnostics());
-                    }
-                    if (completion.isDone()) return;
-                    temporary = temporaryDirectory == null ? Files.createTempFile("closure-fish-", ".wav")
-                            : Files.createTempFile(temporaryDirectory, "closure-fish-", ".wav");
-                    Files.write(temporary, wav);
-                    if (completion.complete(new FileTtsAudioResult(temporary))) temporary = null;
+                    receiver.read(response, declaredLength, completion);
                 } catch (VoiceSynthesisException exception) {
                     completion.completeExceptionally(exception);
                 } catch (Exception exception) {
@@ -146,11 +155,112 @@ public final class FishAudioClient implements VoiceSynthesisClient {
                     completion.completeExceptionally(new VoiceSynthesisException("读取 Fish 语音响应失败，请稍后手动重试。"));
                 } finally {
                     body.compareAndSet(stream, null);
-                    deleteQuietly(temporary);
                 }
             });
         });
         return completion;
+    }
+
+    private void receiveWav(HttpResponse<InputStream> response, long declaredLength,
+                            CompletableFuture<TtsAudioResult> completion) throws IOException {
+        InputStream stream = response.body();
+        Path temporary = null;
+        try {
+            byte[] wav = readBounded(stream, completion);
+            if (declaredLength >= 0 && declaredLength != wav.length) throw invalidAudio("HTTP 音频长度不完整");
+            WavHeader header = new WavHeader(wav);
+            try {
+                validateWav(wav, header);
+            } catch (VoiceSynthesisException invalid) {
+                System.out.println("CLOSURE_FISH_WAV_REJECTED bytes=" + wav.length + header.diagnostics());
+                throw invalid;
+            }
+            if (header.dataSize == FISH_STREAM_DATA_SIZE) {
+                System.out.println("CLOSURE_FISH_WAV_PLACEHOLDER_NORMALIZED bytes=" + wav.length + header.diagnostics());
+            }
+            if (completion.isDone()) return;
+            temporary = temporaryDirectory == null ? Files.createTempFile("closure-fish-", ".wav")
+                    : Files.createTempFile(temporaryDirectory, "closure-fish-", ".wav");
+            Files.write(temporary, wav);
+            if (completion.complete(new FileTtsAudioResult(temporary))) temporary = null;
+        } finally {
+            deleteQuietly(temporary);
+        }
+    }
+
+    private static void receivePcm(HttpResponse<InputStream> response, long length,
+                                   CompletableFuture<Void> completion, PcmSink sink) throws IOException {
+        checkPcmHeaders(response);
+        if (length == 0 || (length > 0 && (length & 1) != 0)) throw invalidAudio("PCM 长度无效");
+        InputStream stream = response.body();
+        byte[] buffer = new byte[PCM_BLOCK_BYTES];
+        // Check for a mislabelled container even if the signature crosses HTTP chunks.
+        int count = stream.readNBytes(buffer, 0, 12);
+        if (count >= 12 && tag(buffer, 0, "RIFF") && tag(buffer, 8, "WAVE")) {
+            throw invalidAudio("收到 WAV 文件而非 PCM");
+        }
+        readFrames(stream, length, completion, sink, buffer, count);
+    }
+
+    private static void checkPcmHeaders(HttpResponse<?> response) {
+        String[] fields = response.headers().firstValue("Content-Type").orElse("application/octet-stream")
+                .toLowerCase(Locale.ROOT).split(";", -1);
+        String type = fields[0].trim();
+        if (!type.equals("audio/pcm") && !type.equals("audio/x-pcm") && !type.equals("application/octet-stream")) {
+            throw invalidAudio("未收到 PCM 音频");
+        }
+        // Raw PCM has no container to tell the player about a changed rate or channel count.
+        for (int i = 1; i < fields.length; i++) {
+            String[] pair = fields[i].trim().split("=", 2);
+            if (pair.length != 2) continue;
+            String value = pair[1].trim().replace("\"", "");
+            boolean valid = switch (pair[0].trim()) {
+                case "rate", "sample_rate" -> Integer.toString(SAMPLE_RATE).equals(value);
+                case "channels" -> "1".equals(value);
+                case "bits", "bit_depth" -> "16".equals(value);
+                default -> true;
+            };
+            if (!valid) throw invalidAudio("PCM 格式与请求不符");
+        }
+    }
+
+    private static void readFrames(InputStream stream, long length, CompletableFuture<Void> completion,
+                                   PcmSink sink, byte[] buffer, int count) throws IOException {
+        int total = 0;
+        var pending = new ArrayDeque<CompletableFuture<Void>>();
+        while (count > 0) {
+            if (completion.isDone()) return;
+            int aligned = count & ~1;
+            if (count > MAX_WAV_BYTES - total || (length >= 0 && count > length - total)) {
+                throw invalidAudio("PCM 超过长度限制");
+            }
+            if (aligned > 0) {
+                // Keep HTTP and the device independent, but bound queued samples even on a stalled device.
+                while (!pending.isEmpty() && pending.peekFirst().isDone()) pending.removeFirst();
+                if (pending.size() == MAX_PENDING_BLOCKS) {
+                    CompletableFuture.anyOf(pending.removeFirst(), completion).join();
+                    if (completion.isDone()) return;
+                }
+                var written = sink.append(Arrays.copyOf(buffer, aligned), SAMPLE_RATE);
+                pending.addLast(written);
+                written.whenComplete((unused, error) -> {
+                    if (error != null) completion.completeExceptionally(new VoiceSynthesisException("播放 Fish 语音失败。"));
+                });
+                total += aligned;
+            }
+            // Preserve an odd trailing byte, never submit a half sample to the device.
+            int carry = count - aligned;
+            if (carry != 0) buffer[0] = buffer[aligned];
+            if (completion.isDone()) return;
+            int read = stream.read(buffer, carry, buffer.length - carry);
+            if (read == -1) {
+                if (carry != 0) throw invalidAudio("PCM 末尾样本不完整");
+                break;
+            }
+            count = carry + read;
+        }
+        if (total == 0 || (length >= 0 && total != length)) throw invalidAudio("PCM 音频长度不完整");
+        completion.complete(null);
     }
 
     @Override
@@ -226,8 +336,13 @@ public final class FishAudioClient implements VoiceSynthesisClient {
     }
 
     static String requestJson(String text, String referenceId) {
+        return requestJson(text, referenceId, false);
+    }
+
+    private static String requestJson(String text, String referenceId, boolean pcm) {
         return "{\"text\":\"" + escapeJson(text) + "\",\"reference_id\":\"" + referenceId
-                + "\",\"format\":\"wav\",\"sample_rate\":44100,\"latency\":\"normal\","
+                + "\",\"format\":\"" + (pcm ? "pcm" : "wav") + "\",\"sample_rate\":" + SAMPLE_RATE
+                + ",\"latency\":\"" + (pcm ? "balanced" : "normal") + "\","
                 + "\"temperature\":0.7,\"top_p\":0.7,\"prosody\":{\"speed\":1.0}}";
     }
 

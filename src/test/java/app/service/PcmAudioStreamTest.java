@@ -112,7 +112,24 @@ class PcmAudioStreamTest {
         return path;
     }
 
-    private static final class FakeLine {
+    @Test void pcmRequiresWholeFramesKeepsFormatAndFlushesShortRepliesAtEof() throws Exception {
+        var device = new FakeLine();
+        var stream = new PcmAudioStream(format -> device.line);
+        try {
+            assertTrue(stream.appendPcm(new byte[3], 44100).isCompletedExceptionally());
+            assertEquals(0, device.opens);
+            byte[] tiny = { 3, 0, 6, 0 };
+            stream.appendPcm(tiny, 44100).get(2, TimeUnit.SECONDS);
+            assertEquals(0, device.starts);
+            stream.finish().get(2, TimeUnit.SECONDS);
+            assertEquals(1, device.starts);
+            assertArrayEquals(tiny, device.bytes.toByteArray());
+            assertTrue(stream.appendPcm(tiny, 44100).isCompletedExceptionally());
+        } finally { stream.cancel(); }
+    }
+
+    static final class FakeLine {
+        final CountDownLatch started = new CountDownLatch(1);
         final ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         final AtomicBoolean open=new AtomicBoolean();
         final CountDownLatch writing=new CountDownLatch(1);
@@ -140,6 +157,7 @@ class PcmAudioStreamTest {
                         case "start" -> {
                             starts++;
                             for(var listener:listeners) listener.update(new LineEvent((SourceDataLine)proxy,LineEvent.Type.START,0));
+                            started.countDown();
                             return null;
                         }
                         case "drain" -> {

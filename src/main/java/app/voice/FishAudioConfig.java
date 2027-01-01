@@ -39,6 +39,7 @@ public final class FishAudioConfig {
     private final Duration connectTimeout;
     private final Duration requestTimeout;
     private final boolean autoSpeakEnabled;
+    private final boolean streaming;
 
     private FishAudioConfig(Map<String, String> environment, Properties properties) {
         String defaultModel = LEGACY_DRAMA_BACKEND.equals(environment.get(GptSovitsConfig.ENV_BACKEND))
@@ -69,6 +70,11 @@ public final class FishAudioConfig {
             throw new VoiceSynthesisException("voice.autoSpeak 必须是 true 或 false。");
         }
         autoSpeakEnabled = Boolean.parseBoolean(autoSpeak);
+        String stream = value(environment, properties, "CLOSURE_FISH_STREAMING", "fish.streaming", "true");
+        if (!stream.equalsIgnoreCase("true") && !stream.equalsIgnoreCase("false")) {
+            throw new VoiceSynthesisException("fish.streaming 必须是 true 或 false。");
+        }
+        streaming = FREE_MODEL.equals(model) && Boolean.parseBoolean(stream);
         // Parse the public identity and mute setting before reporting an absent key.
         // Dynamic configuration remains unusable; only the finite exact-identity fallback is eligible.
         if (apiKey.isEmpty()) throw new MissingApiKeyException(this);
@@ -130,6 +136,7 @@ public final class FishAudioConfig {
     public Duration getConnectTimeout() { return connectTimeout; }
     public Duration getRequestTimeout() { return requestTimeout; }
     public boolean isAutoSpeakEnabled() { return autoSpeakEnabled; }
+    public boolean isStreaming() { return streaming; }
 
     boolean usesBundledVoice() {
         return FREE_MODEL.equals(model) && DEFAULT_REFERENCE_ID.equals(referenceId)

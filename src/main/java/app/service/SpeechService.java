@@ -25,7 +25,7 @@ import java.util.function.Predicate;
 
 /**
  * 文字转语音业务编排。
- * 负责初始化语音模型、合成 WAV，并交给 JavaFX 播放器播放。
+ * 负责初始化语音模型、编排合成和连续 PCM 或文件播放。
  */
 public final class SpeechService implements AssistantSpeechService {
     private static final String WARMUP_TEXT = "工程部在线。";
@@ -127,14 +127,22 @@ public final class SpeechService implements AssistantSpeechService {
 
     /** Hosted references need no local WAV or billable synthesis during readiness. */
     static SpeechService forHostedVoice(VoiceSynthesisClient client, VoiceAudioPlayer player) {
-        return new SpeechService(client, player, profile -> profile != null, false, true);
+        return forHostedVoice(client, player, SpeechTiming.fromEnvironment());
+    }
+
+    static SpeechService forHostedVoice(VoiceSynthesisClient client, VoiceAudioPlayer player, SpeechTiming timing) {
+        return new SpeechService(client, player, profile -> profile != null, false, true, timing);
+    }
+
+    /** Use the same checked configuration throughout a manual audition, including its model ID. */
+    public static SpeechService forFish(FishAudioConfig config) {
+        return forHostedVoice(new FishAudioClient(config), new AudioPlayerService());
     }
 
     public static SpeechService fromEnvironment() {
         try {
             if (FishAudioConfig.isSelected()) {
-                return forHostedVoice(new FishAudioClient(FishAudioConfig.fromEnvironment()),
-                        new AudioPlayerService());
+                return forFish(FishAudioConfig.fromEnvironment());
             }
             GptSovitsConfig config = GptSovitsConfig.fromEnvironment();
             return new SpeechService(
@@ -235,11 +243,22 @@ public final class SpeechService implements AssistantSpeechService {
                         List<String> groups = SpeechSentences.plan(speechText);
                         if (groups.size() > 1) return playback.synthesizeSentences(groups, profile);
                     }
-                    CompletableFuture<Void> synthesis = fixedPhrase
-                            ? ttsClient.synthesizeFixedPhraseStream(request, playback::accept)
-                            : ttsClient.synthesizeStream(request, playback::accept);
-                    if (ttsClient.supportsStreaming() || hostedVoice) rememberSynthesis(generation, synthesis);
-                    return synthesis.thenCompose(done -> playback.finished());
+                    boolean pcm = !fixedPhrase && ttsClient.supportsPcmStreaming() && playback.openPcm();
+                    if (!isCurrentSpeech(generation)) return CompletableFuture.completedFuture(null);
+                    if (hostedVoice && !fixedPhrase) turn.requesting();
+                    CompletableFuture<Void> synthesis;
+                    if (pcm) synthesis = ttsClient.synthesizePcm(request, playback::acceptPcm);
+                    else if (fixedPhrase) synthesis = ttsClient.synthesizeFixedPhraseStream(request, playback::accept);
+                    else synthesis = ttsClient.synthesizeStream(request, audio -> {
+                        // The hosted WAV is complete before opening JavaFX, which can block on first use.
+                        if (hostedVoice) turn.downloaded();
+                        playback.accept(audio);
+                    });
+                    if (pcm || ttsClient.supportsStreaming() || hostedVoice) rememberSynthesis(generation, synthesis);
+                    return synthesis.thenCompose(done -> {
+                        if (hostedVoice && pcm) turn.downloaded();
+                        return playback.finished();
+                    });
                 }).whenComplete((done, error) -> {
                     // Also covers providers that emit one or more fragments and then throw
                     // before returning their synthesis future.
@@ -354,6 +373,30 @@ public final class SpeechService implements AssistantSpeechService {
                 else result.completeExceptionally(error);
             });
             return result;
+        }
+
+        /** Negotiate before sending anything. A file-only player still gets one WAV request. */
+        private boolean openPcm() {
+            synchronized (SpeechService.this) {
+                if (!isCurrentSpeech(generation)) return false;
+                var candidate = audioPlayerService.openStream(turn);
+                if (candidate instanceof VoiceAudioStream.Pcm pcm) {
+                    stream = pcm;
+                    turn.output(true);
+                    return true;
+                }
+                if (candidate != null) candidate.cancel();
+                return false;
+            }
+        }
+
+        private synchronized CompletableFuture<Void> acceptPcm(byte[] samples, int sampleRate) {
+            if (sealed || !isCurrentSpeech(generation)) {
+                return CompletableFuture.failedFuture(new CancellationException());
+            }
+            turn.received();
+            tail = ((VoiceAudioStream.Pcm) stream).appendPcm(samples, sampleRate);
+            return tail;
         }
 
         private synchronized void accept(TtsAudioResult audio) {

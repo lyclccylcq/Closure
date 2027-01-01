@@ -49,8 +49,118 @@ class FishAudioClientTest {
         client.checkAvailable().get(1, TimeUnit.SECONDS);
         client.initializeModels().get(1, TimeUnit.SECONDS);
         assertFalse(client.supportsStreaming());
+        assertTrue(client.supportsPcmStreaming());
         assertEquals(0, calls.get());
         assertDirectoryEmpty();
+    }
+
+    @Test
+    void pcmRejectsErrorsUnexpectedFormatsAndInvalidLengthsWithoutRetryOrFiles() throws Exception {
+        start(exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            int index = calls.get();
+            byte[] payload = switch (index) {
+                case 1, 2 -> "sensitive-provider-error".getBytes(StandardCharsets.UTF_8);
+                case 3 -> wav();
+                case 4 -> new byte[0];
+                case 5, 6 -> new byte[5];
+                default -> new byte[16];
+            };
+            exchange.getResponseHeaders().set("Content-Type", switch (index) {
+                case 2 -> "application/json";
+                case 8 -> "audio/pcm; rate=24000";
+                case 9 -> "audio/pcm; channels=2";
+                case 10 -> "audio/pcm; bits=8";
+                default -> "audio/pcm";
+            });
+            long length = switch (index) {
+                case 4 -> -1;
+                case 6 -> 0;
+                case 7 -> FishAudioClient.MAX_WAV_BYTES + 2L;
+                default -> payload.length;
+            };
+            exchange.sendResponseHeaders(index == 1 ? 429 : 200, length);
+            try (var body = exchange.getResponseBody()) { body.write(payload); }
+        });
+        var client = client();
+        for (int i = 1; i <= 10; i++) {
+            var frames = new AtomicInteger();
+            var result = client.synthesizePcm(request("测试"), (bytes, rate) -> {
+                frames.addAndGet(bytes.length);
+                return CompletableFuture.completedFuture(null);
+            });
+            ExecutionException failure = assertThrows(ExecutionException.class, () -> result.get(4, TimeUnit.SECONDS));
+            assertInstanceOf(VoiceSynthesisException.class, failure.getCause());
+            String message = failure.getCause().toString();
+            if (i == 1) assertTrue(message.contains("429"));
+            assertFalse(message.contains("sensitive-provider-error"));
+            assertFalse(message.contains("synthetic-test-token"));
+            assertEquals(i == 6 ? 4 : 0, frames.get());
+            assertEquals(i, calls.get());
+        }
+        assertDirectoryEmpty();
+    }
+
+    @Test
+    void pcmDeadlineIncludesStalledBodyAndDoesNotRedeliverAfterFailure() throws Exception {
+        var release = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        start(exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (var body = exchange.getResponseBody()) {
+                body.write(new byte[1024]);
+                body.flush();
+                await(release);
+                body.write(new byte[1024]);
+            } finally { finished.countDown(); }
+        });
+        var settings = properties();
+        settings.setProperty("fish.requestTimeoutSeconds", "1");
+        var client = new FishAudioClient(FishAudioConfig.fromProperties(settings), directory);
+        var read = new AtomicInteger();
+        try {
+            var result = client.synthesizePcm(request("测试"), (bytes, rate) -> {
+                read.addAndGet(bytes.length);
+                return CompletableFuture.completedFuture(null);
+            });
+            var failure = assertThrows(ExecutionException.class, () -> result.get(4, TimeUnit.SECONDS));
+            assertTrue(failure.getCause().getMessage().contains("超时"));
+        } finally { release.countDown(); }
+        assertTrue(finished.await(3, TimeUnit.SECONDS));
+        assertEquals(1024, read.get());
+        assertEquals(1, calls.get());
+        assertDirectoryEmpty();
+    }
+
+    @Test
+    void deviceFailureAbortsEvenWhileTheNextNetworkReadIsBlocked() throws Exception {
+        var release = new CountDownLatch(1);
+        var submitted = new CountDownLatch(1);
+        start(exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().set("Content-Type", "audio/pcm; rate=44100");
+            exchange.sendResponseHeaders(200, 0);
+            try (var body = exchange.getResponseBody()) {
+                body.write(new byte[1024]);
+                body.flush();
+                await(release);
+            }
+        });
+        var device = new CompletableFuture<Void>();
+        try {
+            var result = client().synthesizePcm(request("测试"), (bytes, rate) -> {
+                submitted.countDown();
+                return device;
+            });
+            assertTrue(submitted.await(3, TimeUnit.SECONDS));
+            device.completeExceptionally(new IOException("sensitive device error"));
+            var failure = assertThrows(ExecutionException.class, () -> result.get(2, TimeUnit.SECONDS));
+            assertFalse(failure.getCause().toString().contains("sensitive"));
+            assertEquals(1, calls.get());
+            assertDirectoryEmpty();
+        } finally { release.countDown(); }
     }
 
     @Test
