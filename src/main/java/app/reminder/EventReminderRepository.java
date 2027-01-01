@@ -91,7 +91,7 @@ public final class EventReminderRepository {
     }
 
     private EventReminderEntry parseLine(String line, int lineNumber) {
-        List<String> columns = CourseScheduleParser.splitDelimitedLine(line);
+        List<String> columns = ScheduleText.split(line);
         if (columns.size() < 3) {
             throw new IllegalArgumentException("第 " + lineNumber + " 行至少需要事件、提醒时间和提醒文案");
         }
@@ -118,7 +118,7 @@ public final class EventReminderRepository {
     }
 
     private static boolean looksLikeHeader(String line) {
-        List<String> columns = CourseScheduleParser.splitDelimitedLine(line);
+        List<String> columns = ScheduleText.split(line);
         return columns.stream().map(String::toLowerCase).anyMatch(column ->
                 column.equals("event") || column.equals("remindat") || column.equals("remindertext")
         );
