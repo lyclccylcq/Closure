@@ -66,8 +66,7 @@ class WorkbenchSettingsMenuTest {
                     return null;
                 });
                 await(() -> reminders.get() == 1);
-                // Opening a native popup before the embedded window owns focus can move or dismiss it.
-                await(() -> settings(workbench).getScene().getWindow().isFocused());
+                focusSettings(workbench);
                 ContextMenu menu = fx(() -> {
                     settings(workbench).fire();
                     return popup();
@@ -152,12 +151,12 @@ class WorkbenchSettingsMenuTest {
                 edt(() -> { workbench.setVisible(false); return null; });
                 await(() -> !menu.isShowing());
                 edt(() -> { workbench.setVisible(true); return null; });
-                await(() -> root(workbench).isVisible());
+                focusSettings(workbench);
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(menu::isShowing);
                 checkDiagnostics(workbench, menu);
                 edt(() -> { workbench.setVisible(true); return null; });
-                await(() -> root(workbench).isVisible() && settings(workbench).getScene().getWindow().isFocused());
+                focusSettings(workbench);
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(menu::isShowing);
                 edt(() -> { workbench.dispose(); return null; });
@@ -169,6 +168,18 @@ class WorkbenchSettingsMenuTest {
                 fx(() -> { if (memory() != null) memory().close(); return null; });
             }
         }
+    }
+
+    // A synthetic button fire does not move keyboard focus from Swing into JFXPanel like a click would.
+    private static void focusSettings(WorkbenchWindow workbench) throws Exception {
+        await(() -> root(workbench).isVisible());
+        edt(() -> {
+            workbench.toFront();
+            workbench.getContentPane().requestFocusInWindow();
+            return null;
+        });
+        fx(() -> { settings(workbench).requestFocus(); return null; });
+        await(() -> settings(workbench).getScene().getWindow().isFocused() && settings(workbench).isFocused());
     }
 
     // Share one native owner. Opening a second Swing window can steal focus from a JavaFX popup.

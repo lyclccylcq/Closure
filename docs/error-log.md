@@ -22,6 +22,8 @@
 
 **验证**　`b2f251f` 的 [WorkbenchSettingsMenuTest](../src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java) 在本机通过。另用模拟记录检查诊断页开关、刷新和清空。
 
+**连续窗口复测**　`3bada9a` 连续运行多组窗口后，首次弹出前等待焦点超时。测试里的程序化点击不会主动把焦点从 Swing 移交给嵌入的 JavaFX 窗口。改为首次打开和重新显示时主动请求焦点，等窗口和设置按钮都获焦后再检查菜单。正式应用的焦点行为保持原样。
+
 ## ERR-0004 · 多行会话的窗口测试取到了隐藏按钮
 
 **2027-01-01 · 已修复**　[任务 TASK-0116](ai/tasks/TASK-0116.json) · 首次测试提交 `8576419`
