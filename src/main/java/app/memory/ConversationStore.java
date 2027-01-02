@@ -30,6 +30,13 @@ public final class ConversationStore implements AutoCloseable {
         }
     }
     public record Summary(long through, String text) { }
+    public record WorkItem(Memory memory, String sessionId, boolean corrected) {
+        public String category() {
+            if (corrected) return "已更正";
+            return memory.kind().equals("项目") ? "项目约定" : memory.kind();
+        }
+    }
+    public record WorkSource(Session session, String words) { }
     public static final class StorageException extends RuntimeException {
         StorageException() { super("无法读写本地会话数据，请检查目录权限、可用空间及是否已有可露正在运行。原数据未被替换。"); }
     }
@@ -230,8 +237,7 @@ public final class ConversationStore implements AutoCloseable {
         try (var p = db.prepareStatement(MEMORY_QUERY + filter + " ORDER BY m.updated DESC,m.rowid DESC")) {
             bind(p,args);
             try (var r = p.executeQuery()) {
-                while (r.next()) rows.add(new Memory(r.getString("id"),r.getString("scope"),r.getString("key"),
-                        r.getString("value"),r.getString("source"),r.getLong("updated"),r.getLong("expires"),r.getString("kind")));
+                while (r.next()) rows.add(memory(r));
             }
         }
         return List.copyOf(rows);
@@ -240,6 +246,44 @@ public final class ConversationStore implements AutoCloseable {
     public synchronized List<Memory> memories(String project) {
         return read(() -> queryMemories(" WHERE (m.scope='' OR m.scope=?) AND (m.expires=0 OR m.expires>?)",
                 localScope(project), now()));
+    }
+
+    private static Memory memory(ResultSet row) throws SQLException {
+        return new Memory(row.getString("id"), row.getString("scope"), row.getString("key"),
+                row.getString("value"), row.getString("source"), row.getLong("updated"),
+                row.getLong("expires"), row.getString("kind"));
+    }
+
+    /** Resolve both ends from saved sessions. A preview directory or a matching folder name is insufficient. */
+    public synchronized List<WorkItem> workItems(String ownerId) {
+        return read(() -> {
+            var items = new ArrayList<WorkItem>();
+            try (var statement = db.prepareStatement("""
+                    SELECT m.*, l.kind, l.pinned, e.session FROM memories m
+                    JOIN learned l ON l.memory=m.id
+                    JOIN exchanges e ON e.id=m.source AND e.state='completed'
+                    JOIN sessions origin ON origin.id=e.session
+                    JOIN sessions owner ON owner.id=? AND owner.project=origin.project
+                    WHERE m.scope=CASE WHEN owner.project='' THEN ? ELSE owner.project END
+                      AND l.kind IN ('待办','进展','完成','项目') AND (m.expires=0 OR m.expires>?)
+                    ORDER BY l.pinned, CASE l.kind WHEN '待办' THEN 0 WHEN '进展' THEN 1
+                          WHEN '项目' THEN 2 ELSE 3 END, m.updated DESC, m.rowid DESC
+                    """)) {
+                bind(statement, ownerId, UNBOUND, now());
+                try (var rows = statement.executeQuery()) {
+                    while (rows.next()) items.add(new WorkItem(memory(rows), rows.getString("session"),
+                            rows.getBoolean("pinned")));
+                }
+            }
+            return List.copyOf(items);
+        });
+    }
+
+    /** Do not follow an old row after its source, text, scope, or lifecycle has changed. */
+    public synchronized WorkSource workSource(String ownerId, WorkItem item) {
+        if (!workItems(ownerId).contains(item)) return null;
+        var turn = memorySource(item.memory());
+        return turn == null ? null : new WorkSource(session(turn.session()), turn.user());
     }
 
     public synchronized Exchange memorySource(Memory memory) {
