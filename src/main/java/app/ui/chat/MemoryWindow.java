@@ -31,9 +31,12 @@ final class MemoryWindow extends Stage {
     private final ComboBox<String> scope=new ComboBox<>();
     private boolean closed,loading;
     private long revision,searchRevision;
+    private ConversationStore.Memory initialSelection;
 
-    MemoryWindow(Conversations conversations,String project,Runnable sessionsChanged,Runnable temporary,Runnable handoffs) {
+    MemoryWindow(Conversations conversations,String project,Runnable sessionsChanged,Runnable temporary,Runnable handoffs,
+                 ConversationStore.Memory initialSelection) {
         this.conversations=conversations;this.project=project;this.sessionsChanged=sessionsChanged;this.temporary=temporary;
+        this.initialSelection=initialSelection;
         setTitle("Closure · 会话与记忆");setWidth(620);setHeight(720);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         sessions.setId("memory-sessions");memories.setId("memory-list");results.setId("memory-search-results");
@@ -113,6 +116,7 @@ final class MemoryWindow extends Stage {
         Region fill=new Region();HBox.setHgrow(fill,Priority.ALWAYS);
         VBox historyPage=new VBox(9,sessions,new HBox(8,search,find),results,preview,new HBox(8,remove,clearChat,temp,fill,notes));historyPage.setPadding(new Insets(12));VBox.setVgrow(preview,Priority.ALWAYS);HBox.setHgrow(search,Priority.ALWAYS);
         tabs.getTabs().addAll(new Tab("会话与历史",historyPage),new Tab("记忆与上下文",memoryPage));
+        if (initialSelection != null) tabs.getSelectionModel().select(1);
         status.setId("memory-status");status.setWrapText(true);status.setPadding(new Insets(10));BorderPane page=new BorderPane(tabs);page.setBottom(status);page.getStyleClass().add("workbench");page.setStyle(UiFonts.fxStyle(""));page.getStylesheets().add(getClass().getResource("/ui/workbench.css").toExternalForm());
         setScene(new Scene(page));setOnHidden(e->{closed=true;revision++;searchRevision++;});refresh();
     }
@@ -149,6 +153,17 @@ final class MemoryWindow extends Stage {
             if(memories.getSelectionModel().getSelectedItem()==null){key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");}
             sessions.getItems().stream().filter(s->s.id().equals(retained)).findFirst().or(()->sessions.getItems().stream().findFirst()).ifPresent(s->sessions.getSelectionModel().select(s));
             loading=false;
+            if (initialSelection != null) {
+                int index = memories.getItems().indexOf(initialSelection);
+                initialSelection = null;
+                if (index < 0) status.setText("这条工作记录已变更，请重新核对。");
+                else {
+                    memories.getSelectionModel().select(index);
+                    memories.scrollTo(index);
+                    value.requestFocus();
+                    status.setText("修改后点「保存记忆」。原对话会保留，工作记录会标明已更正。");
+                }
+            }
             search.clear();
             search();
             if(status.getText().equals("正在读取本机会话…"))status.setText("会话和记忆保存在本机，聊天时会选取相关内容发给模型。临时聊天不读写记忆。");

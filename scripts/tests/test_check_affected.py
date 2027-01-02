@@ -13,6 +13,21 @@ import check_affected as checks
 
 
 class DesktopComponentScopeTests(unittest.TestCase):
+    def test_daily_tools_cover_their_own_windows_and_release_identity(self):
+        for path, windows in [
+            ("src/main/java/app/ui/chat/WorkResumePane.java", ["MemoryWindowTest"]),
+            ("src/main/java/app/ui/chat/DiagnosticsWindow.java", ["WorkbenchSettingsMenuTest"]),
+            ("src/main/resources/ui/daily-tools.css", ["MemoryWindowTest", "WorkbenchSettingsMenuTest"]),
+        ]:
+            scope = checks.select([path])
+            self.assertEqual(scope["native"], windows)
+            self.assertTrue(scope["build"])
+        build = checks.select(["src/main/java/app/service/DesktopBuild.java"])
+        self.assertEqual(build["java"], ["app.service.DesktopBuildTest"])
+        self.assertIn("desktop-release", build["groups"])
+        self.assertIn("scripts.tests.test_installed_desktop", build["python"])
+        self.assertTrue(build["build"])
+
     def test_session_list_and_cells_cover_memory_and_workbench_windows(self):
         for name in ("WorkbenchSessions", "WorkbenchSessionCell"):
             with self.subTest(name=name):

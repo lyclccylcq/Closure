@@ -151,6 +151,82 @@ class MemoryWindowTest {
         }
     }
 
+    @Test void continueWorkChecksItsSourceAndKeepsBothDraftsWithoutSending() throws Exception {
+        Client client = new Client();
+        try (var registry = new Conversations(temp.resolve("continue-db"), () -> client)) {
+            registry.read(store -> {
+                store.ensure("source", "工作台配色", "/a/Closure");
+                store.ensure("peer", "部署检查", "/a/Closure");
+                store.ensure("other", "重名项目", "/b/Closure");
+                store.begin("source", "seed", "配色统一用深紫色，启动速度还需要优化");
+                store.learn(store.finish("seed", "{}", "助手的建议", "", "NEUTRAL",
+                        store.version(), true, List.of()), "");
+                store.draft("source", "原来的草稿");
+                store.draft("peer", "当前草稿");
+                store.putSetting("active-session", "peer");
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+            var window = openWorkbench(registry, 900, 560);
+            try {
+                await(() -> "当前草稿".equals(editor(root(window)).getText()));
+                var list = fx(() -> (WorkbenchSessions) root(window).lookup("#workbench-sessions"));
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                fx(() -> {
+                    Parent page = root(window);
+                    assertEquals("/a/Closure", ((Label)page.lookup("#work-scope")).getText());
+                    assertEquals(2, ((ListView<?>)page.lookup("#work-items")).getItems().size());
+                    assertEquals("启动速度还需要优化", ((TextArea)page.lookup("#work-detail")).getText());
+                    capture(page, "continue-work");
+                    for (String id : List.of("work-original", "work-edit", "work-resume", "work-back")) {
+                        var button = (Button)page.lookup("#" + id);
+                        assertTrue(button.getWidth() >= button.prefWidth(-1) - 1, id);
+                        assertTrue(button.localToScene(button.getBoundsInLocal()).getMaxX() <= page.getScene().getWidth(), id);
+                    }
+                    return null;
+                });
+                press(window, "work-original");
+                await(() -> ((TextArea)root(window).lookup("#work-detail")).getText().startsWith("配色统一用"));
+                press(window, "work-edit");
+                await(() -> memory() != null && memory().getScene().lookup("#memory-value") instanceof TextArea field
+                        && field.getText().equals("启动速度还需要优化"));
+                fx(() -> {
+                    ((TextArea)memory().getScene().lookup("#memory-value")).setText("启动速度已达标");
+                    ((Button)memory().getScene().lookup("#memory-save")).fire();
+                    return null;
+                });
+                await(() -> ((Label)memory().getScene().lookup("#memory-status")).getText().equals("记忆已保存。"));
+                fx(() -> { memory().close(); return null; });
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                fx(() -> {
+                    ((ListView<?>)root(window).lookup("#work-items")).getSelectionModel().selectLast();
+                    assertEquals("启动速度已达标", ((TextArea)root(window).lookup("#work-detail")).getText());
+                    return null;
+                });
+                press(window, "work-resume");
+                await(() -> editor(root(window)) != null && editor(root(window)).getText().equals("原来的草稿"));
+                assertEquals("source", fx(() -> list.current().id()));
+                assertEquals("当前草稿", registry.read(store -> store.session("peer").draft()).get());
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                registry.read(store -> { store.clearMemories(); return null; }).get();
+                press(window, "work-resume");
+                await(() -> ((Label)root(window).lookup("#work-status")).getText().contains("过期"));
+                assertTrue(fx(() -> ((TextArea)root(window).lookup("#work-detail")).getText().isEmpty()));
+                press(window, "work-refresh");
+                await(() -> ((TextArea)root(window).lookup("#work-detail")).getText().contains("自动记忆"));
+                fx(() -> { list.addTemporary(); return null; });
+                await(() -> root(window).lookup("#work-overview") == null);
+                assertFalse(fx(() -> root(window).lookup("#workbench-resume").isVisible()));
+                assertTrue(client.calls.isEmpty());
+            } finally {
+                fx(() -> { if (memory() != null) memory().close(); return null; });
+                edt(() -> { window.dispose(); return null; });
+            }
+        }
+    }
+
     @Test void handoffsPersistInTheirProjectAndResumeWithoutReplacingDrafts() throws Exception {
         Client client = new Client();
         Path data = temp.resolve("handoff-db");

@@ -54,6 +54,7 @@ GROUPS = {
     "reset-watch-fixture": ([], [], []),
     "greeting-window": ([], [], ["StartupGreetingWindowTest"]),
     "settings-menu": ([], [], ["WorkbenchSettingsMenuTest"]),
+    "desktop-build": (["app/service/DesktopBuildTest.java"], ["test_installed_desktop"], ["WorkbenchSettingsMenuTest"]),
     "memory-window": ([], [], ["MemoryWindowTest"]),
     "memory-fixture": ([], [], []),
     "memory-probe": (["app/memory/ConversationStoreTest.java"], [], []),
@@ -291,6 +292,14 @@ def groups_for(path, dependency_delta=None):
         return {"greeting-window"}, []
     if Path(path).name == "ResetWatchWindowTest.java":
         return {"reset-watch-window"}, []
+    if path == "src/main/java/app/service/DesktopBuild.java":
+        return {"desktop-build", "desktop-release"}, []
+    if path == "src/main/resources/ui/daily-tools.css":
+        return {"memory-window", "settings-menu"}, []
+    if path == "src/main/java/app/ui/chat/WorkResumePane.java":
+        return {"memory-window"}, []
+    if path == "src/main/java/app/ui/chat/DiagnosticsWindow.java":
+        return {"settings-menu"}, []
     if path == "src/main/resources/ui/settings-menu.css" or Path(path).name in {"WorkbenchSettingsMenu.java", "WorkbenchSettingsMenuTest.java"}:
         return {"settings-menu"}, []
     if path == "src/main/resources/ui/message-bubbles.css":
@@ -430,7 +439,7 @@ def select(paths, root=ROOT, dependency_delta=None, path_groups=None):
     return {"groups": sorted(groups), "paths": sorted(set(paths)), "reasons": reasons,
             "python": sorted("scripts.tests." + name for name in python),
             "java": sorted(java), "native": natives,
-            "build": bool(direct_tests or groups & {"pet-pointer", "idle-chatter", "desktop-schedule",
+            "build": bool(direct_tests or groups & {"pet-pointer", "idle-chatter", "desktop-schedule", "desktop-build",
                                     "coach", "platforms", "workbench-name", "model", "startup", "launcher", "build", "billing", "weather", "reminder", "ai", "holiday-touch",
                                     "chat", "dialogue", "speech", "chat-ui", "workbench", "mascot", "fonts", "speech-bubble", "account", "funds-format", "pet-window", "workbench-art", "workbench-surface", "workbench-style", "workbench-changes", "workbench-window", "project-review", "settings-restart", "account-query", "account-settings", "admin-state", "conversation-memory", "memory-ui", "memory-fixture", "memory-probe", "memory-window", "settings-menu", "github-brief", "reset-watch", "reset-watch-window", "reset-watch-fixture", "greeting-window", "reset-feed", "course-ai-import", "bundled-art", "bundled-voice"}),
             "startup": bool(groups & {"model", "startup", "launcher", "build"}),

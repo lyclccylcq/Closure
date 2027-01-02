@@ -31,6 +31,7 @@ import java.util.function.Supplier;
 final class WorkbenchView extends BorderPane {
     private final Conversations conversations;
     private MemoryWindow memoryWindow;
+    private WorkResumePane overview;
     private SessionRemoval removal;
     private HandoffPane handoff;
     private final ProjectReviewHistory projectHistory = new ProjectReviewHistory();
@@ -100,6 +101,7 @@ final class WorkbenchView extends BorderPane {
         });
         sessions.currentProperty().addListener((property, previous, selected) -> {
             leaveProjectReview();
+            leaveOverview();
             if (previous != null) previous.chat.setSpeechActive(false);
             conversationTitle.textProperty().unbind();
             if (selected == null) {
@@ -115,6 +117,7 @@ final class WorkbenchView extends BorderPane {
         });
         visibleProperty().addListener((property, oldValue, visible) -> {
             if (!visible) leaveProjectReview();
+            if (!visible) leaveOverview();
             updateSpeech();
             if (destination != null && !closed) {
                 if (visible) destination.enter();
@@ -130,7 +133,7 @@ final class WorkbenchView extends BorderPane {
     private void updateSpeech() {
         Session selected = sessions.current();
         if (selected != null) selected.chat.setSpeechActive(!closed && isVisible()
-                && handoff == null && destination == null && projectReview == null);
+                && handoff == null && destination == null && projectReview == null && overview == null);
     }
 
     private void sessionFailure(String message) {
@@ -233,7 +236,16 @@ final class WorkbenchView extends BorderPane {
         quickAdd.setOnAction(event -> newSession());
         quickAdd.visibleProperty().bind(showNavigation.selectedProperty().not());
         quickAdd.managedProperty().bind(quickAdd.visibleProperty());
-        HBox toolbar = new HBox(11, showNavigation, conversationTitle, quickAdd, showSummary);
+        Button resume = new Button("继续上次工作", WorkbenchTheme.glyph("handoff"));
+        resume.setId("workbench-resume");
+        resume.getStyleClass().add("workbench-panel-toggle");
+        resume.setTooltip(new Tooltip("查看本会话所属范围的工作记录和原话"));
+        resume.setAccessibleText("继续上次工作");
+        resume.visibleProperty().bind(Bindings.createBooleanBinding(() -> conversations != null
+                && sessions.current() != null && sessions.current().service.persistent(), sessions.currentProperty()));
+        resume.managedProperty().bind(resume.visibleProperty());
+        resume.setOnAction(event -> openOverview());
+        HBox toolbar = new HBox(11, showNavigation, conversationTitle, resume, quickAdd, showSummary);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("workbench-toolbar");
         content.setTop(toolbar);
@@ -274,6 +286,7 @@ final class WorkbenchView extends BorderPane {
 
     private boolean openComponent(ComponentPane next) {
         if (closed || handoff != null || projectReview != null) return false;
+        leaveOverview();
         settingsMenu.hide();
         if (memoryWindow != null) memoryWindow.close();
         if (destination != null) destination.leave();
@@ -287,6 +300,7 @@ final class WorkbenchView extends BorderPane {
 
     private void returnToChat() {
         leaveProjectReview();
+        leaveOverview();
         if (destination == null) return;
         destination.leave();
         destination = null;
@@ -337,14 +351,41 @@ final class WorkbenchView extends BorderPane {
     }
 
     void openMemory() {
+        openMemory(null);
+    }
+
+    private void openMemory(app.memory.ConversationStore.Memory selection) {
         returnToChat();
         if (conversations == null || closed || removal != null) return;
         if (memoryWindow != null) memoryWindow.close();
         Session selected = sessions.current();
         String scope = selected == null ? "" : selected.service.project();
         memoryWindow = new MemoryWindow(conversations, scope, sessions::reload, sessions::addTemporary,
-                selected != null && selected.service.persistent() ? () -> openHandoffs(selected) : null);
+                selected != null && selected.service.persistent() ? () -> openHandoffs(selected) : null, selection);
         memoryWindow.show();
+    }
+
+    private void openOverview() {
+        Session owner = sessions.current();
+        if (closed || conversations == null || owner == null || !owner.service.persistent()
+                || overview != null || removal != null || handoff != null || destination != null || projectReview != null) return;
+        settingsMenu.hide();
+        if (memoryWindow != null) memoryWindow.close();
+        overview = new WorkResumePane(conversations, owner.id(), owner.service.project(), this::leaveOverview,
+                row -> {
+                    leaveOverview();
+                    sessions.resume(row);
+                }, this::openMemory);
+        setCenter(overview);
+        updateSpeech();
+    }
+
+    private void leaveOverview() {
+        if (overview == null) return;
+        overview.close();
+        overview = null;
+        setCenter(content);
+        updateSpeech();
     }
 
     private void openHandoffs(Session origin) {
@@ -456,6 +497,7 @@ final class WorkbenchView extends BorderPane {
     void close() {
         if (closed) return;
         closed = true;
+        leaveOverview();
         leaveProjectReview();
         projectHistory.close();
         if (handoff != null) handoff.dispose();
