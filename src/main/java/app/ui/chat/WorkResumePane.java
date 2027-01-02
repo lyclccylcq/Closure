@@ -25,6 +25,8 @@ final class WorkResumePane extends VBox {
     private final Label summary = label("", "daily-subtitle");
     private final Label status = label("", "daily-subtitle");
     private final Label category = label("", "daily-accent");
+    private final Label session = label("", "daily-subtitle");
+    private final Label validity = label("", "daily-subtitle");
     private final TextArea detail = new TextArea();
     private final HBox actions;
     private final Button original;
@@ -69,7 +71,8 @@ final class WorkResumePane extends VBox {
         detail.setMinHeight(60);
         detail.getStyleClass().add("daily-detail");
         VBox.setVgrow(detail, Priority.ALWAYS);
-        var right = new VBox(14, category, detail, actions);
+        session.setMaxWidth(Double.MAX_VALUE);
+        var right = new VBox(12, category, session, detail, validity, actions);
         right.setMinWidth(315);
         right.getStyleClass().add("daily-panel");
         HBox.setHgrow(right, Priority.ALWAYS);
@@ -119,6 +122,9 @@ final class WorkResumePane extends VBox {
         showingSource = false;
         original.setText("查看原话");
         category.setText(item == null ? "工作记录" : item.category() + "   /   " + DATE.format(Instant.ofEpochMilli(item.memory().updated())));
+        session.setText(item == null ? "" : "来自「" + item.sessionTitle() + "」");
+        validity.setText(item == null ? "" : item.memory().expires() == 0 ? "长期约定"
+                : "有效至  " + DATE.format(Instant.ofEpochMilli(item.memory().expires())));
         detail.setText(item == null ? "" : item.memory().value());
         status.setText("工作进度保留 14 天。只读取本机记录，返回原会话会保留两边的草稿。");
     }
@@ -133,7 +139,7 @@ final class WorkResumePane extends VBox {
             category.setText("你的原话");
             detail.setText(source.words());
             original.setText("查看记录");
-            status.setText("来自「" + source.session().title() + "」。原话保留发送时的内容，可能包含后来更新的事项。");
+            status.setText("原话保留发送时的内容，可能包含后来更新的事项。");
         });
     }
 

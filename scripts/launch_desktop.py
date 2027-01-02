@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -113,6 +114,13 @@ def prepare_desktop(checkout, jdk, environment, offline=False):
 
 def desktop_command(checkout, runtime, jdk, dependencies, smoke=False):
     command = [str(jdk / "bin/java")]
+    # Reuse the cache identity already verified during prepare_desktop. This is not a Git revision.
+    try:
+        identity = json.loads((checkout / "target/desktop-launch.json").read_text())["source"]
+        if isinstance(identity, str) and re.fullmatch("[a-f0-9]{64}", identity):
+            command.append("-Dclosure.sourceFingerprint=" + identity)
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
     if smoke:
         command += ["-Dclosure.smokeTest=true", "-Dclosure.expectedRuntimeDirectory=" + str(runtime)]
     command += ["--module-path", os.pathsep.join(map(str, [checkout / "target/classes", *dependencies])),

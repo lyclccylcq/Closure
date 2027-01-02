@@ -30,7 +30,7 @@ public final class ConversationStore implements AutoCloseable {
         }
     }
     public record Summary(long through, String text) { }
-    public record WorkItem(Memory memory, String sessionId, boolean corrected) {
+    public record WorkItem(Memory memory, String sessionId, String sessionTitle, boolean corrected) {
         public String category() {
             if (corrected) return "已更正";
             return memory.kind().equals("项目") ? "项目约定" : memory.kind();
@@ -259,7 +259,7 @@ public final class ConversationStore implements AutoCloseable {
         return read(() -> {
             var items = new ArrayList<WorkItem>();
             try (var statement = db.prepareStatement("""
-                    SELECT m.*, l.kind, l.pinned, e.session FROM memories m
+                    SELECT m.*, l.kind, l.pinned, e.session, origin.title FROM memories m
                     JOIN learned l ON l.memory=m.id
                     JOIN exchanges e ON e.id=m.source AND e.state='completed'
                     JOIN sessions origin ON origin.id=e.session
@@ -272,7 +272,7 @@ public final class ConversationStore implements AutoCloseable {
                 bind(statement, ownerId, UNBOUND, now());
                 try (var rows = statement.executeQuery()) {
                     while (rows.next()) items.add(new WorkItem(memory(rows), rows.getString("session"),
-                            rows.getBoolean("pinned")));
+                            rows.getString("title"), rows.getBoolean("pinned")));
                 }
             }
             return List.copyOf(items);
