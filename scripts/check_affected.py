@@ -503,7 +503,9 @@ def monitor_entry_change(path, before, after):
     if path == VIEW:
         return (before.replace('shortcut("workbench-reset-watch", "Tibo 动态",',
                                'shortcut("workbench-reset-watch", "GitHub 与重置",')
-                      .replace('"账户、会话与 Tibo 动态"', '"账户、会话、GitHub 与重置"') == after and before != after)
+                      .replace('"账户、会话与 Tibo 动态"', '"账户、会话、GitHub 与重置"')
+                      .replace('"账户、会话与 Tibo 动态、版本与语音诊断"',
+                               '"账户、会话、GitHub 与重置、版本与语音诊断"') == after and before != after)
     if path != PET:
         return False
     renamed = before.replace('resetItem = new JMenuItem("Tibo 动态…")', 'resetItem = new JMenuItem("GitHub 与重置…")')
