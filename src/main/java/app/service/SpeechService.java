@@ -184,21 +184,28 @@ public final class SpeechService implements AssistantSpeechService {
 
     @Override
     public CompletableFuture<Void> speak(String text, VoiceProfile profile) {
-        return speak(text, profile, false);
+        return speak(text, profile, false, null);
+    }
+
+    @Override
+    public CompletableFuture<Void> speak(String text, VoiceProfile profile, SpeechDiagnostics.Trace trace) {
+        return speak(text, profile, false, trace);
     }
 
     @Override
     public CompletableFuture<Void> speakFixedPhrase(String text, VoiceProfile profile) {
-        return speak(text, profile, true);
+        return speak(text, profile, true, null);
     }
 
-    private CompletableFuture<Void> speak(String text, VoiceProfile profile, boolean fixedPhrase) {
+    private CompletableFuture<Void> speak(String text, VoiceProfile profile, boolean fixedPhrase,
+                                          SpeechDiagnostics.Trace trace) {
         String speechText = SpeechTextSanitizer.sanitizeFull(text);
         if (speechText.isBlank()) {
+            if (trace != null) trace.ended(SpeechTiming.Outcome.STOPPED, -1);
             return CompletableFuture.completedFuture(null);
         }
 
-        var turn = timing.begin();
+        var turn = timing.begin(trace);
         long generation = replace(turn);
         try {
             // Publish completion only after retiring the turn. A caller may immediately speak again.

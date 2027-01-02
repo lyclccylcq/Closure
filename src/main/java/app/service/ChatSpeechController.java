@@ -311,6 +311,10 @@ public final class ChatSpeechController implements AutoCloseable {
 
         /** Called when the user sends a question. The text stream stays independent of this one-shot permission. */
         public Consumer<AssistantReply> beginReply() {
+            return beginReply(null);
+        }
+
+        public Consumer<AssistantReply> beginReply(ChatSpeechTiming timing) {
             synchronized (requestLock) {
                 stop();
                 if (!isAutoSpeakEnabled()) return ignored -> {};
@@ -326,7 +330,8 @@ public final class ChatSpeechController implements AutoCloseable {
                         synchronized (ChatSpeechController.this) {
                             if (requestGeneration != playback && activeSpeechFuture != null) return;
                         }
-                        speak(reply);
+                        if (reply != null) requestSpeech(reply.getSpeechText(), reply.getDominantEmotion(), false,
+                                this, timing == null ? null : timing.trace());
                     }
                 };
             }
@@ -446,6 +451,11 @@ public final class ChatSpeechController implements AutoCloseable {
 
     private CompletableFuture<Void> requestSpeech(String speechText, SpeechEmotion emotion, boolean fixedPhrase,
                                                    Object owner) {
+        return requestSpeech(speechText, emotion, fixedPhrase, owner, null);
+    }
+
+    private CompletableFuture<Void> requestSpeech(String speechText, SpeechEmotion emotion, boolean fixedPhrase,
+                                                   Object owner, SpeechDiagnostics.Trace trace) {
         if (!isAutoSpeakEnabled()) {
             return CompletableFuture.completedFuture(null);
         }
@@ -455,6 +465,10 @@ public final class ChatSpeechController implements AutoCloseable {
         }
 
         if (unavailableCause != null || speechService == null || voiceProfileRegistry == null) {
+            if (trace != null) {
+                trace.speaking();
+                trace.ended(SpeechTiming.Outcome.FAILED, -1);
+            }
             Throwable cause = unavailableCause == null
                     ? new VoiceSynthesisException("语音服务未初始化")
                     : unavailableCause;
@@ -474,10 +488,12 @@ public final class ChatSpeechController implements AutoCloseable {
         long requestId = startNewRequest(owner);
         CompletableFuture<Void> speechFuture;
         try {
+            if (trace != null) trace.speaking();
             speechService.stop();
             speechFuture = fixedPhrase ? speechService.speakFixedPhrase(speechText, profile)
-                    : speechService.speak(speechText, profile);
+                    : speechService.speak(speechText, profile, trace);
         } catch (RuntimeException exception) {
+            if (trace != null) trace.ended(SpeechTiming.Outcome.FAILED, -1);
             handleSpeechComplete(requestId, exception);
             return CompletableFuture.failedFuture(exception);
         }

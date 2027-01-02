@@ -167,6 +167,41 @@ class FishSpeechTest {
         assertTrue(warnings.isEmpty());
     }
 
+    @Test void panelReportsOnlyTheAuthorizedReplyBeforeTheNetworkFinishesAndOnMute() throws Exception {
+        var config = start(true);
+        var history = new SpeechDiagnostics(System::nanoTime);
+        history.enable(true);
+        var answer = new app.chat.model.AssistantReply("合成对照消息", "合成朗读", app.voice.model.SpeechEmotion.NEUTRAL);
+        try (var controller = ChatSpeechController.fromFishConfig(config, new FishAudioClient(config), player,
+                warning -> fail("unexpected warning"))) {
+            var session = controller.createSession();
+            var first = new ChatSpeechTiming(false, System::nanoTime, s -> fail(), history.begin());
+            var before = session.beginReply(first);
+            var latest = new ChatSpeechTiming(false, System::nanoTime, s -> fail(), history.begin());
+            var current = session.beginReply(latest);
+            first.replyReady();
+            before.accept(answer);
+            latest.firstText();
+            latest.replyReady();
+            current.accept(answer);
+            assertTrue(player.devices.getFirst().started.await(4, TimeUnit.SECONDS));
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (history.samples().getFirst().play() < 0 && System.nanoTime() < until) Thread.sleep(5);
+            var live = history.samples().getFirst();
+            assertEquals(SpeechDiagnostics.State.PLAYING, live.state());
+            assertEquals(SpeechDiagnostics.State.TEXT, history.samples().getLast().state());
+            assertTrue(live.requestWait() >= 0 && live.playbackWait() >= 0 && live.pcm());
+            assertEquals(1, ended.getCount());
+            controller.setMuted(true);
+            release.countDown();
+            assertTrue(ended.await(4, TimeUnit.SECONDS));
+            assertEquals(SpeechDiagnostics.State.STOPPED, history.samples().getFirst().state());
+            assertEquals(1, requests.get());
+            assertFalse(history.samples().toString().contains("合成"));
+            System.out.println("SYNTHETIC_FISH_LAMBDA " + history.samples().getFirst());
+        }
+    }
+
     @Test void manualComparisonKeepsTheNormalWavPath() throws Exception {
         var config = start(false);
         var log = new CopyOnWriteArrayList<SpeechTiming.Sample>();

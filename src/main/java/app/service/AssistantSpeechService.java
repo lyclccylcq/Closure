@@ -17,6 +17,10 @@ public interface AssistantSpeechService {
 
     CompletableFuture<Void> speak(String text, VoiceProfile profile);
 
+    default CompletableFuture<Void> speak(String text, VoiceProfile profile, SpeechDiagnostics.Trace trace) {
+        return speak(text, profile);
+    }
+
     /** Fixed UI phrases may reuse audio; local providers retain ordinary speech behavior. */
     default CompletableFuture<Void> speakFixedPhrase(String text, VoiceProfile profile) {
         return speak(text, profile);
