@@ -2,6 +2,8 @@ package app.ui.chat;
 
 import app.character.CharacterActivityListener;
 import app.memory.Conversations;
+import app.service.ChatSpeechTiming;
+import app.service.SpeechDiagnostics;
 import app.ui.UiFonts;
 import javafx.application.Platform;
 import javafx.embed.swing.JFXPanel;
@@ -9,6 +11,7 @@ import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
@@ -69,7 +72,9 @@ class WorkbenchSettingsMenuTest {
                 await(() -> popup() != null);
                 ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
                 fx(() -> {
-                    assertEquals(3, menu.getItems().size());
+                    assertEquals(4, menu.getItems().size());
+                    assertEquals("版本与语音诊断", menu.getItems().get(3).getText());
+                    assertEquals("workbench-diagnostics-menu", menu.getItems().get(3).getId());
                     assertEquals("GitHub 与重置", menu.getItems().get(2).getText());
                     assertEquals("workbench-reset-watch-menu", menu.getItems().get(2).getId());
                     assertEquals("API 账户管理", menu.getItems().get(0).getText());
@@ -82,7 +87,7 @@ class WorkbenchSettingsMenuTest {
                     var bounds = panel.localToScreen(panel.getLayoutBounds());
                     System.out.println("SETTINGS_POPUP_BOUNDS panel=" + bounds + " windowWidth=" + menu.getWidth());
                     assertTrue(bounds.getWidth() >= 240 && bounds.getWidth() < 280);
-                    assertTrue(bounds.getHeight() >= 115 && bounds.getHeight() < 155);
+                    assertTrue(bounds.getHeight() >= 150 && bounds.getHeight() < 191);
                     var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
                     System.out.println("SETTINGS_POPUP_ANCHOR " + anchor);
                     assertTrue(bounds.getMaxY() <= anchor.getMinY() - 4);
@@ -156,6 +161,70 @@ class WorkbenchSettingsMenuTest {
                 fx(() -> { if (memory() != null) memory().close(); return null; });
             }
         }
+    }
+
+    @Test void diagnosticsIsOptionalLiveClearableAndFollowsTheWorkbench() throws Exception {
+        var history = SpeechDiagnostics.local();
+        assertFalse(history.enabled());
+        try (var registry = new Conversations(temp.resolve("diagnostics"), () -> null)) {
+            var workbench = edt(() -> {
+                var window = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);
+                window.setVisible(true);
+                return window;
+            });
+            try {
+                workbench.whenReady().get(12, TimeUnit.SECONDS);
+                await(() -> settings(workbench).getScene().getWindow().isFocused());
+                fx(() -> { settings(workbench).fire(); popup().getItems().get(3).fire(); return null; });
+                await(() -> diagnostics() != null);
+                var window = fx(WorkbenchSettingsMenuTest::diagnostics);
+                var page = fx(() -> window.getScene().getRoot());
+                fx(() -> {
+                    assertFalse(((Label)page.lookup("#diagnostics-build")).getText().isBlank());
+                    assertTrue(page.lookup("#diagnostics-clear").isDisabled());
+                    var toggle = (CheckBox) page.lookup("#diagnostics-enabled");
+                    assertFalse(toggle.isSelected());
+                    toggle.fire();
+                    assertTrue(history.enabled());
+                    return null;
+                });
+                var timing = ChatSpeechTiming.forChat(true);
+                timing.firstText();
+                timing.replyReady();
+                ChatSpeechTiming.forChat(true).abandon(true);
+                await(() -> ((ListView<?>)page.lookup("#diagnostics-samples")).getItems().size() == 2);
+                fx(() -> {
+                    capture(page, "diagnostics");
+                    assertFalse(page.lookup("#diagnostics-clear").isDisabled());
+                    ((Button)page.lookup("#diagnostics-clear")).fire();
+                    assertTrue(history.samples().isEmpty());
+                    assertTrue(history.enabled());
+                    ((CheckBox)page.lookup("#diagnostics-enabled")).fire();
+                    assertFalse(history.enabled());
+                    return null;
+                });
+                edt(() -> { workbench.setVisible(false); return null; });
+                await(() -> !window.isShowing());
+            } finally {
+                edt(() -> { workbench.dispose(); return null; });
+                fx(() -> { if (diagnostics() != null) diagnostics().close(); return null; });
+                history.enable(false);
+            }
+        }
+    }
+
+    @Test void summaryFiltersMissingSignalsAndCountsEarlyPlaybackAsZeroWait() {
+        var state = SpeechDiagnostics.State.DONE;
+        var missing = new SpeechDiagnostics.Sample(1, state, 0, 20, 30, 40, 50, -1, -1, false);
+        var early = new SpeechDiagnostics.Sample(2, state, 65, 20, 30, 40, 50, 55, -1, true);
+        var slow = new SpeechDiagnostics.Sample(3, state, 20, 40, 50, 60, 3500, 3620, -1, true);
+        assertEquals("首字到起播    2 轮      中位 1800 ms      最长 3600 ms",
+                DiagnosticsWindow.summarize(java.util.List.of(missing, early, slow)));
+    }
+
+    private static DiagnosticsWindow diagnostics() {
+        return Window.getWindows().stream().filter(w -> w instanceof DiagnosticsWindow && w.isShowing())
+                .map(w -> (DiagnosticsWindow)w).findFirst().orElse(null);
     }
 
     private static Parent root(WorkbenchWindow window) {

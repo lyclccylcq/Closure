@@ -32,6 +32,7 @@ final class WorkbenchView extends BorderPane {
     private final Conversations conversations;
     private MemoryWindow memoryWindow;
     private WorkResumePane overview;
+    private DiagnosticsWindow diagnostics;
     private SessionRemoval removal;
     private HandoffPane handoff;
     private final ProjectReviewHistory projectHistory = new ProjectReviewHistory();
@@ -70,7 +71,8 @@ final class WorkbenchView extends BorderPane {
     WorkbenchView(Supplier<ChatService> services, Consumer<Consumer<Path>> chooseProject,
                   ChatSpeechController speech, CharacterActivityListener activity, Conversations conversations) {
         this.conversations = conversations;
-        settingsMenu = new WorkbenchSettingsMenu(() -> openSettings.run(), this::openMemory, () -> openResetWatch.run());
+        settingsMenu = new WorkbenchSettingsMenu(() -> openSettings.run(), this::openMemory,
+                () -> openResetWatch.run(), this::openDiagnostics);
         sessions = new WorkbenchSessions(conversations, services, speech, activity, this::sessionFailure);
         components = new WorkbenchComponents(this::openComponent, this::returnToChat);
         project = new WorkbenchProjectPane(chooseProject, this::analyzeProject);
@@ -126,6 +128,7 @@ final class WorkbenchView extends BorderPane {
             if (!visible) settingsMenu.hide();
             if (!visible && removal != null) removal.dismissIfIdle();
             if (!visible && memoryWindow != null) memoryWindow.close();
+            if (!visible && diagnostics != null) diagnostics.close();
             if (visible && handoff == null) sessions.reload();
         });
     }
@@ -173,7 +176,7 @@ final class WorkbenchView extends BorderPane {
         settings.getStyleClass().add("workbench-settings");
         settings.setMaxWidth(Double.MAX_VALUE);
         settings.setAlignment(Pos.CENTER_LEFT);
-        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话、GitHub 与重置"));
+        settings.setTooltip(new Tooltip(conversations == null ? "API 管理与余额同步" : "账户、会话、GitHub 与重置、版本与语音诊断"));
         settings.setOnAction(event -> {
             if (conversations == null) openSettings.run();
             else settingsMenu.toggle(settings);
@@ -354,6 +357,13 @@ final class WorkbenchView extends BorderPane {
         openMemory(null);
     }
 
+    private void openDiagnostics() {
+        if (closed || !isVisible()) return;
+        if (diagnostics == null) diagnostics = new DiagnosticsWindow();
+        diagnostics.show();
+        diagnostics.toFront();
+    }
+
     private void openMemory(app.memory.ConversationStore.Memory selection) {
         returnToChat();
         if (conversations == null || closed || removal != null) return;
@@ -504,6 +514,7 @@ final class WorkbenchView extends BorderPane {
         components.dispose();
         settingsMenu.hide();
         if (petDock != null) petDock.close();
+        if (diagnostics != null) diagnostics.close();
         project.close();
         if (memoryWindow != null) memoryWindow.close();
         sessions.close();
