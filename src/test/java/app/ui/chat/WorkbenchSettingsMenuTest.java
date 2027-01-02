@@ -68,9 +68,12 @@ class WorkbenchSettingsMenuTest {
                 await(() -> reminders.get() == 1);
                 // Opening a native popup before the embedded window owns focus can move or dismiss it.
                 await(() -> settings(workbench).getScene().getWindow().isFocused());
-                fx(() -> { settings(workbench).fire(); return null; });
-                await(() -> popup() != null);
-                ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
+                ContextMenu menu = fx(() -> {
+                    settings(workbench).fire();
+                    return popup();
+                });
+                assertNotNull(menu);
+                await(menu::isShowing);
                 fx(() -> {
                     assertEquals(4, menu.getItems().size());
                     assertEquals("版本与语音诊断", menu.getItems().get(3).getText());
@@ -152,6 +155,11 @@ class WorkbenchSettingsMenuTest {
                 await(() -> root(workbench).isVisible());
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(menu::isShowing);
+                checkDiagnostics(workbench, menu);
+                edt(() -> { workbench.setVisible(true); return null; });
+                await(() -> root(workbench).isVisible() && settings(workbench).getScene().getWindow().isFocused());
+                fx(() -> { settings(workbench).fire(); return null; });
+                await(menu::isShowing);
                 edt(() -> { workbench.dispose(); return null; });
                 await(() -> !menu.isShowing());
                 assertEquals(1, accounts.get());
@@ -163,53 +171,45 @@ class WorkbenchSettingsMenuTest {
         }
     }
 
-    @Test void diagnosticsIsOptionalLiveClearableAndFollowsTheWorkbench() throws Exception {
+    // Share one native owner. Opening a second Swing window can steal focus from a JavaFX popup.
+    private void checkDiagnostics(WorkbenchWindow workbench, ContextMenu menu) throws Exception {
         var history = SpeechDiagnostics.local();
         assertFalse(history.enabled());
-        try (var registry = new Conversations(temp.resolve("diagnostics"), () -> null)) {
-            var workbench = edt(() -> {
-                var window = new WorkbenchWindow(registry, null, false, CharacterActivityListener.NONE);
-                window.setVisible(true);
-                return window;
+        try {
+            fx(() -> { menu.getItems().get(3).fire(); return null; });
+            assertFalse(fx(menu::isShowing));
+            await(() -> diagnostics() != null);
+            var window = fx(WorkbenchSettingsMenuTest::diagnostics);
+            var page = fx(() -> window.getScene().getRoot());
+            fx(() -> {
+                assertFalse(((Label)page.lookup("#diagnostics-build")).getText().isBlank());
+                assertTrue(page.lookup("#diagnostics-clear").isDisabled());
+                var toggle = (CheckBox) page.lookup("#diagnostics-enabled");
+                assertFalse(toggle.isSelected());
+                toggle.fire();
+                assertTrue(history.enabled());
+                return null;
             });
-            try {
-                workbench.whenReady().get(12, TimeUnit.SECONDS);
-                await(() -> settings(workbench).getScene().getWindow().isFocused());
-                fx(() -> { settings(workbench).fire(); popup().getItems().get(3).fire(); return null; });
-                await(() -> diagnostics() != null);
-                var window = fx(WorkbenchSettingsMenuTest::diagnostics);
-                var page = fx(() -> window.getScene().getRoot());
-                fx(() -> {
-                    assertFalse(((Label)page.lookup("#diagnostics-build")).getText().isBlank());
-                    assertTrue(page.lookup("#diagnostics-clear").isDisabled());
-                    var toggle = (CheckBox) page.lookup("#diagnostics-enabled");
-                    assertFalse(toggle.isSelected());
-                    toggle.fire();
-                    assertTrue(history.enabled());
-                    return null;
-                });
-                var timing = ChatSpeechTiming.forChat(true);
-                timing.firstText();
-                timing.replyReady();
-                ChatSpeechTiming.forChat(true).abandon(true);
-                await(() -> ((ListView<?>)page.lookup("#diagnostics-samples")).getItems().size() == 2);
-                fx(() -> {
-                    capture(page, "diagnostics");
-                    assertFalse(page.lookup("#diagnostics-clear").isDisabled());
-                    ((Button)page.lookup("#diagnostics-clear")).fire();
-                    assertTrue(history.samples().isEmpty());
-                    assertTrue(history.enabled());
-                    ((CheckBox)page.lookup("#diagnostics-enabled")).fire();
-                    assertFalse(history.enabled());
-                    return null;
-                });
-                edt(() -> { workbench.setVisible(false); return null; });
-                await(() -> !window.isShowing());
-            } finally {
-                edt(() -> { workbench.dispose(); return null; });
-                fx(() -> { if (diagnostics() != null) diagnostics().close(); return null; });
-                history.enable(false);
-            }
+            var timing = ChatSpeechTiming.forChat(true);
+            timing.firstText();
+            timing.replyReady();
+            ChatSpeechTiming.forChat(true).abandon(true);
+            await(() -> ((ListView<?>)page.lookup("#diagnostics-samples")).getItems().size() == 2);
+            fx(() -> {
+                capture(page, "diagnostics");
+                assertFalse(page.lookup("#diagnostics-clear").isDisabled());
+                ((Button)page.lookup("#diagnostics-clear")).fire();
+                assertTrue(history.samples().isEmpty());
+                assertTrue(history.enabled());
+                ((CheckBox)page.lookup("#diagnostics-enabled")).fire();
+                assertFalse(history.enabled());
+                return null;
+            });
+            edt(() -> { workbench.setVisible(false); return null; });
+            await(() -> !window.isShowing());
+        } finally {
+            fx(() -> { if (diagnostics() != null) diagnostics().close(); return null; });
+            history.enable(false);
         }
     }
 
