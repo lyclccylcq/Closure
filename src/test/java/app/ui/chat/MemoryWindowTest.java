@@ -32,6 +32,7 @@ class MemoryWindowTest {
     }
     @Test void lambdaRestoresDailyHistoryDraftsAndProvidesMemoryAndTemporaryControls()throws Exception {
         Client client=new Client();var registry=new Conversations(temp.resolve("data"),()->client);
+        var timing = SpeechDiagnostics.local();
         var profiles=new VoiceProfileRegistry(Map.of(SpeechEmotion.NEUTRAL,new VoiceProfile("synthetic",temp.resolve("unused.wav"),"Synthetic","zh")),m->{},true);
         var spoken=new LinkedBlockingQueue<String>();
         var speech=new ChatSpeechController(new AssistantSpeechService(){public CompletableFuture<Void> speak(String text,VoiceProfile profile){spoken.add(text);return CompletableFuture.completedFuture(null);}public void stop(){}public void close(){}},profiles,true,m->{});
@@ -45,12 +46,17 @@ class MemoryWindowTest {
             edt(()->{first.setVisible(true);return null;});
             await(()->text(root(first)).contains("合成历史回答") && !editor(root(first)).isDisabled());
             assertEquals("跨入口草稿",fx(()->editor(root(first)).getText()));
+            timing.enable(true);
             fx(()->{editor(root(first)).setText("跨入口合成输入");((Button)root(first).lookup("#workbench-send")).fire();return null;});
             var continued=client.take();
             assertTrue(continued.request().getMessages().stream().anyMatch(m->m.getContent().contains("合成历史问题")));
             continued.finish();
             await(()->text(root(first)).contains("同一条会话已接上。"));
             assertTrue(fx(()->text(root(first))).contains("跨入口合成输入"));
+            assertEquals(1, timing.samples().size());
+            assertTrue(timing.samples().getFirst().firstText() >= 0 && timing.samples().getFirst().ready() >= 0);
+            assertFalse(timing.samples().toString().contains("跨入口合成输入"));
+            timing.clear();
             fx(()->{editor(root(first)).setText("退出后保留的草稿");((Button)root(first).lookup("#workbench-memory")).fire();return null;});
             await(()->memory()!=null&&memory().getScene().lookup("#memory-sessions")!=null);
             fx(()->{((TabPane)memory().getScene().lookup(".tab-pane")).getSelectionModel().select(1);return null;});
@@ -72,6 +78,7 @@ class MemoryWindowTest {
             fx(()->{editor(root(first)).setText("临时聊天内容");((Button)root(first).lookup("#workbench-send")).fire();return null;});
             var temporary=client.take();String payload=temporary.request().getMessages().stream().map(AiChatMessage::getContent).collect(java.util.stream.Collectors.joining());assertFalse(payload.contains("合成历史问题"));temporary.finish();
             await(()->text(root(first)).contains("同一条会话已接上。"));assertTrue(registry.read(s->s.historySearch("","临时聊天内容").isEmpty()).get());
+            assertTrue(timing.samples().isEmpty(), "Temporary chat must not create a diagnostic row");
             fx(()->{((ListView<?>)root(first).lookup("#workbench-sessions")).getSelectionModel().selectFirst();return null;});
             edt(()->{first.dispose();return null;});registry.close();workbench=null;
             reopened=new Conversations(temp.resolve("data"),()->new Client());final Conversations restored=reopened;
@@ -85,6 +92,7 @@ class MemoryWindowTest {
             try(var check=new ConversationStore(temp.resolve("data"))){assertEquals("立即退出的草稿",check.session("daily").draft());}
             System.out.println("CLOSURE_MEMORY_NATIVE_PASS dailyRestored=true restoredHistory=true noRestoreSpeech=true drafts=true editForget=true temporary=true isolatedDatabase=true");
         } finally {
+            timing.enable(false);
             WorkbenchWindow w=workbench;edt(()->{if(w!=null)w.dispose();return null;});fx(()->{if(memory()!=null)memory().close();return null;});registry.close();if(reopened!=null)reopened.close();speech.close();
         }
     }
@@ -146,6 +154,110 @@ class MemoryWindowTest {
                 assertTrue(fx(() -> list.getItems().isEmpty()));
                 assertTrue(client.calls.isEmpty());
             } finally {
+                edt(() -> { window.dispose(); return null; });
+            }
+        }
+    }
+
+    @Test void continueWorkChecksItsSourceAndKeepsBothDraftsWithoutSending() throws Exception {
+        Client client = new Client();
+        try (var registry = new Conversations(temp.resolve("continue-db"), () -> client)) {
+            registry.read(store -> {
+                store.ensure("source", "工作台配色", "/a/Closure");
+                store.ensure("peer", "部署检查", "/a/Closure");
+                store.ensure("other", "重名项目", "/b/Closure");
+                store.begin("source", "seed", "配色统一用深紫色，启动速度还需要优化");
+                store.learn(store.finish("seed", "{}", "助手的建议", "", "NEUTRAL",
+                        store.version(), true, List.of()), "");
+                store.draft("source", "原来的草稿");
+                store.draft("peer", "当前草稿");
+                store.putSetting("active-session", "peer");
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+            var window = openWorkbench(registry, 900, 560);
+            try {
+                await(() -> "当前草稿".equals(editor(root(window)).getText()));
+                var list = fx(() -> (WorkbenchSessions) root(window).lookup("#workbench-sessions"));
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                var releaseRead = new CompletableFuture<Void>();
+                var blocked = registry.read(store -> releaseRead.join());
+                try {
+                    press(window, "work-resume");
+                    fx(() -> {
+                        list.getSelectionModel().select(list.getItems().stream()
+                                .filter(row -> row.id().equals("other")).findFirst().orElseThrow());
+                        return null;
+                    });
+                } finally {
+                    releaseRead.complete(null);
+                }
+                blocked.get(5, TimeUnit.SECONDS);
+                registry.active().get(5, TimeUnit.SECONDS);
+                assertEquals("other", fx(() -> list.current().id()));
+                assertNull(fx(() -> root(window).lookup("#work-overview")));
+                fx(() -> {
+                    list.getSelectionModel().select(list.getItems().stream()
+                            .filter(row -> row.id().equals("peer")).findFirst().orElseThrow());
+                    return null;
+                });
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                fx(() -> {
+                    Parent page = root(window);
+                    assertEquals("/a/Closure", ((Label)page.lookup("#work-scope")).getText());
+                    assertEquals(2, ((ListView<?>)page.lookup("#work-items")).getItems().size());
+                    assertEquals("启动速度还需要优化", ((TextArea)page.lookup("#work-detail")).getText());
+                    capture(page, "continue-work");
+                    for (String id : List.of("work-original", "work-edit", "work-resume", "work-back")) {
+                        var button = (Button)page.lookup("#" + id);
+                        assertTrue(button.getWidth() >= button.prefWidth(-1) - 1, id);
+                        assertTrue(button.localToScene(button.getBoundsInLocal()).getMaxX() <= page.getScene().getWidth(), id);
+                    }
+                    return null;
+                });
+                press(window, "work-original");
+                await(() -> ((TextArea)root(window).lookup("#work-detail")).getText().startsWith("配色统一用"));
+                press(window, "work-edit");
+                await(() -> memory() != null && memory().getScene().lookup("#memory-value") instanceof TextArea field
+                        && field.getText().equals("启动速度还需要优化"));
+                fx(() -> {
+                    var progress = (ComboBox<?>)memory().getScene().lookup("#memory-progress");
+                    assertTrue(progress.isVisible());
+                    assertEquals("待办", progress.getValue());
+                    progress.getSelectionModel().selectLast();
+                    ((TextArea)memory().getScene().lookup("#memory-value")).setText("启动速度已达标");
+                    ((Button)memory().getScene().lookup("#memory-save")).fire();
+                    return null;
+                });
+                await(() -> ((Label)memory().getScene().lookup("#memory-status")).getText().equals("记忆已保存。"));
+                fx(() -> { memory().close(); return null; });
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                fx(() -> {
+                    ((ListView<?>)root(window).lookup("#work-items")).getSelectionModel().selectLast();
+                    assertEquals("启动速度已达标", ((TextArea)root(window).lookup("#work-detail")).getText());
+                    assertTrue(text(root(window).lookup("#work-overview")).contains("完成  1"));
+                    return null;
+                });
+                press(window, "work-resume");
+                await(() -> editor(root(window)) != null && editor(root(window)).getText().equals("原来的草稿"));
+                assertEquals("source", fx(() -> list.current().id()));
+                assertEquals("当前草稿", registry.read(store -> store.session("peer").draft()).get());
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
+                registry.read(store -> { store.clearMemories(); return null; }).get();
+                press(window, "work-resume");
+                await(() -> ((Label)root(window).lookup("#work-status")).getText().contains("过期"));
+                assertTrue(fx(() -> ((TextArea)root(window).lookup("#work-detail")).getText().isEmpty()));
+                press(window, "work-refresh");
+                await(() -> ((TextArea)root(window).lookup("#work-detail")).getText().contains("自动记忆"));
+                fx(() -> { list.addTemporary(); return null; });
+                await(() -> root(window).lookup("#work-overview") == null);
+                assertFalse(fx(() -> root(window).lookup("#workbench-resume").isVisible()));
+                assertTrue(client.calls.isEmpty());
+            } finally {
+                fx(() -> { if (memory() != null) memory().close(); return null; });
                 edt(() -> { window.dispose(); return null; });
             }
         }

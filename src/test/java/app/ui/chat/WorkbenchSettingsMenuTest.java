@@ -2,6 +2,8 @@ package app.ui.chat;
 
 import app.character.CharacterActivityListener;
 import app.memory.Conversations;
+import app.service.ChatSpeechTiming;
+import app.service.SpeechDiagnostics;
 import app.ui.UiFonts;
 import javafx.application.Platform;
 import javafx.embed.swing.JFXPanel;
@@ -9,6 +11,7 @@ import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
@@ -63,13 +66,17 @@ class WorkbenchSettingsMenuTest {
                     return null;
                 });
                 await(() -> reminders.get() == 1);
-                // Opening a native popup before the embedded window owns focus can move or dismiss it.
-                await(() -> settings(workbench).getScene().getWindow().isFocused());
-                fx(() -> { settings(workbench).fire(); return null; });
-                await(() -> popup() != null);
-                ContextMenu menu = fx(WorkbenchSettingsMenuTest::popup);
+                focusSettings(workbench);
+                ContextMenu menu = fx(() -> {
+                    settings(workbench).fire();
+                    return popup();
+                });
+                assertNotNull(menu);
+                await(menu::isShowing);
                 fx(() -> {
-                    assertEquals(3, menu.getItems().size());
+                    assertEquals(4, menu.getItems().size());
+                    assertEquals("版本与语音诊断", menu.getItems().get(3).getText());
+                    assertEquals("workbench-diagnostics-menu", menu.getItems().get(3).getId());
                     assertEquals("GitHub 与重置", menu.getItems().get(2).getText());
                     assertEquals("workbench-reset-watch-menu", menu.getItems().get(2).getId());
                     assertEquals("API 账户管理", menu.getItems().get(0).getText());
@@ -82,7 +89,7 @@ class WorkbenchSettingsMenuTest {
                     var bounds = panel.localToScreen(panel.getLayoutBounds());
                     System.out.println("SETTINGS_POPUP_BOUNDS panel=" + bounds + " windowWidth=" + menu.getWidth());
                     assertTrue(bounds.getWidth() >= 240 && bounds.getWidth() < 280);
-                    assertTrue(bounds.getHeight() >= 115 && bounds.getHeight() < 155);
+                    assertTrue(bounds.getHeight() >= 150 && bounds.getHeight() < 191);
                     var anchor = settings(workbench).localToScreen(settings(workbench).getBoundsInLocal());
                     System.out.println("SETTINGS_POPUP_ANCHOR " + anchor);
                     assertTrue(bounds.getMaxY() <= anchor.getMinY() - 4);
@@ -144,7 +151,12 @@ class WorkbenchSettingsMenuTest {
                 edt(() -> { workbench.setVisible(false); return null; });
                 await(() -> !menu.isShowing());
                 edt(() -> { workbench.setVisible(true); return null; });
-                await(() -> root(workbench).isVisible());
+                focusSettings(workbench);
+                fx(() -> { settings(workbench).fire(); return null; });
+                await(menu::isShowing);
+                checkDiagnostics(workbench, menu);
+                edt(() -> { workbench.setVisible(true); return null; });
+                focusSettings(workbench);
                 fx(() -> { settings(workbench).fire(); return null; });
                 await(menu::isShowing);
                 edt(() -> { workbench.dispose(); return null; });
@@ -156,6 +168,80 @@ class WorkbenchSettingsMenuTest {
                 fx(() -> { if (memory() != null) memory().close(); return null; });
             }
         }
+    }
+
+    // A synthetic button fire does not move keyboard focus from Swing into JFXPanel like a click would.
+    private static void focusSettings(WorkbenchWindow workbench) throws Exception {
+        await(() -> root(workbench).isVisible());
+        edt(() -> {
+            workbench.toFront();
+            workbench.getContentPane().requestFocusInWindow();
+            return null;
+        });
+        fx(() -> { settings(workbench).requestFocus(); return null; });
+        await(() -> settings(workbench).getScene().getWindow().isFocused() && settings(workbench).isFocused());
+    }
+
+    // Share one native owner. Opening a second Swing window can steal focus from a JavaFX popup.
+    private void checkDiagnostics(WorkbenchWindow workbench, ContextMenu menu) throws Exception {
+        var history = SpeechDiagnostics.local();
+        assertFalse(history.enabled());
+        try {
+            fx(() -> { menu.getItems().get(3).fire(); return null; });
+            assertFalse(fx(menu::isShowing));
+            await(() -> diagnostics() != null);
+            var window = fx(WorkbenchSettingsMenuTest::diagnostics);
+            var page = fx(() -> window.getScene().getRoot());
+            fx(() -> {
+                assertFalse(((Label)page.lookup("#diagnostics-build")).getText().isBlank());
+                assertTrue(page.lookup("#diagnostics-clear").isDisabled());
+                var toggle = (CheckBox) page.lookup("#diagnostics-enabled");
+                assertFalse(toggle.isSelected());
+                toggle.fire();
+                assertTrue(history.enabled());
+                return null;
+            });
+            var timing = ChatSpeechTiming.forChat(true);
+            timing.firstText();
+            timing.replyReady();
+            ChatSpeechTiming.forChat(true).abandon(true);
+            await(() -> ((ListView<?>)page.lookup("#diagnostics-samples")).getItems().size() == 2);
+            fx(() -> {
+                capture(page, "diagnostics");
+                assertFalse(page.lookup("#diagnostics-clear").isDisabled());
+                ((Button)page.lookup("#diagnostics-clear")).fire();
+                assertTrue(history.samples().isEmpty());
+                assertTrue(history.enabled());
+                ((CheckBox)page.lookup("#diagnostics-enabled")).fire();
+                assertFalse(history.enabled());
+                return null;
+            });
+            edt(() -> { workbench.setVisible(false); return null; });
+            await(() -> !window.isShowing());
+        } finally {
+            fx(() -> { if (diagnostics() != null) diagnostics().close(); return null; });
+            history.enable(false);
+        }
+    }
+
+    @Test void summaryFiltersMissingSignalsAndCountsEarlyPlaybackAsZeroWait() {
+        var state = SpeechDiagnostics.State.DONE;
+        var missing = new SpeechDiagnostics.Sample(1, state, 0, 20, 30, 40, 50, -1, -1, false);
+        var early = new SpeechDiagnostics.Sample(2, state, 65, 20, 30, 40, 50, 55, -1, true);
+        var slow = new SpeechDiagnostics.Sample(3, state, 20, 40, 50, 60, 3500, 3620, -1, true);
+        assertEquals("首字到起播    2 轮      中位 1800 ms      最长 3600 ms",
+                DiagnosticsWindow.summarize(java.util.List.of(missing, early, slow)));
+        assertTrue(DiagnosticsWindow.explain(slow).contains("语音请求到收到音频」，共 3440 ms"));
+        assertTrue(DiagnosticsWindow.explain(early).contains("没有观测到"));
+        var chat = new SpeechDiagnostics.Sample(4, state, 10, 3000, 3010, -1, 3020, 3030, -1, false);
+        assertTrue(DiagnosticsWindow.explain(chat).contains("等待完整答复」，共 2990 ms"));
+        var lateText = new SpeechDiagnostics.Sample(5, state, 1100, 50, 55, 60, 1110, 1400, -1, true);
+        assertTrue(DiagnosticsWindow.explain(lateText).contains("收到音频到起播」，共 290 ms"));
+    }
+
+    private static DiagnosticsWindow diagnostics() {
+        return Window.getWindows().stream().filter(w -> w instanceof DiagnosticsWindow && w.isShowing())
+                .map(w -> (DiagnosticsWindow)w).findFirst().orElse(null);
     }
 
     private static Parent root(WorkbenchWindow window) {

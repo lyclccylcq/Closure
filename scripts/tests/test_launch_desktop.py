@@ -15,6 +15,14 @@ import launch_desktop as launch
 
 
 class DesktopLauncherTest(unittest.TestCase):
+    def test_only_a_source_fingerprint_can_be_forwarded_from_the_cache(self):
+        self.cache()
+        def args():
+            return launch.desktop_command(self.root, Path("/runtime"), self.jdk, [self.jar])
+        self.assertIn("-Dclosure.sourceFingerprint=" + launch.build_identity(self.root), args())
+        (self.root / "target/desktop-launch.json").write_text('{"source":"-Dinvalid=true"}')
+        self.assertFalse(any("sourceFingerprint" in arg or "invalid" in arg for arg in args()))
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(); self.addCleanup(self.directory.cleanup)
         self.root = (Path(self.directory.name) / "checkout with spaces").resolve()

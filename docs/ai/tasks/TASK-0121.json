@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "task_id": "TASK-0121",
+  "spec_version": 1,
+  "status": "READY",
+  "title": "从原话接续工作，核对桌面版本和聊天朗读延迟",
+  "objective": "按用户选定的日用体验方案推进一轮，让 Lambda 在不手写交接和发送新请求的情况下找回本项目工作，提供可核对的本机版本与可选的单轮语音诊断，验证新版本并保留旧版。",
+  "architecture": [
+    "Codex direct implementation。以已核对的 origin/main 在独立副本实现。使用已有本机会话与记忆库，不迁移历史，延用桌面安装、回退及 macOS 打包流程。",
+    "从当前持久会话的完整项目范围读取未过期工作与决定，按种类展示并核准出处。使用现有原话、纠正和会话复用入口，保留无项目范围及临时聊天隔离。所有存储回调在界面更新前校验有效性。",
+    "桌面安装时标记构建来源。设置菜单展示可核对的版本及本机计时开关。仅按用户选择在内存记录有界、无正文的逐轮聊天与语音事件，保留现有日志、语音许可与取消规则。",
+    "更新使用指南、报错登记和产品进度，补充模拟七天、来源失效、停止及计时的离线检查。按精确受审提交生成影响计划并通过授权交付门禁。"
+  ],
+  "non_goals": [
+    "不替用户宣告真实一周、合盖唤醒、线上服务耗时或听感通过。不读取真实聊天、音频样本、密钥或本地服务配置，不调用真实或付费模型。",
+    "不增加自动命令执行、跨项目检索、常驻后台监测或对外发行。不覆盖未提交工作、不删除原应用、个人数据、私有助手工程或运行目录。"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/roadmap.md",
+    "docs/user-guide.md",
+    "docs/error-log.md",
+    "docs/ai/test-scope.md",
+    "scripts/check_affected.py",
+    "scripts/tests/test_check_affected.py",
+    "scripts/install_desktop.py",
+    "scripts/tests/test_installed_desktop.py",
+    "scripts/launch_desktop.py",
+    "scripts/tests/test_launch_desktop.py",
+    "scripts/launch_installed.py",
+    "scripts/package_macos.py",
+    "scripts/tests/test_package_macos.py",
+    "src/main/resources/ui/daily-tools.css",
+    "src/main/java/app/memory/ConversationStore.java",
+    "src/main/java/app/memory/WorkOverview.java",
+    "src/main/java/app/ui/chat/MemoryWindow.java",
+    "src/main/java/app/ui/chat/WorkbenchView.java",
+    "src/main/java/app/ui/chat/WorkbenchSettingsMenu.java",
+    "src/main/java/app/ui/chat/WorkResumePane.java",
+    "src/main/java/app/ui/chat/DiagnosticsWindow.java",
+    "src/main/java/app/ui/chat/ChatView.java",
+    "src/main/java/app/service/ChatSpeechTiming.java",
+    "src/main/java/app/service/SpeechTiming.java",
+    "src/main/java/app/service/SpeechDiagnostics.java",
+    "src/main/java/app/service/SpeechService.java",
+    "src/main/java/app/service/AssistantSpeechService.java",
+    "src/main/java/app/service/ChatSpeechController.java",
+    "src/main/java/app/service/DesktopBuild.java",
+    "src/test/java/app/memory/WorkOverviewTest.java",
+    "src/test/java/app/ui/chat/MemoryWindowTest.java",
+    "src/test/java/app/ui/chat/WorkbenchSettingsMenuTest.java",
+    "src/test/java/app/ui/chat/ChatWindowLifecycleTest.java",
+    "src/test/java/app/service/SpeechTimingTest.java",
+    "src/test/java/app/service/SpeechDiagnosticsTest.java",
+    "src/test/java/app/service/ChatSpeechControllerTest.java",
+    "src/test/java/app/service/FishSpeechTest.java",
+    "src/test/java/app/service/DesktopBuildTest.java"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "日常通讯和项目会话可直接查看各自有效的待办、进展、决定及完成记录，显示出处。项目按完整目录隔离，临时聊天没有工作入口。仅使用有依据的本机记录，不生成新事实。",
+      "verification": "使用隔离数据库和模拟时间检查跨会话重启、同名项目、普通会话、完成替代、过期、删除、遗忘与手动修正。"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "能够核对原话、更正并回到对应会话，不写入新对话、不覆盖草稿。切换、关闭及失效记录不会通过迟到回调打开错误会话。",
+      "verification": "真实 JavaFX 窗口配合临时数据库检查入口、空状态、操作、失效及草稿保留。"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "本机安装和 macOS 应用可以核对实际构建来源，未标记和修改过的构建不冒充已验证提交。设置入口可访问且能正常退出。",
+      "verification": "用合成构建输入、界面回归和安装脚本核对来源与回退兼容性，验证新安装与打包时独立保留旧版。"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "语音诊断默认关闭，可在应用内开启与清空。记录单轮首字、答复准备、请求、首段音频、起播和结束状态，分清缺失和真实零值，不拼接不同轮次，不记录对话、凭据或音频。",
+      "verification": "可控时钟和模拟语音检查并发、打断、失败、无数据、清空后迟到事件与有界保留，核对窗口展示和既有日志。"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "更新路线图与实测方法，明确离线证据和真实体验界限。按影响范围验证并交付实际主线。",
+      "verification": "核对文档、选测计划、契约、单元和运行检查。授权合并后单独核对主线与原生启动、交付清理和本机包。"
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHECK-1",
+      "command": "python3 scripts/check_affected.py contract",
+      "required": true
+    },
+    {
+      "id": "CHECK-2",
+      "command": "python3 scripts/check_affected.py unit",
+      "required": true
+    },
+    {
+      "id": "CHECK-3",
+      "command": "python3 scripts/check_affected.py runtime",
+      "required": true
+    }
+  ],
+  "risks": [
+    "更正、遗忘或归档可能与异步导航交错。仅依据当前有效记录返回会话。",
+    "软件播放回调不代表扬声器实际出声。离线结果不能替代真实网络、休眠和长期使用。"
+  ],
+  "rollback": "回退本次合并并重验相关检查。日常应用可恢复旧包，脚本安装版按已有记录回退。计时仅在内存中，会话库与个人设置无需迁移。",
+  "review_budget": {
+    "max_diff_bytes": 185000
+  }
+}

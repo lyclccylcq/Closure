@@ -40,13 +40,12 @@ final class SpeechTiming {
         this.sink = sink;
     }
 
-    private long now() { return sink == null ? 0 : nanos.getAsLong(); }
-
     private static long ms(long start, long end) { return TimeUnit.NANOSECONDS.toMillis(end - start); }
 
     /** Each instance is owned by exactly one playback queue, including its delayed callbacks. */
     final class Turn implements VoiceAudioPlayer.Events {
-        private final long start = now();
+        private final SpeechDiagnostics.Trace trace;
+        private final long start;
         private Output output = Output.NONE;
         private int fragments, gaps;
         private long firstAudio = -1, firstPlay = -1, longestGap = -1;
@@ -54,10 +53,19 @@ final class SpeechTiming {
         private long pause, stop;
         private boolean paused, stopping, done;
 
-        private boolean active() { return sink != null && !done && !stopping; }
+        private Turn(SpeechDiagnostics.Trace trace) {
+            this.trace = trace;
+            start = now();
+        }
+
+        private long now() { return sink == null && trace == null ? 0 : nanos.getAsLong(); }
+
+        private boolean active() { return (sink != null || trace != null) && !done && !stopping; }
 
         synchronized void requesting() {
-            if (active()) request = ms(start, now());
+            if (!active()) return;
+            request = ms(start, now());
+            if (trace != null) trace.requested();
         }
 
         synchronized void downloaded() {
@@ -66,7 +74,10 @@ final class SpeechTiming {
 
         synchronized void received() {
             if (!active()) return;
-            if (++fragments == 1) firstAudio = ms(start, now());
+            if (++fragments == 1) {
+                firstAudio = ms(start, now());
+                if (trace != null) trace.received();
+            }
         }
 
         synchronized void output(boolean pcm) {
@@ -76,7 +87,10 @@ final class SpeechTiming {
         @Override public synchronized void started() {
             if (!active()) return;
             long time = now();
-            if (firstPlay < 0) firstPlay = ms(start, time);
+            if (firstPlay < 0) {
+                firstPlay = ms(start, time);
+                if (trace != null) trace.started(output == Output.PCM);
+            }
             if (paused) {
                 longestGap = Math.max(longestGap, ms(pause, time));
                 gaps++;
@@ -109,10 +123,13 @@ final class SpeechTiming {
             long end = now();
             var sample = new Sample(result, output, fragments, firstAudio, firstPlay, gaps, longestGap,
                     result == Outcome.STOPPED ? ms(stop, end) : -1, ms(start, end), request, downloadEnd);
+            if (trace != null) trace.ended(result, sample.stopMs());
+            if (sink == null) return;
             try { sink.accept(sample); }
             catch (RuntimeException ignored) { /* Optional diagnostics cannot fail playback. */ }
         }
     }
 
-    Turn begin() { return new Turn(); }
+    Turn begin() { return begin(null); }
+    Turn begin(SpeechDiagnostics.Trace trace) { return new Turn(trace); }
 }

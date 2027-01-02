@@ -3,6 +3,8 @@ from argparse import Namespace
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -16,6 +18,28 @@ import launch_installed as launcher
 
 
 class DesktopReleaseTest(unittest.TestCase):
+    def test_build_label_checks_staged_files_not_the_runtime_or_live_checkout(self):
+        repo = self.base / "repository"
+        repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+        git("init", "-q")
+        (repo / "pom.xml").write_text("tracked")
+        git("add", "pom.xml")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "synthetic input")
+        with patch.object(installer, "SOURCE", repo):
+            for name in ("clean", "edited"):
+                checkout = self.base / name
+                checkout.mkdir()
+                shutil.copyfile(repo / "pom.xml", checkout / "pom.xml")
+                if name == "edited":
+                    (checkout / "pom.xml").write_text("changed")
+                installer.stamp_build(checkout)
+                revision = (checkout / "src/main/resources/closure-revision.txt").read_text().strip()
+                self.assertEqual(git("rev-parse", "HEAD") if name == "clean" else "modified", revision)
+            self.assertEqual("", git("status", "--porcelain"))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

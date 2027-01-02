@@ -23,6 +23,22 @@ from verify_startup import StartupError, execute, java_home
 
 SOURCE = Path(__file__).resolve().parents[1]
 RECEIPT = ".closure-release.json"
+BUILD_INPUTS = (".mvn", "mvnw", "pom.xml", "src/main")
+
+
+def stamp_build(checkout):
+    """Label the staged files, never the state of a different checkout at launch time."""
+    revision = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], cwd=SOURCE, text=True).strip()
+    require(re.fullmatch(r"[0-9a-f]{40}", revision), "无法识别构建提交")
+    result = subprocess.run(["git", "--work-tree=" + str(checkout), "diff", "--quiet", "--no-ext-diff",
+                             "--no-textconv", revision, "--", *BUILD_INPUTS], cwd=SOURCE)
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    marker = checkout / "src/main/resources/closure-revision.txt"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    with marker.open("x", encoding="ascii") as output:
+        output.write((revision if result.returncode == 0 else "modified") + "\n")
+    return marker
 
 
 def installation_root():
@@ -67,13 +83,14 @@ def build(jdk, offline):
     with tempfile.TemporaryDirectory() as tmp:
         # Stage tracked program inputs only. Keep local files and development target/ out of the release.
         checkout = Path(tmp).resolve()
-        names = subprocess.check_output(["git", "ls-files", "-z", "--", ".mvn", "mvnw", "pom.xml", "src/main"],
+        names = subprocess.check_output(["git", "ls-files", "-z", "--", *BUILD_INPUTS],
                                         cwd=SOURCE)
         for name in names.decode().rstrip("\0").split("\0"):
             source = SOURCE / name
             require(source.is_file() and not source.is_symlink(), "缺少构建输入 " + name)
             (checkout / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, checkout / name)
+        marker = stamp_build(checkout)
         classpath = checkout / "classpath.txt"
         args = [str(checkout / "mvnw"), "-B"] + (["-o"] if offline else [])
         args += ["-DskipTests", "package", DEPENDENCY_GOAL, "-DincludeScope=runtime",
@@ -81,6 +98,8 @@ def build(jdk, offline):
         subprocess.run(args, cwd=checkout, env=dict(os.environ, JAVA_HOME=str(jdk)), check=True)
         jars = list((checkout / "target").glob("Closure-*.jar"))
         require(len(jars) == 1, "未能定位唯一的可露程序包")
+        with zipfile.ZipFile(jars[0]) as archive:
+            require(archive.read(marker.name) == marker.read_bytes(), "程序包构建标记与安装输入不符")
         modules = {"Closure.jar": jars[0]}
         for entry in classpath.read_text().strip().split(os.pathsep):
             path = Path(entry)

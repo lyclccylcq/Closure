@@ -155,8 +155,9 @@ final class ChatView extends BorderPane {
 
     private void handleUserMessage(String userText){
         if(disposed) return;
+        var timing = ChatSpeechTiming.forChat(chatService.persistent());
         Consumer<AssistantReply> voice = speechSession != null && speechActive
-                ? speechSession.beginReply() : ignored -> {};
+                ? speechSession.beginReply(timing) : ignored -> {};
         if(getCenter()!=scrollPane){
             setCenter(scrollPane);
             showComposer();
@@ -165,7 +166,7 @@ final class ChatView extends BorderPane {
         onUserMessage.accept(userText);
         addMessage(new ChatMessage(MessageRole.USER,userText));
         MessageBubble bubble=addMessage(new ChatMessage(MessageRole.CLOSURE,"等待回复..."));
-        streamReplyInto(bubble,userText,voice);
+        streamReplyInto(bubble,userText,voice,timing);
     }
 
     private MessageBubble addMessage(ChatMessage message){
@@ -175,11 +176,11 @@ final class ChatView extends BorderPane {
         return bubble;
     }
 
-    private void streamReplyInto(MessageBubble bubble,String userText,Consumer<AssistantReply> voice){
+    private void streamReplyInto(MessageBubble bubble,String userText,Consumer<AssistantReply> voice,ChatSpeechTiming timing){
         long epoch=viewEpoch;
         AtomicReference<ChatActivity.Request> activity=new AtomicReference<>();
         StringBuilder replyText=new StringBuilder();
-        StreamingContentRenderer renderer=new StreamingContentRenderer(bubble,epoch);
+        StreamingContentRenderer renderer=new StreamingContentRenderer(bubble,epoch,timing);
         ChatService.Request[] handle={null};
         try{
             handle[0]=chatService.streamReply(userText,new ChatStreamListener(){
@@ -211,6 +212,7 @@ final class ChatView extends BorderPane {
                 }
 
                 @Override public void onError(Throwable error){
+                    timing.abandon(!(error instanceof CancellationException));
                     ChatActivity.Request request=activity.get();
                     if(request!=null) request.close();
                     Platform.runLater(() -> {
@@ -225,6 +227,7 @@ final class ChatView extends BorderPane {
             pendingRequests.add(handle[0]);
             ownReferences.add(handle[0].reference());
         }catch(RuntimeException failure){
+            timing.abandon(true);
             ChatActivity.Request request=activity.get();
             if(request!=null) request.close();
             renderer.showError("模型连接失败");
@@ -268,7 +271,7 @@ final class ChatView extends BorderPane {
     }
 
     private final class StreamingContentRenderer {
-        private final ChatSpeechTiming timing = ChatSpeechTiming.fromEnvironment();
+        private final ChatSpeechTiming timing;
         private final MessageBubble bubble;
         private final long epoch;
         private final Timeline timeline;
@@ -278,7 +281,8 @@ final class ChatView extends BorderPane {
         private AssistantReply pendingFinalReply;
         private boolean stopped;
 
-        private StreamingContentRenderer(MessageBubble bubble,long epoch){
+        private StreamingContentRenderer(MessageBubble bubble,long epoch,ChatSpeechTiming timing){
+            this.timing=timing;
             this.bubble=bubble;
             this.epoch=epoch;
             timeline=new Timeline(new KeyFrame(REPLY_STREAM_INTERVAL,event -> renderNextCodePoint()));
@@ -351,6 +355,7 @@ final class ChatView extends BorderPane {
         }
 
         private void stopTyping(){
+            timing.abandon(false);
             stopped=true;
             timeline.stop();
             if(pendingFinalReply!=null){
@@ -361,6 +366,7 @@ final class ChatView extends BorderPane {
         }
 
         private void dispose(){
+            timing.abandon(false);
             timeline.stop();
             renderers.remove(this);
         }
