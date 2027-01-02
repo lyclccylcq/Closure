@@ -51,6 +51,14 @@ public final class SpeechDiagnostics {
         return recent.stream().map(Trace::sample).toList();
     }
 
+    /** Duration of the current wait only. Never keep counting a stopped or superseded stage. */
+    public synchronized long waitingMillis(Sample row) {
+        for (Trace trace : recent) {
+            if (trace.number == row.number()) return trace.waitingMillis(row);
+        }
+        return -1;
+    }
+
     synchronized Trace begin() {
         if (!enabled) return null;
         if (recent.size() == LIMIT) recent.removeLast().detach();
@@ -72,6 +80,18 @@ public final class SpeechDiagnostics {
         private synchronized void detach() { detached = true; }
         private synchronized Sample sample() {
             return new Sample(number, state, firstText, ready, speech, request, audio, play, stopDuration, pcm);
+        }
+
+        private synchronized long waitingMillis(Sample row) {
+            if (detached || state != row.state()) return -1;
+            long since = switch (state) {
+                case WAITING -> 0;
+                case PREPARING -> speech;
+                case REQUESTED -> request;
+                case RECEIVED -> audio;
+                default -> -1;
+            };
+            return since < 0 ? -1 : elapsed() - since;
         }
 
         synchronized void firstText() {

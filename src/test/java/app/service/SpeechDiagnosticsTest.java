@@ -32,8 +32,11 @@ class SpeechDiagnosticsTest {
         time.addAndGet(20);
         turn.output(true);
         turn.requesting();
+        var waiting = history.samples().getFirst();
         time.addAndGet(310);
+        assertEquals(310, history.waitingMillis(waiting));
         turn.received();
+        assertEquals(-1, history.waitingMillis(waiting));
         time.addAndGet(90);
         turn.received();
         turn.started();
@@ -55,6 +58,7 @@ class SpeechDiagnosticsTest {
         turn.stopped(true);
         turn.complete(false);
         var stopped = history.samples().getFirst();
+        assertEquals(-1, history.waitingMillis(stopped));
         assertEquals(11, stopped.stopDuration());
         assertEquals(STOPPED, stopped.state());
         System.out.println("SYNTHETIC_FIXTURE " + stopped);

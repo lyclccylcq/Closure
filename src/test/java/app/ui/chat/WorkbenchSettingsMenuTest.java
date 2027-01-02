@@ -220,6 +220,12 @@ class WorkbenchSettingsMenuTest {
         var slow = new SpeechDiagnostics.Sample(3, state, 20, 40, 50, 60, 3500, 3620, -1, true);
         assertEquals("首字到起播    2 轮      中位 1800 ms      最长 3600 ms",
                 DiagnosticsWindow.summarize(java.util.List.of(missing, early, slow)));
+        assertTrue(DiagnosticsWindow.explain(slow).contains("语音请求到收到音频」，共 3440 ms"));
+        assertTrue(DiagnosticsWindow.explain(early).contains("没有观测到"));
+        var chat = new SpeechDiagnostics.Sample(4, state, 10, 3000, 3010, -1, 3020, 3030, -1, false);
+        assertTrue(DiagnosticsWindow.explain(chat).contains("等待完整答复」，共 2990 ms"));
+        var lateText = new SpeechDiagnostics.Sample(5, state, 1100, 50, 55, 60, 1110, 1400, -1, true);
+        assertTrue(DiagnosticsWindow.explain(lateText).contains("收到音频到起播」，共 290 ms"));
     }
 
     private static DiagnosticsWindow diagnostics() {

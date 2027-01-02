@@ -38,6 +38,7 @@ def stamp_build(checkout):
     marker.parent.mkdir(parents=True, exist_ok=True)
     with marker.open("x", encoding="ascii") as output:
         output.write((revision if result.returncode == 0 else "modified") + "\n")
+    return marker
 
 
 def installation_root():
@@ -89,7 +90,7 @@ def build(jdk, offline):
             require(source.is_file() and not source.is_symlink(), "缺少构建输入 " + name)
             (checkout / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, checkout / name)
-        stamp_build(checkout)
+        marker = stamp_build(checkout)
         classpath = checkout / "classpath.txt"
         args = [str(checkout / "mvnw"), "-B"] + (["-o"] if offline else [])
         args += ["-DskipTests", "package", DEPENDENCY_GOAL, "-DincludeScope=runtime",
@@ -97,6 +98,8 @@ def build(jdk, offline):
         subprocess.run(args, cwd=checkout, env=dict(os.environ, JAVA_HOME=str(jdk)), check=True)
         jars = list((checkout / "target").glob("Closure-*.jar"))
         require(len(jars) == 1, "未能定位唯一的可露程序包")
+        with zipfile.ZipFile(jars[0]) as archive:
+            require(archive.read(marker.name) == marker.read_bytes(), "程序包构建标记与安装输入不符")
         modules = {"Closure.jar": jars[0]}
         for entry in classpath.read_text().strip().split(os.pathsep):
             path = Path(entry)

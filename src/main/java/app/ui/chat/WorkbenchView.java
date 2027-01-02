@@ -1,6 +1,7 @@
 package app.ui.chat;
 
 import app.character.CharacterActivityListener;
+import app.memory.ConversationStore;
 import app.memory.Conversations;
 import app.service.ChatService;
 import app.service.ChatSpeechController;
@@ -364,7 +365,7 @@ final class WorkbenchView extends BorderPane {
         diagnostics.toFront();
     }
 
-    private void openMemory(app.memory.ConversationStore.Memory selection) {
+    private void openMemory(ConversationStore.Memory selection) {
         returnToChat();
         if (conversations == null || closed || removal != null) return;
         if (memoryWindow != null) memoryWindow.close();

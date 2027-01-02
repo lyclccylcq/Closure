@@ -18,7 +18,10 @@ public interface AssistantSpeechService {
     CompletableFuture<Void> speak(String text, VoiceProfile profile);
 
     default CompletableFuture<Void> speak(String text, VoiceProfile profile, SpeechDiagnostics.Trace trace) {
-        return speak(text, profile);
+        var result = speak(text, profile);
+        if (trace != null) result.whenComplete((unused, error) ->
+                trace.ended(error == null ? SpeechTiming.Outcome.DONE : SpeechTiming.Outcome.FAILED, -1));
+        return result;
     }
 
     /** Fixed UI phrases may reuse audio; local providers retain ordinary speech behavior. */

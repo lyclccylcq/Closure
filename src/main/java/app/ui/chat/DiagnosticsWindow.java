@@ -24,6 +24,7 @@ final class DiagnosticsWindow extends Stage {
     private final ListView<Sample> samples = new ListView<>();
     private final Label summary = label("", "daily-accent");
     private final Label detail = label("", "daily-line");
+    private final Label phase = label("", "daily-subtitle");
     private final Label empty = label("", "daily-subtitle");
     private final Button clear = button("diagnostics-clear", "清空记录");
     private final CheckBox enabled = new CheckBox("记录本次运行的聊天计时");
@@ -73,7 +74,9 @@ final class DiagnosticsWindow extends Stage {
         var note = label("上表从提交消息起计时，单位为毫秒。横线表示未观测到该事件。播放回调与实际出声可能有差异。", "daily-subtitle");
         note.setWrapText(true);
 
-        var page = new VBox(header, version, controls, privacy, heading, samples, summary, detail, note);
+        phase.setId("diagnostics-phase");
+        phase.setWrapText(true);
+        var page = new VBox(header, version, controls, privacy, heading, samples, summary, detail, phase, note);
         page.getStyleClass().addAll("workbench", "daily-page");
         page.setStyle(UiFonts.fxStyle(""));
         page.getStylesheets().addAll(getClass().getResource("/ui/workbench.css").toExternalForm(),
@@ -118,12 +121,40 @@ final class DiagnosticsWindow extends Stage {
     private void describe(Sample row) {
         if (row == null) {
             detail.setText("选中一轮，可以查看请求等待和本地起播耗时。");
+            phase.setText("只有首字和起播都有记录的轮次才参与统计。");
             return;
         }
-        String wait = row.textWait() >= 0 && row.play() < row.firstText() ? "声音先于首字" : "首字后 " + ms(row.textWait());
+        String wait = row.textWait() >= 0 && row.play() < row.firstText() ? "起播早于首字" : "首字后 " + ms(row.textWait());
         String kind = row.play() < 0 ? "" : row.pcm() ? "PCM   " : "文件   ";
         detail.setText(kind + wait + "     请求到音频 " + ms(row.requestWait())
                 + "     音频到起播 " + ms(row.playbackWait()) + "     停止清理 " + ms(row.stopDuration()));
+        long waiting = history.waitingMillis(row);
+        phase.setText(waiting < 0 ? explain(row) : row.state().display() + "已持续 " + ms(waiting));
+    }
+
+    static String explain(Sample row) {
+        if (row.play() < 0) return switch (row.state()) {
+            case TEXT -> "未进入朗读流程。静音或追问后，上一轮可以只保留文字。";
+            case CHAT_FAILED -> "本轮没有完整答复，未发起朗读。";
+            case STOPPED, STOP_FAILED -> "起播前已请求停止。";
+            default -> "本轮尚未收到起播回调。";
+        };
+        if (row.firstText() < 0 || row.play() <= row.firstText()) return "没有观测到首字之后的播放等待。";
+        long start = row.firstText();
+        long[] milestones = {row.ready(), row.request() < 0 ? row.speech() : row.request(), row.audio(), row.play()};
+        String[] labels = {"等待完整答复", "准备朗读", row.request() < 0 ? "朗读接手到收到音频" : "语音请求到收到音频", "收到音频到起播"};
+        long longest = 0;
+        String label = "";
+        for (int i = 0; i < milestones.length; i++) {
+            long end = milestones[i];
+            if (end <= start) continue;
+            if (end - start > longest) {
+                longest = end - start;
+                label = labels[i];
+            }
+            start = end;
+        }
+        return "首字后耗时最长的一段为「" + label + "」，共 " + ms(longest) + "。";
     }
 
     private static String number(long ms) { return ms < 0 ? "—" : Long.toString(ms); }
