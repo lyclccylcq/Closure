@@ -29,6 +29,7 @@ final class MemoryWindow extends Stage {
     private final CheckBox automatic=new CheckBox("自动记忆新对话中的偏好、约定、经历和进度");
     private final Spinner<Integer> budget=new Spinner<>(12000,128000,32000,4000);
     private final ComboBox<String> scope=new ComboBox<>();
+    private final ComboBox<String> progress = new ComboBox<>();
     private boolean closed,loading;
     private long revision,searchRevision;
     private ConversationStore.Memory initialSelection;
@@ -43,6 +44,12 @@ final class MemoryWindow extends Stage {
         preview.setEditable(false);preview.setWrapText(true);preview.setId("memory-history-preview");value.setWrapText(true);value.setPrefRowCount(3);
         key.setId("memory-key");value.setId("memory-value");key.setPromptText("记忆名称");value.setPromptText("想让可露记住的内容");
         scope.getItems().addAll("用户 · 全局",project.isEmpty()?"普通会话":"当前项目");scope.getSelectionModel().selectFirst();scope.setId("memory-scope");
+        progress.getItems().addAll("待办", "进展", "完成");
+        progress.setId("memory-progress");
+        progress.setAccessibleText("工作状态");
+        progress.setTooltip(new Tooltip("请核对工作状态和文字，再一起保存"));
+        progress.setVisible(false);
+        progress.managedProperty().bind(progress.visibleProperty());
         for(var list:List.of(memories,sessions,results))list.getStyleClass().add("workbench-session-list");
         preview.getStyleClass().add("handoff-field");
         memories.setPlaceholder(new Label("还没有记忆。正常聊天就好。"));
@@ -51,17 +58,20 @@ final class MemoryWindow extends Stage {
         original.setDisable(true);
         Button save=button("保存记忆","memory-save",()->{
             var selected=memories.getSelectionModel().getSelectedItem();String k=key.getText().strip(),v=value.getText().strip();
+            String kind = progress.isVisible() ? progress.getValue() : selected == null ? "" : selected.kind();
             String selectedScope=selected!=null?selected.scope():scope.getSelectionModel().getSelectedIndex()==1?ConversationStore.localScope(project):"";
             changed(conversations.change(s -> {
                 if (selected == null) s.remember(selectedScope,k,v,"manual:"+UUID.randomUUID(),0);
-                else s.editMemory(selected, v);
+                else s.editMemory(selected, v, kind);
             }), "记忆已保存。");
         });
         Button fresh=button("新增","memory-new",()->{memories.getSelectionModel().clearSelection();key.setDisable(false);scope.setDisable(false);key.clear();value.clear();source.setText("来源：手动添加");});
-        Button forget=button("忘掉此条","memory-forget",()->{var selected=memories.getSelectionModel().getSelectedItem();if(selected!=null)changed(conversations.change(s->s.forget(selected.id())),"已经遗忘，后续上下文不会再召回相关内容。");});
+        Button forget=button("忘掉此条","memory-forget",()->{var selected=memories.getSelectionModel().getSelectedItem();if(selected!=null)changed(conversations.change(s->s.forget(selected)),"已经遗忘，后续上下文不会再召回相关内容。");});
         Button clear=button("清空全部记忆","memory-clear",()->{if(confirm("清空全部长期记忆？聊天原文会保留，依赖这些记忆的交接记录会移除。"))changed(conversations.change(ConversationStore::clearMemories),"长期记忆已清空。");});
         memories.getSelectionModel().selectedItemProperty().addListener((p,a,m)->{
             original.setDisable(m==null || m.source().startsWith("manual:"));
+            progress.setVisible(m != null && progress.getItems().contains(m.kind()));
+            if (progress.isVisible()) progress.setValue(m.kind());
             if(m==null)return;
             key.setText(m.key());
             key.setDisable(true);
@@ -86,7 +96,7 @@ final class MemoryWindow extends Stage {
                     }));
         });
         Button saveBudget=button("保存预算","memory-budget-save",()->changed(conversations.change(s->s.putSetting("context-window",budget.getValue().toString())),"上下文预算已保存，包含 4096 的回复预留。"));
-        VBox memoryPage=new VBox(9,automatic,new Label("工作进度和待办保留 14 天。更正或遗忘会移除依赖旧记忆的交接记录。"),memories,new HBox(8,scope,key),value,new HBox(8,source,original),new HBox(8,fresh,save,forget,clear),new Label("上下文窗口预算（保守估算，非精确 token 数）"),new HBox(8,budget,saveBudget));
+        VBox memoryPage=new VBox(9,automatic,new Label("工作进度和待办保留 14 天。更正或遗忘会移除依赖旧记忆的交接记录。"),memories,new HBox(8,scope,key,progress),value,new HBox(8,source,original),new HBox(8,fresh,save,forget,clear),new Label("上下文窗口预算（保守估算，非精确 token 数）"),new HBox(8,budget,saveBudget));
         HBox.setHgrow(key,Priority.ALWAYS);memories.setPrefHeight(150);VBox.setVgrow(memories,Priority.ALWAYS);memoryPage.setPadding(new Insets(12));
         search.setId("memory-search");search.setPromptText("搜索选中会话所属范围的历史原文");search.setOnAction(e->search());
         Button find=button("搜索","memory-search-button",this::search);

@@ -32,7 +32,6 @@ public final class ConversationStore implements AutoCloseable {
     public record Summary(long through, String text) { }
     public record WorkItem(Memory memory, String sessionId, String sessionTitle, boolean corrected) {
         public String category() {
-            if (corrected) return "已更正";
             return memory.kind().equals("项目") ? "项目约定" : memory.kind();
         }
     }
@@ -266,7 +265,7 @@ public final class ConversationStore implements AutoCloseable {
                     JOIN sessions owner ON owner.id=? AND owner.project=origin.project
                     WHERE m.scope=CASE WHEN owner.project='' THEN ? ELSE owner.project END
                       AND l.kind IN ('待办','进展','完成','项目') AND (m.expires=0 OR m.expires>?)
-                    ORDER BY l.pinned, CASE l.kind WHEN '待办' THEN 0 WHEN '进展' THEN 1
+                    ORDER BY CASE l.kind WHEN '待办' THEN 0 WHEN '进展' THEN 1
                           WHEN '项目' THEN 2 ELSE 3 END, m.updated DESC, m.rowid DESC
                     """)) {
                 bind(statement, ownerId, UNBOUND, now());
@@ -402,9 +401,27 @@ public final class ConversationStore implements AutoCloseable {
         }));
     }
     public synchronized void editMemory(Memory selected, String value) {
-        if (!read(() -> queryMemories(" WHERE m.id=?", selected.id())).contains(selected))
-            throw new IllegalArgumentException("记忆已变更或删除，请刷新后再编辑。");
-        remember(selected.scope(), selected.key(), value, selected.source(), selected.expires());
+        editMemory(selected, value, selected.kind());
+    }
+    public synchronized void editMemory(Memory selected, String value, String kind) {
+        boolean reclassify = !selected.kind().equals(kind);
+        if (reclassify && (!AutomaticMemory.isWork(selected.kind()) || kind == null || !AutomaticMemory.isWork(kind)))
+            throw new IllegalArgumentException("只能更改工作事项的进度状态。");
+        read(() -> transaction(() -> {
+            requireCurrent(selected);
+            remember(selected.scope(), selected.key(), value, selected.source(), selected.expires());
+            if (reclassify && update("UPDATE learned SET kind=? WHERE memory=?",kind,selected.id()) != 1)
+                throw new IllegalArgumentException("工作记录已变更，请刷新后再编辑。");
+            return null;
+        }));
+    }
+    private void requireCurrent(Memory selected) {
+        if (!read(() -> queryMemories(" WHERE m.id=? AND (m.expires=0 OR m.expires>?)", selected.id(), now())).contains(selected))
+            throw new IllegalArgumentException("记忆已变更、过期或删除，请刷新后再操作。");
+    }
+    public synchronized void forget(Memory selected) {
+        requireCurrent(selected);
+        forget(selected.id());
     }
     public synchronized void forget(String id) {
         read(() -> transaction(() -> {

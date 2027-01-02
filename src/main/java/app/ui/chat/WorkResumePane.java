@@ -104,7 +104,7 @@ final class WorkResumePane extends VBox {
                 detail.setText("在对话中说说决定或下一步，例如“启动速度还需要优化”。开启自动记忆后，可以在这里查看。");
                 return;
             }
-            summary.setText(String.join("     ", List.of("待办", "进展", "项目约定", "完成", "已更正").stream()
+            summary.setText(String.join("     ", List.of("待办", "进展", "项目约定", "完成").stream()
                     .map(name -> name + "  " + records.stream().filter(item -> item.category().equals(name)).count())
                     .toList()));
             items.getItems().setAll(records);
@@ -122,7 +122,7 @@ final class WorkResumePane extends VBox {
         showingSource = false;
         original.setText("查看原话");
         category.setText(item == null ? "工作记录" : item.category() + "   /   " + DATE.format(Instant.ofEpochMilli(item.memory().updated())));
-        session.setText(item == null ? "" : "来自「" + item.sessionTitle() + "」");
+        session.setText(item == null ? "" : (item.corrected() ? "已更正  ·  " : "") + "来自「" + item.sessionTitle() + "」");
         validity.setText(item == null ? "" : item.memory().expires() == 0 ? "长期约定"
                 : "有效至  " + DATE.format(Instant.ofEpochMilli(item.memory().expires())));
         detail.setText(item == null ? "" : item.memory().value());
@@ -210,7 +210,7 @@ final class WorkResumePane extends VBox {
             setGraphic(null);
             setAccessibleText(null);
             if (empty || item == null) return;
-            kind.setText(item.category());
+            kind.setText(item.category() + (item.corrected() ? "  ·  已更正" : ""));
             when.setText(DATE.format(Instant.ofEpochMilli(item.memory().updated())));
             words.setText(item.memory().value().replaceAll("\\s+", " "));
             setAccessibleText(kind.getText() + " " + words.getText());

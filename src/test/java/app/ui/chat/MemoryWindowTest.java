@@ -172,6 +172,29 @@ class MemoryWindowTest {
                 var list = fx(() -> (WorkbenchSessions) root(window).lookup("#workbench-sessions"));
                 press(window, "workbench-resume");
                 await(() -> available(window, "work-resume"));
+                var releaseRead = new CompletableFuture<Void>();
+                var blocked = registry.read(store -> releaseRead.join());
+                try {
+                    press(window, "work-resume");
+                    fx(() -> {
+                        list.getSelectionModel().select(list.getItems().stream()
+                                .filter(row -> row.id().equals("other")).findFirst().orElseThrow());
+                        return null;
+                    });
+                } finally {
+                    releaseRead.complete(null);
+                }
+                blocked.get(5, TimeUnit.SECONDS);
+                registry.active().get(5, TimeUnit.SECONDS);
+                assertEquals("other", fx(() -> list.current().id()));
+                assertNull(fx(() -> root(window).lookup("#work-overview")));
+                fx(() -> {
+                    list.getSelectionModel().select(list.getItems().stream()
+                            .filter(row -> row.id().equals("peer")).findFirst().orElseThrow());
+                    return null;
+                });
+                press(window, "workbench-resume");
+                await(() -> available(window, "work-resume"));
                 fx(() -> {
                     Parent page = root(window);
                     assertEquals("/a/Closure", ((Label)page.lookup("#work-scope")).getText());
@@ -191,6 +214,10 @@ class MemoryWindowTest {
                 await(() -> memory() != null && memory().getScene().lookup("#memory-value") instanceof TextArea field
                         && field.getText().equals("启动速度还需要优化"));
                 fx(() -> {
+                    var progress = (ComboBox<?>)memory().getScene().lookup("#memory-progress");
+                    assertTrue(progress.isVisible());
+                    assertEquals("待办", progress.getValue());
+                    progress.getSelectionModel().selectLast();
                     ((TextArea)memory().getScene().lookup("#memory-value")).setText("启动速度已达标");
                     ((Button)memory().getScene().lookup("#memory-save")).fire();
                     return null;
@@ -202,6 +229,7 @@ class MemoryWindowTest {
                 fx(() -> {
                     ((ListView<?>)root(window).lookup("#work-items")).getSelectionModel().selectLast();
                     assertEquals("启动速度已达标", ((TextArea)root(window).lookup("#work-detail")).getText());
+                    assertTrue(text(root(window).lookup("#work-overview")).contains("完成  1"));
                     return null;
                 });
                 press(window, "work-resume");

@@ -74,11 +74,22 @@ class WorkOverviewTest {
         try (var store = open(0)) {
             say(store, "daily", "启动速度还需要优化");
             var before = store.workItems("daily").getFirst();
-            store.editMemory(before.memory(), "启动优化已经取消");
+            assertThrows(IllegalArgumentException.class, () -> store.editMemory(before.memory(), "修改", "个人"));
+            assertThrows(IllegalArgumentException.class, () -> store.editMemory(before.memory(), "", "完成"));
+            assertEquals(before, store.workItems("daily").getFirst());
+            store.editMemory(before.memory(), "启动优化已经取消", "完成");
             assertNull(store.workSource("daily", before));
+            assertThrows(IllegalArgumentException.class, () -> store.forget(before.memory()));
+            assertThrows(IllegalArgumentException.class, () -> store.editMemory(before.memory(), "迟到的编辑", "进展"));
             var edited = store.workItems("daily").getFirst();
-            assertEquals("已更正", edited.category());
+            assertEquals("完成", edited.category());
+            assertTrue(edited.corrected());
+            assertEquals(before.memory().expires(), edited.memory().expires());
             assertEquals("启动优化已经取消", edited.memory().value());
+            var prompt = ContextBuilder.build(store, store.create("").id(), "角色", "上次做到哪了")
+                    .messages().stream().map(app.ai.AiChatMessage::getContent).collect(java.util.stream.Collectors.joining());
+            assertTrue(prompt.contains("完成 工作 · 启动速度=启动优化已经取消"), prompt);
+            assertFalse(prompt.contains("启动速度还需要优化"), prompt);
             assertEquals("启动速度还需要优化", store.workSource("daily", edited).words());
             store.forget(edited.memory().id());
             assertNull(store.workSource("daily", edited));
@@ -103,6 +114,8 @@ class WorkOverviewTest {
         }
         try (var store = open(14)) {
             assertNull(store.workSource("viewer", first));
+            var expired = first.memory();
+            assertThrows(IllegalArgumentException.class, () -> store.editMemory(expired, "不要复活过期记录", "完成"));
             say(store, "daily", "登录按钮还需要检查");
             var item = store.workItems("viewer").getFirst();
             store.clearTranscript("daily", Long.MAX_VALUE);
